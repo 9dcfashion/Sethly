@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckCircle2, Coffee, Croissant, Store, type LucideIcon } from "lucide-react";
-import { useForm, useWatch, type UseFormRegisterReturn } from "react-hook-form";
+import { Controller, useForm, useWatch, type UseFormRegisterReturn } from "react-hook-form";
+import { PhoneInput } from "@/components/shared/phone-input";
 import { Field } from "@/components/shared/field";
 import { StateSelect } from "@/components/shared/state-select";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -292,8 +293,26 @@ export function BusinessForm({ business: b }: { business: BusinessProfile }) {
           <Field label="State" htmlFor="state_code" required error={errors.state_code?.message}>
             <StateSelect id="state_code" aria-invalid={!!errors.state_code} {...form.register("state_code")} />
           </Field>
-          <Field label="Business phone" htmlFor="phone" error={errors.phone?.message} hint="Printed on your bills.">
-            <Input id="phone" type="tel" autoComplete="tel" {...form.register("phone")} />
+          <Field
+            label="Business phone"
+            htmlFor="phone"
+            error={errors.phone?.message}
+            hint="Printed on your bills."
+          >
+            <Controller
+              control={form.control}
+              name="phone"
+              render={({ field }) => (
+                <PhoneInput
+                  id="phone"
+                  name={field.name}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  invalid={!!errors.phone}
+                />
+              )}
+            />
           </Field>
           <Field label="Business email" htmlFor="email" error={errors.email?.message}>
             <Input id="email" type="email" autoComplete="email" {...form.register("email")} />

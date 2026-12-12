@@ -26,6 +26,7 @@ export function NewBillButton({
     <Link
       href={action.href}
       onClick={onNavigate}
+      data-tour="primary-action"
       aria-label={compact ? action.label : undefined}
       className={cn(
         "flex items-center justify-center gap-2 rounded-xl bg-saffron font-semibold text-navy shadow-sm transition-colors outline-none hover:bg-saffron/90 focus-visible:ring-3 focus-visible:ring-ring/50",
@@ -67,6 +68,7 @@ export function SidebarNav({
                     <Link
                       href={item.href}
                       onClick={onNavigate}
+                      data-tour={item.href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
                         "flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
@@ -101,6 +103,7 @@ export function RailNav({ permissions, outletKind = "shop" }: { permissions: str
             <li key={item.href}>
               <Link
                 href={item.href}
+                data-tour={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "group flex flex-col items-center gap-1 rounded-xl px-1 py-2 text-center text-[11px] leading-tight font-semibold transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",

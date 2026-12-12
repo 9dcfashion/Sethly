@@ -15,7 +15,7 @@ export function AcceptInviteForm({ token, defaultName }: { token: string; defaul
   const { run, pending } = useAction();
   const form = useForm<AcceptInviteInput>({
     resolver: zodResolver(acceptInviteSchema),
-    defaultValues: { token, full_name: defaultName, password: "" },
+    defaultValues: { token, full_name: defaultName },
   });
   const errors = form.formState.errors;
 
@@ -35,9 +35,6 @@ export function AcceptInviteForm({ token, defaultName }: { token: string; defaul
     >
       <Field label="Your name" htmlFor="full_name" error={errors.full_name?.message}>
         <Input id="full_name" autoComplete="name" autoFocus {...form.register("full_name")} />
-      </Field>
-      <Field label="Create a password" htmlFor="password" error={errors.password?.message} hint="At least 8 characters, with a letter and a number.">
-        <Input id="password" type="password" autoComplete="new-password" {...form.register("password")} />
       </Field>
       <SubmitButton pending={pending} size="lg" pendingText="Setting up…">
         Accept invite

@@ -19,6 +19,7 @@ interface SeriesRow {
   pos_device_id: string | null;
   document_type: "invoice" | "credit_note";
   prefix: string;
+  number_format: string | null;
   financial_year: string;
   next_number: number;
   is_active: boolean;
@@ -39,7 +40,10 @@ export default async function SeriesPage({ searchParams }: { searchParams: Promi
 
   let query = ctx.supabase
     .from("invoice_series")
-    .select("id, outlet_id, pos_device_id, document_type, prefix, financial_year, next_number, is_active", { count: "exact" })
+    .select(
+      "id, outlet_id, pos_device_id, document_type, prefix, number_format, financial_year, next_number, is_active",
+      { count: "exact" },
+    )
     .eq("business_id", ctx.business.id);
   if (outletFilter) query = query.eq("outlet_id", outletFilter);
   if (typeFilter) query = query.eq("document_type", typeFilter);
@@ -170,7 +174,10 @@ export default async function SeriesPage({ searchParams }: { searchParams: Promi
                     <td className="tabular px-3 py-2.5 font-medium">{s.prefix}</td>
                     <td className="tabular px-3 py-2.5">{financialYearLabel(s.financial_year)}</td>
                     <td className="tabular px-3 py-2.5 text-right">{nextNumber}</td>
-                    <td className="tabular px-3 py-2.5">{sampleNumber(s.prefix, s.financial_year, nextNumber) ?? "Number too long"}</td>
+                    <td className="tabular px-3 py-2.5">
+                      {sampleNumber(s.prefix, s.financial_year, nextNumber, s.number_format) ??
+                        "Number too long"}
+                    </td>
                     <td className="px-3 py-2.5">
                       <StatusBadge status={s.is_active ? "active" : "inactive"} label={s.is_active ? "Active" : "Off"} />
                     </td>
@@ -184,6 +191,7 @@ export default async function SeriesPage({ searchParams }: { searchParams: Promi
                           series={{
                             id: s.id,
                             prefix: s.prefix,
+                            number_format: s.number_format,
                             financial_year: s.financial_year,
                             next_number: nextNumber,
                             is_active: s.is_active,

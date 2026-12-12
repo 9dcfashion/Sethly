@@ -174,6 +174,7 @@ interface SeriesRow {
   pos_device_id: string | null;
   document_type: "invoice" | "credit_note";
   prefix: string;
+  number_format: string | null;
   financial_year: string;
   next_number: number;
   is_active: boolean;
@@ -182,7 +183,9 @@ interface SeriesRow {
 async function loadServerSeries(ctx: AppContext, id: string): Promise<SeriesRow> {
   const { data } = await ctx.supabase
     .from("invoice_series")
-    .select("id, outlet_id, pos_device_id, document_type, prefix, financial_year, next_number, is_active")
+    .select(
+      "id, outlet_id, pos_device_id, document_type, prefix, number_format, financial_year, next_number, is_active",
+    )
     .eq("id", id)
     .eq("business_id", ctx.business.id)
     .maybeSingle();
@@ -269,8 +272,9 @@ export async function raiseSeriesNumberAction(input: unknown) {
       const message = `The next number can only be raised. It is ${series.next_number} now.`;
       throw new ActionError(message, { next_number: [message] });
     }
-    if (!sampleNumber(series.prefix, series.financial_year, next_number)) {
-      const message = "That number is too large: the bill number would be longer than 16 characters.";
+    if (!sampleNumber(series.prefix, series.financial_year, next_number, series.number_format)) {
+      const message =
+        "That number is too large: the bill number would be longer than 16 characters.";
       throw new ActionError(message, { next_number: [message] });
     }
     // If a bill was posted in between, the database refuses to move the number backwards.

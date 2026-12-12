@@ -83,7 +83,7 @@ export default async function OnboardingPage({
       outlet
         ? ctx.supabase
             .from("invoice_series")
-            .select("prefix, next_number")
+            .select("prefix, next_number, number_format")
             .eq("outlet_id", outlet.id)
             .eq("document_type", "invoice")
             .is("pos_device_id", null)
@@ -103,8 +103,16 @@ export default async function OnboardingPage({
       business,
       logoUrl: logoUrl(business.logo_path),
       outlet,
-      series: series.data ? { prefix: series.data.prefix as string, nextNumber: Number(series.data.next_number) } : null,
-      roles: ((roles.data ?? []) as Pick<Role, "id" | "name" | "system_key">[]).filter((r) => r.system_key !== "owner"),
+      series: series.data
+        ? {
+            prefix: series.data.prefix as string,
+            nextNumber: Number(series.data.next_number),
+            format: (series.data.number_format as string | null) ?? null,
+          }
+        : null,
+      roles: ((roles.data ?? []) as Pick<Role, "id" | "name" | "system_key">[]).filter(
+        (r) => r.system_key !== "owner",
+      ),
       gstRates: (gstRates.data ?? []) as GstRate[],
       units: (units.data ?? []) as Unit[],
       invites: (invites.data ?? []) as Array<{ id: string; email: string }>,

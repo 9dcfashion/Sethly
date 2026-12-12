@@ -164,7 +164,7 @@ export function BrandingForm({
             <Input
               id="invoice_tagline"
               maxLength={120}
-              placeholder="e.g. Wholesale Dealer in: Fancy Jewellery"
+              placeholder="e.g. Wholesale & Retail Dealers in Garments"
               value={tagline}
               onChange={(e) => setTagline(e.target.value)}
             />

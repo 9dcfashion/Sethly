@@ -11,7 +11,7 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { maxSequenceForPrefix, validateSeriesPrefix } from "@/lib/gst/numbering";
+import { maxSequenceForFormat, validateSeriesPrefix } from "@/lib/gst/numbering";
 import { sampleNumber, suggestInvoicePrefix } from "@/lib/settings/series";
 import { useAction } from "@/lib/use-action";
 import { seriesCreateSchema } from "@/lib/validation/settings";
@@ -153,6 +153,8 @@ export function AddSeriesDialog({
 export interface SeriesForActions {
   id: string;
   prefix: string;
+  /** Custom format, e.g. "B/1312/{N:2}"; null = the default. */
+  number_format: string | null;
   financial_year: string;
   next_number: number;
   is_active: boolean;
@@ -177,9 +179,9 @@ function EditSeriesDialog({ series, usedPrefixes }: { series: SeriesForActions; 
     ? "Enter a whole number"
     : wanted <= series.next_number
       ? `Must be more than ${series.next_number}. Numbers can only go up.`
-      : sampleNumber(series.prefix, series.financial_year, wanted)
+      : sampleNumber(series.prefix, series.financial_year, wanted, series.number_format)
         ? null
-        : `Too large. With the prefix ${series.prefix} the highest number is ${maxSequenceForPrefix(series.prefix)}.`;
+        : `Too large. The highest number in this series is ${maxSequenceForFormat(series.number_format, series.prefix, series.financial_year)}.`;
 
   return (
     <Dialog
@@ -291,9 +293,15 @@ function EditSeriesDialog({ series, usedPrefixes }: { series: SeriesForActions; 
           </Field>
           <p className="text-xs text-muted-foreground">
             Next bill:{" "}
-            <span className="tabular font-medium text-foreground">
-              {(!numberProblem && sampleNumber(series.prefix, series.financial_year, wanted)) ||
-                sampleNumber(series.prefix, series.financial_year, series.next_number) ||
+            <span className="tabular text-foreground font-medium">
+              {(!numberProblem &&
+                sampleNumber(series.prefix, series.financial_year, wanted, series.number_format)) ||
+                sampleNumber(
+                  series.prefix,
+                  series.financial_year,
+                  series.next_number,
+                  series.number_format,
+                ) ||
                 "—"}
             </span>
           </p>

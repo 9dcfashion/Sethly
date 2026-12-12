@@ -38,30 +38,49 @@ async function nextSortOrder(ctx: AppContext): Promise<number> {
 
 /** Add every item of a ready-made set that the shop does not have yet. Also used during onboarding. */
 export async function addQuickItemPackAction(input: unknown) {
-  return runAction(z.object({ pack: z.string().min(1).max(40) }), input, { perm: MANAGE, allowDuringOnboarding: true }, async (data, ctx) => {
-    const pack = findPack(data.pack);
-    if (!pack) throw new ActionError("Unknown set");
-    const { data: existing } = await ctx.supabase.from("quick_items").select("name").eq("business_id", ctx.business.id);
-    const missing = missingFromPack(pack, ((existing ?? []) as Array<{ name: string }>).map((r) => r.name));
-    if (missing.length === 0) return { added: 0 };
-    let order = await nextSortOrder(ctx);
-    unwrap(
-      await ctx.supabase.from("quick_items").insert(
-        missing.map((t) => ({
-          business_id: ctx.business.id,
-          name: t.name,
-          gst_rate: t.gstRate,
-          hsn_code: t.hsnCode,
-          unit_code: t.unitCode,
-          price_includes_tax: t.priceIncludesTax,
-          sort_order: (order += 10),
-          created_by: ctx.user.id,
-        })),
-      ),
-    );
-    refresh();
-    return { added: missing.length };
+  const schema = z.object({
+    pack: z.string().min(1).max(40),
+    gst_rate: z.coerce.number().min(0).max(100).optional(),
   });
+  return runAction(
+    schema,
+    input,
+    { perm: MANAGE, allowDuringOnboarding: true },
+    async (data, ctx) => {
+      const pack = findPack(data.pack);
+      if (!pack) throw new ActionError("Unknown set");
+      // The owner may change the suggested rate for the whole set before adding it.
+      const gstRate = ctx.business.gst_scheme === "regular" ? (data.gst_rate ?? pack.gstRate) : 0;
+      if (gstRate !== pack.gstRate)
+        await assertRateAndUnit(ctx, gstRate, pack.items[0]?.unitCode ?? "PCS");
+      const { data: existing } = await ctx.supabase
+        .from("quick_items")
+        .select("name")
+        .eq("business_id", ctx.business.id);
+      const missing = missingFromPack(
+        pack,
+        ((existing ?? []) as Array<{ name: string }>).map((r) => r.name),
+      );
+      if (missing.length === 0) return { added: 0 };
+      let order = await nextSortOrder(ctx);
+      unwrap(
+        await ctx.supabase.from("quick_items").insert(
+          missing.map((t) => ({
+            business_id: ctx.business.id,
+            name: t.name,
+            gst_rate: gstRate,
+            hsn_code: t.hsnCode,
+            unit_code: t.unitCode,
+            price_includes_tax: t.priceIncludesTax,
+            sort_order: (order += 10),
+            created_by: ctx.user.id,
+          })),
+        ),
+      );
+      refresh();
+      return { added: missing.length };
+    },
+  );
 }
 
 export async function saveQuickItemAction(input: unknown) {

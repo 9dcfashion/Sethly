@@ -39,3 +39,15 @@ export async function switchOutletAction(outletId: string): Promise<ActionResult
   revalidatePath("/app", "layout");
   return ok();
 }
+
+/** The first-run tour was finished or skipped: do not open it by itself again (any device). */
+export async function markTourDoneAction(): Promise<void> {
+  const ctx = await loadContext();
+  if (!ctx) return;
+  const { error } = await ctx.supabase
+    .from("profiles")
+    .update({ tour_completed_at: new Date().toISOString() })
+    .eq("id", ctx.user.id);
+  // Before the tour migration runs the column is missing; the browser still remembers locally.
+  if (error) console.warn("[tour] could not save:", error.message);
+}

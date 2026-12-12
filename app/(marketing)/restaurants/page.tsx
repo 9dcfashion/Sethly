@@ -774,7 +774,7 @@ function Coming() {
 /* -------------------------------------------------------- Get started */
 
 const START_STEPS = [
-  { title: "Sign up free", body: "Your name, email and a password. No card." },
+  { title: "Sign up free", body: "Your name and email. No password, no card." },
   {
     title: "Tell us about your café",
     body: "Choose café, or shop and café, then add your GST and FSSAI details and how your bill should look.",

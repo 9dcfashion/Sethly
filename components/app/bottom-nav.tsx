@@ -11,6 +11,7 @@ function Tab({ item, active }: { item: NavItem; active: boolean }) {
   return (
     <Link
       href={item.href}
+      data-tour={item.href}
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-16 flex-col items-center justify-center gap-1 text-center text-[11px] leading-tight font-semibold outline-none focus-visible:bg-muted",
@@ -51,7 +52,8 @@ export function BottomNav({ data }: { data: ShellData }) {
           <li className="flex justify-center">
             <Link
               href={action.href}
-              className="-mt-5 flex flex-col items-center gap-1 text-[11px] font-semibold text-navy outline-none"
+              data-tour="primary-action"
+              className="text-navy -mt-5 flex flex-col items-center gap-1 text-[11px] font-semibold outline-none"
             >
               <span className="flex size-14 items-center justify-center rounded-2xl bg-saffron text-navy shadow-lg ring-4 ring-background transition-transform active:scale-95">
                 <action.icon className="size-7" aria-hidden />

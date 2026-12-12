@@ -706,7 +706,7 @@ function MadeBy() {
 /* ------------------------------------------------------ Start + pricing */
 
 const STEPS = [
-  { title: "Sign up free", body: "Just your name, email and a password. No card." },
+  { title: "Sign up free", body: "Just your name and email. No password, no card." },
   {
     title: "Tell us about your shop or café",
     body: "Shop, café or both, your GST details and how your bill should look. A short guided setup.",

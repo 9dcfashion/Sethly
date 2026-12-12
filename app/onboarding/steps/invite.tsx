@@ -3,51 +3,78 @@
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Copy, MailCheck } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
-import { Field, NativeSelect } from "@/components/shared/field";
+import { Field } from "@/components/shared/field";
+import { RolePicker } from "@/components/staff/role-picker";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/lib/use-action";
 import { emailRequired } from "@/lib/validation/common";
+import { checkRoleChoice, roleChoiceFields } from "@/lib/validation/staff";
 import { inviteStaffDuringOnboardingAction, skipStepAction } from "../actions";
 import type { WizardData } from "../wizard";
 import { StepFooter, servesFood, useGoToStep } from "./shared";
 
-const schema = z.object({ email: emailRequired, full_name: z.string().trim().max(100), role_id: z.uuid("Select a role") });
+const schema = z
+  .object({ email: emailRequired, full_name: z.string().trim().max(100), ...roleChoiceFields })
+  .superRefine(checkRoleChoice);
 type Values = z.input<typeof schema>;
 
 export function InviteStep({ data }: { data: WizardData }) {
   const goTo = useGoToStep();
   const invite = useAction();
   const next = useAction();
-  const [sent, setSent] = useState<Array<{ email: string; acceptUrl: string; emailed: boolean }>>([]);
+  const [sent, setSent] = useState<Array<{ email: string; acceptUrl: string; emailed: boolean }>>(
+    [],
+  );
   const food = servesFood(data);
-  // A shop has no use for the café roles (Captain, Kitchen); a café's first hire is usually a captain.
-  const roles = food ? data.roles : data.roles.filter((r) => r.system_key !== "captain" && r.system_key !== "kitchen");
+  const shop = (data.business?.business_type ?? "retail") !== "restaurant";
+  // A café's first hire is usually a captain; a shop's a cashier.
   const defaultRole =
-    (food ? roles.find((r) => r.system_key === "captain") : undefined) ?? roles.find((r) => r.system_key === "cashier") ?? roles[0];
+    (food ? data.roles.find((r) => r.system_key === "captain") : undefined) ??
+    data.roles.find((r) => r.system_key === "cashier") ??
+    data.roles[0];
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { email: "", full_name: "", role_id: defaultRole?.id ?? "" },
+    defaultValues: {
+      email: "",
+      full_name: "",
+      role_id: defaultRole?.id ?? "",
+      role_name: "",
+      role_access: "",
+    },
   });
   const { errors } = form.formState;
+  const [roleId, roleName, roleAccess] = useWatch({
+    control: form.control,
+    name: ["role_id", "role_name", "role_access"],
+  });
 
-  const pendingEmails = [...new Set([...data.invites.map((i) => i.email), ...sent.map((s) => s.email)])];
+  const pendingEmails = [
+    ...new Set([...data.invites.map((i) => i.email), ...sent.map((s) => s.email)]),
+  ];
 
   return (
     <div>
       <form
         noValidate
-        className="grid items-start gap-4 sm:grid-cols-[1fr_1fr_10rem_auto]"
+        className="grid items-start gap-4 sm:grid-cols-2"
         onSubmit={form.handleSubmit((values) =>
           invite.run(() => inviteStaffDuringOnboardingAction(values), {
-            success: (r) => (r.emailed ? `Invite sent to ${r.email}` : `Invite created for ${r.email}`),
+            success: (r) =>
+              r.emailed ? `Invite sent to ${r.email}` : `Invite created for ${r.email}`,
             onSuccess: (r) => {
               setSent((s) => [...s, r]);
-              form.reset({ email: "", full_name: "", role_id: values.role_id });
+              form.reset({
+                email: "",
+                full_name: "",
+                role_id: r.roleId,
+                role_name: "",
+                role_access: "",
+              });
             },
           }),
         )}
@@ -58,25 +85,35 @@ export function InviteStep({ data }: { data: WizardData }) {
         <Field label="Email" htmlFor="email" required error={errors.email?.message}>
           <Input id="email" type="email" {...form.register("email")} />
         </Field>
-        <Field label="Role" htmlFor="role_id" error={errors.role_id?.message}>
-          <NativeSelect id="role_id" {...form.register("role_id")}>
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-        <SubmitButton pending={invite.pending} variant="outline" className="sm:mt-[1.6rem]">
-          Send invite
-        </SubmitButton>
+        <div className="sm:col-span-2">
+          <RolePicker
+            roles={data.roles}
+            food={food}
+            shop={shop}
+            value={{ role_id: roleId, role_name: roleName, role_access: roleAccess }}
+            onChange={(next) => {
+              form.setValue("role_id", next.role_id, { shouldDirty: true });
+              form.setValue("role_name", next.role_name ?? "", { shouldDirty: true });
+              form.setValue("role_access", next.role_access ?? "", { shouldDirty: true });
+              form.clearErrors(["role_id", "role_name", "role_access"]);
+            }}
+            errors={{
+              role_id: errors.role_id?.message,
+              role_name: errors.role_name?.message,
+              role_access: errors.role_access?.message,
+            }}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <SubmitButton pending={invite.pending} variant="outline">
+            Send invite
+          </SubmitButton>
+        </div>
       </form>
 
-      <p className="mt-3 text-xs text-muted-foreground">
-        {food
-          ? "Captains take orders at the tables and send them to the kitchen. Cashiers bill at the counter and close the day. Kitchen staff see the kitchen screen. Managers run day-to-day operations. "
-          : "Cashiers can only bill and see their own sales. Managers run day-to-day operations. "}
-        You can fine-tune roles and outlet access later under Staff.
+      <p className="text-muted-foreground mt-3 text-xs">
+        Everyone signs in with their own email, no password. You can fine-tune roles and outlet
+        access later under Staff.
       </p>
 
       {pendingEmails.length > 0 ? (
@@ -84,10 +121,13 @@ export function InviteStep({ data }: { data: WizardData }) {
           {pendingEmails.map((email) => {
             const fresh = sent.find((s) => s.email === email);
             return (
-              <li key={email} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
+              <li
+                key={email}
+                className="bg-card flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
+              >
                 <span className="inline-flex items-center gap-2">
                   <MailCheck className="size-4 text-emerald-600" aria-hidden /> {email}
-                  <span className="text-xs text-muted-foreground">Invite pending</span>
+                  <span className="text-muted-foreground text-xs">Invite pending</span>
                 </span>
                 {fresh ? (
                   <Button
@@ -116,7 +156,11 @@ export function InviteStep({ data }: { data: WizardData }) {
           next.run(() => skipStepAction(6), { onSuccess: () => goTo(7) });
         }}
       >
-        <StepFooter step={6} pending={next.pending} submitLabel={pendingEmails.length ? "Continue" : "Skip for now"} />
+        <StepFooter
+          step={6}
+          pending={next.pending}
+          submitLabel={pendingEmails.length ? "Continue" : "Skip for now"}
+        />
       </form>
     </div>
   );

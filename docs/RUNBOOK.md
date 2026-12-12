@@ -45,6 +45,11 @@ from a fresh clone to a deployed app.
 > 15. `supabase/migrations/20261208001000_menu_insights.sql`: what's selling and what isn't (menu engineering)
 > 16. `supabase/migrations/20261208001100_stock_transfers.sql`: stock transfers between outlets
 > 17. `supabase/migrations/20261208001300_restaurant_dashboard.sql`: the restaurant home screen
+> 18. `supabase/migrations/20261213000100_email_sign_in.sql`: sign-in by email link or code, no passwords
+>     (the code from 13 Dec 2026 cannot sign anyone in without it)
+> 19. `supabase/migrations/20261213000200_bill_number_formats.sql`: keep your own bill numbering
+>     (B/1312/01, A657583 …), with a check that two series can never print the same number
+> 20. `supabase/migrations/20261213000300_app_tour.sql`: remembers who has seen the "how Sethly works" tour
 >
 > `20261208001200_restaurant_scheduler.sql` is not in this list: it needs pg_cron and belongs to the
 > scheduler (5.2).
@@ -81,16 +86,20 @@ printed in the terminal running `pnpm dev` instead of being sent.
 
 Supabase → **Authentication → URL Configuration**:
 
-- **Site URL**: `http://localhost:3000`
-- **Redirect URLs**: add `http://localhost:3000/auth/confirm` (and later `https://YOUR-DOMAIN/auth/confirm`)
+- **Site URL**: your app URL (`http://localhost:3000`, later `https://YOUR-DOMAIN`). Only links
+  sent by Supabase itself before 13 Dec 2026 use it; Sethly now sends its own sign-in emails.
+- **Redirect URLs**: `https://YOUR-DOMAIN/auth/confirm` (kept for those old links).
 
-Supabase → **Authentication → Sign In / Providers → Email**:
+**Sign-in has no passwords.** People type their email and get a link plus a 6-digit code from
+Sethly's own email (`EMAIL_PROVIDER=resend`, `EMAIL_FROM` on a domain verified in Resend). The
+link can be opened on any device: tapping Confirm on a phone signs in the laptop that asked
+(it waits on a "Check your email" screen). With `EMAIL_PROVIDER=mock` the link and code are
+printed in the `pnpm dev` terminal. Accounts are created through the admin API with the email
+already confirmed, so Supabase's "Confirm email" and SMTP settings no longer matter, and
+Supabase never sends an email for sign-in.
 
-- Email provider enabled, password sign-in on.
-- **Confirm email**: keep it **on** for production. For quick local testing you may turn it off,
-  so signup goes straight to onboarding. With it on, Supabase's built-in mailer sends the
-  confirmation link (it is rate limited to a few emails per hour; set up custom SMTP, e.g. Resend's
-  SMTP, under Authentication → Emails → SMTP Settings before real use).
+`NEXT_PUBLIC_APP_URL` must be the public address (`https://sethly.in`): every link in an email is
+built from it, never from the request (behind Docker/nginx the request says `0.0.0.0:3000`).
 
 ### 2.5 Run
 
@@ -103,7 +112,8 @@ Open http://localhost:3000.
 
 ## 3. First run: what to check by hand
 
-1. **Sign up** at `/signup`. If "Confirm email" is on, click the link in the email.
+1. **Sign up** at `/signup` (name, email, mobile with country code). Confirm from the email, on
+   this computer or on your phone; this screen signs in by itself. Or type the 6-digit code.
 2. **Onboarding** (7 steps): business + GST details (try the sample GSTIN `27AAPFU0939F1ZV`:
    it validates and fills state and PAN), branding (upload a logo, pick a colour, watch the preview),
    bank/UPI (the QR appears), first outlet, invoice settings (prefix `A`), invite staff (optional;

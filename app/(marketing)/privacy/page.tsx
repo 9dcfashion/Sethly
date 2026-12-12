@@ -18,7 +18,7 @@ const SECTIONS: LegalSection[] = [
   {
     heading: "What data we collect",
     bullets: [
-      "Account details: your name, email address, phone number and password (stored only in hashed form by our authentication provider).",
+      "Account details: your name, email address and phone number. There is no password: you sign in with a one-time link or code sent to your email.",
       "Business details: business name, addresses, GSTIN and GST scheme, logo, invoice settings, and bank or UPI details that you choose to print on invoices.",
       "Shop records you create: products, stock movements, purchase bills and their attachments, invoices, payments, credit notes, shipments and receipt photos.",
       "Your customers' and vendors' details that you enter: names, phone numbers, email addresses, addresses and GSTINs.",

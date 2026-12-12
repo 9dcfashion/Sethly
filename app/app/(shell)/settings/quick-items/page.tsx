@@ -33,7 +33,7 @@ export default async function QuickItemsPage() {
   return (
     <SettingsSection
       title="Quick billing items"
-      description="Big buttons on the billing screen for things you sell often, such as Necklace or Finger Ring. Staff tap one and type only the rate and quantity: the GST rate, HSN and unit are already set. No stock is tracked for them."
+      description="Big buttons on the billing screen for things you sell often, such as Shirt, Saree, Charger or Necklace. Staff tap one and type only the rate and quantity: the GST rate, HSN and unit are already set. No stock is tracked for them."
     >
       {items.length === 0 ? (
         <EmptyState

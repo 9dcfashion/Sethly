@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { GST_SCHEMES, validateGstin, validateSeriesPrefix } from "@/lib/gst";
+import { financialYear } from "@/lib/dates";
+import {
+  GST_SCHEMES,
+  continueFromLastNumber,
+  validateGstin,
+  validateSeriesPrefix,
+} from "@/lib/gst";
 import { FOOD_TYPES } from "@/lib/restaurant/types";
 import type { BusinessType, OutletKind } from "@/lib/types/db";
 import {
@@ -11,13 +17,13 @@ import {
   optionalText,
   panOptional,
   percentRequired,
-  phoneLooseOptional,
   quantityOptional,
   requiredText,
   rupeesRequired,
   stateCodeRequired,
   upiOptional,
 } from "./common";
+import { businessPhoneOptional } from "./phone";
 
 export const TOTAL_STEPS = 7;
 
@@ -80,7 +86,7 @@ export const businessDetailsSchema = z
     pan: panOptional,
     state_code: stateCodeRequired,
     ...addressFields,
-    phone: phoneLooseOptional,
+    phone: businessPhoneOptional,
     email: emailOptional,
     fssai_number: fssaiNumberOptional.optional(),
   })
@@ -138,7 +144,7 @@ const outletFields = {
   name: requiredText("Outlet name", 100),
   ...addressFields,
   state_code: stateCodeRequired,
-  phone: phoneLooseOptional,
+  phone: businessPhoneOptional,
   /** Only for an outlet registered under a different GSTIN (another state). */
   gstin: z.string().nullish(),
 };
@@ -211,15 +217,47 @@ export const seriesPrefix = z
     if (error) ctx.addIssue({ code: "custom", message: error });
   });
 
-export const invoiceSettingsSchema = z.object({
-  prefix: seriesPrefix,
-  start_number: z.coerce.number().int("Enter a whole number").min(1, "Must be 1 or more").max(999_999, "Too large").default(1),
-  default_print_format: z.enum(["a4", "thermal_80", "thermal_58"]),
-  round_off_enabled: z.boolean(),
-  invoice_terms: optionalText(1000),
-  invoice_footer: optionalText(300),
-  signatory_label: signatoryLabel,
-});
+/**
+ * Step 5. Bill numbers either start fresh ("A" → A/2627/00001) or continue the
+ * shop's current numbering from its last bill number ("B/1312/01" → B/1312/02,
+ * "A657583" → A657584). The output carries the series format (null = default)
+ * and the next running number.
+ */
+export const invoiceSettingsSchema = z
+  .object({
+    numbering: z.enum(["new", "continue"]).default("new"),
+    prefix: z.string().trim().toUpperCase().default(""),
+    last_number: z.string().trim().max(40).default(""),
+    /** Which digit run of the last number goes up (default: the last one). */
+    counter: z.coerce.number().int().min(0).max(15).nullish(),
+    default_print_format: z.enum(["a4", "thermal_80", "thermal_58"]),
+    round_off_enabled: z.boolean(),
+    invoice_terms: optionalText(1000),
+    invoice_footer: optionalText(300),
+    signatory_label: signatoryLabel,
+  })
+  .transform((v, ctx) => {
+    const { numbering, prefix, last_number, counter, ...prefs } = v;
+    if (numbering === "new") {
+      const error = validateSeriesPrefix(prefix);
+      if (error) {
+        ctx.addIssue({ code: "custom", path: ["prefix"], message: error });
+        return z.NEVER;
+      }
+      return { ...prefs, prefix, number_format: null as string | null, start_number: 1 };
+    }
+    const continued = continueFromLastNumber(last_number, financialYear(), counter ?? undefined);
+    if (!continued.ok) {
+      ctx.addIssue({ code: "custom", path: ["last_number"], message: continued.error });
+      return z.NEVER;
+    }
+    return {
+      ...prefs,
+      prefix: null as string | null,
+      number_format: continued.value.format,
+      start_number: continued.value.nextNumber,
+    };
+  });
 
 export const quickProductSchema = z.object({
   name: requiredText("Product name", 150),
@@ -244,5 +282,6 @@ export type PaymentDetailsInput = z.input<typeof paymentDetailsSchema>;
 export type OutletInput = z.input<typeof outletSchema>;
 export type FirstOutletInput = z.input<typeof firstOutletSchema>;
 export type InvoiceSettingsInput = z.input<typeof invoiceSettingsSchema>;
+export type InvoiceSettingsOutput = z.output<typeof invoiceSettingsSchema>;
 export type QuickProductInput = z.input<typeof quickProductSchema>;
 export type QuickDishInput = z.input<typeof quickDishSchema>;

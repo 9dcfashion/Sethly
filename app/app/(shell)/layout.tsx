@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo, LogoMark, PoweredBy } from "@/components/brand";
+import { AppTour } from "@/components/app/app-tour";
 import { BottomNav } from "@/components/app/bottom-nav";
 import { outletKindOf } from "@/components/app/nav";
 import { NewBillButton, RailNav, SidebarNav } from "@/components/app/sidebar-nav";
@@ -74,6 +75,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
           {/* Bottom padding on phones keeps content clear of the bottom bar. */}
           <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-28 sm:px-6 md:pb-8 lg:pt-6">{children}</main>
           <BottomNav data={data} />
+          <AppTour data={data} completed={!!ctx.profile.tour_completed_at} />
         </div>
       </div>
     </ShellDataProvider>

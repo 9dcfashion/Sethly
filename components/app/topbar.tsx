@@ -4,7 +4,17 @@ import { createContext, useContext, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
-import { Check, ChevronDown, ChevronsUpDown, LogOut, Plus, Store, UtensilsCrossed } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronsUpDown,
+  Compass,
+  LogOut,
+  Plus,
+  Store,
+  UtensilsCrossed,
+} from "lucide-react";
+import { startAppTour } from "./tour-steps";
 import { signOutAction } from "@/app/(auth)/actions";
 import { switchBusinessAction, switchOutletAction } from "@/app/app/actions";
 import { PoweredBy } from "@/components/brand";
@@ -189,6 +199,7 @@ export function UserMenu({ data }: { data: ShellData }) {
           type="button"
           className="flex size-10 items-center justify-center rounded-full bg-saffron/15 text-sm font-bold text-navy outline-none hover:bg-saffron/25 focus-visible:ring-3 focus-visible:ring-ring/50"
           aria-label="Account menu"
+          data-tour="user-menu"
         >
           {initials(data.userName || data.userEmail)}
         </button>
@@ -199,6 +210,9 @@ export function UserMenu({ data }: { data: ShellData }) {
           <span className="block truncate text-xs text-muted-foreground">{data.userEmail}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem className="py-2" onSelect={() => startAppTour()}>
+          <Compass aria-hidden /> Show me around
+        </DropdownMenuItem>
         <DropdownMenuItem className="py-2" onSelect={() => void signOutAction()}>
           <LogOut aria-hidden /> Sign out
         </DropdownMenuItem>

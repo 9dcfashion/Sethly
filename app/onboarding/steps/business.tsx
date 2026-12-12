@@ -2,10 +2,11 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckCircle2 } from "lucide-react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { BusinessTypeFieldset, FssaiField, RestaurantGstNote, tradeNameLabel } from "@/components/settings/business-form";
 import { Field } from "@/components/shared/field";
+import { PhoneInput } from "@/components/shared/phone-input";
 import { StateSelect } from "@/components/shared/state-select";
 import { Input } from "@/components/ui/input";
 import { stateName, validateGstin } from "@/lib/gst";
@@ -52,7 +53,7 @@ export function BusinessStep({ data }: { data: WizardData }) {
   const registered = scheme !== "unregistered";
   const gstinCheck = registered && gstin && gstin.trim().length >= 15 ? validateGstin(gstin) : null;
 
-  /** Validate as the user types; a valid GSTIN fills in the state and PAN. */
+  /** Validate as the user types; a valid GSTIN fills in the state (and the PAN, saved without asking). */
   function onGstinChange(value: string) {
     const result = validateGstin(value);
     if (result.valid) {
@@ -110,41 +111,36 @@ export function BusinessStep({ data }: { data: WizardData }) {
         </fieldset>
 
         {registered ? (
-          <>
-            <Field
-              label="GSTIN"
-              htmlFor="gstin"
-              required
-              error={errors.gstin?.message ?? (gstinCheck && !gstinCheck.valid ? gstinCheck.message : undefined)}
-              hint={
-                gstinCheck?.valid ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-700">
-                    <CheckCircle2 className="size-3.5" aria-hidden /> Valid GSTIN · {stateName(gstinCheck.stateCode)}
-                  </span>
-                ) : (
-                  "15 characters, e.g. 27AAPFU0939F1ZV"
-                )
-              }
-            >
-              <Input
-                id="gstin"
-                maxLength={15}
-                autoCapitalize="characters"
-                spellCheck={false}
-                className="uppercase tabular"
-                aria-invalid={!!errors.gstin}
-                {...form.register("gstin", { onChange: (e) => onGstinChange(e.target.value) })}
-              />
-            </Field>
-            <Field label="PAN" htmlFor="pan" error={errors.pan?.message} hint="Filled automatically from the GSTIN.">
-              <Input id="pan" maxLength={10} className="uppercase tabular" {...form.register("pan")} />
-            </Field>
-          </>
-        ) : (
-          <Field label="PAN" htmlFor="pan" error={errors.pan?.message} hint="Optional.">
-            <Input id="pan" maxLength={10} className="uppercase tabular" {...form.register("pan")} />
+          <Field
+            label="GSTIN"
+            htmlFor="gstin"
+            required
+            error={
+              errors.gstin?.message ??
+              (gstinCheck && !gstinCheck.valid ? gstinCheck.message : undefined)
+            }
+            hint={
+              gstinCheck?.valid ? (
+                <span className="inline-flex items-center gap-1 text-emerald-700">
+                  <CheckCircle2 className="size-3.5" aria-hidden /> Valid GSTIN ·{" "}
+                  {stateName(gstinCheck.stateCode)}
+                </span>
+              ) : (
+                "15 characters, e.g. 27AAPFU0939F1ZV"
+              )
+            }
+          >
+            <Input
+              id="gstin"
+              maxLength={15}
+              autoCapitalize="characters"
+              spellCheck={false}
+              className="tabular uppercase"
+              aria-invalid={!!errors.gstin}
+              {...form.register("gstin", { onChange: (e) => onGstinChange(e.target.value) })}
+            />
           </Field>
-        )}
+        ) : null}
 
         <Field label="Address line 1" htmlFor="address_line1" error={errors.address_line1?.message} className="sm:col-span-2">
           <Input id="address_line1" autoComplete="address-line1" {...form.register("address_line1")} />
@@ -161,8 +157,26 @@ export function BusinessStep({ data }: { data: WizardData }) {
         <Field label="State" htmlFor="state_code" required error={errors.state_code?.message}>
           <StateSelect id="state_code" aria-invalid={!!errors.state_code} {...form.register("state_code")} />
         </Field>
-        <Field label="Business phone" htmlFor="phone" error={errors.phone?.message} hint="Printed on your bills.">
-          <Input id="phone" type="tel" autoComplete="tel" {...form.register("phone")} />
+        <Field
+          label="Business phone"
+          htmlFor="phone"
+          error={errors.phone?.message}
+          hint="Printed on your bills. A mobile also gets your night report on WhatsApp."
+        >
+          <Controller
+            control={form.control}
+            name="phone"
+            render={({ field }) => (
+              <PhoneInput
+                id="phone"
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                invalid={!!errors.phone}
+              />
+            )}
+          />
         </Field>
         <Field label="Business email" htmlFor="email" error={errors.email?.message}>
           <Input id="email" type="email" autoComplete="email" {...form.register("email")} />

@@ -110,7 +110,13 @@ function ItemDialog({
           )}
         >
           <Field label="Item name" htmlFor="qi-name" required error={errors.name?.message}>
-            <Input id="qi-name" autoFocus maxLength={60} placeholder="e.g. Necklace" {...form.register("name")} />
+            <Input
+              id="qi-name"
+              autoFocus
+              maxLength={60}
+              placeholder="e.g. Shirt"
+              {...form.register("name")}
+            />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             {chargesTax ? (

@@ -9,19 +9,26 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Sign in" };
 
 const MESSAGES: Record<string, string> = {
-  link: "That link has expired or was already used. Please sign in, or request a new link.",
-  verified: "Email verified. You can sign in now.",
-  reset: "Password updated. Sign in with your new password.",
+  link: "That link has expired or was already used. Enter your email to get a new one.",
+  verified: "Email verified. Enter your email to sign in.",
+  password:
+    "Sethly no longer uses passwords. Enter your email and we will send you a sign-in link.",
 };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
   const sp = await searchParams;
   const message = sp.error ? MESSAGES[sp.error] : sp.notice ? MESSAGES[sp.notice] : undefined;
 
   return (
     <>
       <h1 className="text-2xl font-extrabold tracking-tight">Welcome back</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Sign in to your shop.</p>
+      <p className="text-muted-foreground mt-1 text-sm">
+        Sign in with your email. No password to remember.
+      </p>
 
       {!isSupabaseConfigured() ? (
         <Alert className="mt-5">
@@ -39,11 +46,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </Alert>
       ) : null}
 
-      <LoginForm next={sp.next} />
+      <LoginForm next={sp.next} defaultEmail={sp.email ?? ""} />
 
-      <p className="mt-6 text-center text-sm text-muted-foreground">
+      <p className="text-muted-foreground mt-6 text-center text-sm">
         New to Sethly?{" "}
-        <Link href="/signup" className="font-medium text-primary hover:underline">
+        <Link href="/signup" className="text-primary font-medium hover:underline">
           Create an account
         </Link>
       </p>

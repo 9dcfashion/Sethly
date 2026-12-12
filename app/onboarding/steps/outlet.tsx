@@ -3,10 +3,13 @@
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Armchair, ShoppingBag, Store, UtensilsCrossed, type LucideIcon } from "lucide-react";
-import { useForm, useWatch, type UseFormRegisterReturn } from "react-hook-form";
+import { Controller, useForm, useWatch, type UseFormRegisterReturn } from "react-hook-form";
 import { toast } from "sonner";
 import { Field } from "@/components/shared/field";
+import { PhoneInput } from "@/components/shared/phone-input";
 import { StateSelect } from "@/components/shared/state-select";
+import { stateName } from "@/lib/gst";
+import { formatPhoneForDisplay } from "@/lib/phone";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/lib/use-action";
 import { MAX_STARTER_TABLES, firstOutletKind, firstOutletSchema, type FirstOutletInput } from "@/lib/validation/onboarding";
@@ -78,6 +81,24 @@ export function OutletStep({ data }: { data: WizardData }) {
   const { run, pending } = useAction();
   const [ownGstin, setOwnGstin] = useState(!!o?.gstin);
   const type = b.business_type;
+  // Most businesses have one place: reuse the business address and phone instead of asking again.
+  const businessContact = {
+    address_line1: b.address_line1 ?? "",
+    address_line2: b.address_line2 ?? "",
+    city: b.city ?? "",
+    pincode: b.pincode ?? "",
+    state_code: b.state_code,
+    phone: b.phone ?? "",
+  };
+  const [sameAsBusiness, setSameAsBusiness] = useState(
+    !o ||
+      (Object.keys(businessContact) as Array<keyof typeof businessContact>).every(
+        (k) => (o[k] ?? "") === (businessContact[k] ?? ""),
+      ),
+  );
+  const businessAddress = [b.address_line1, b.address_line2, b.city, b.pincode]
+    .filter(Boolean)
+    .join(", ");
   // Prefilled from the business address the first time.
   const form = useForm<FirstOutletInput>({
     resolver: zodResolver(firstOutletSchema),
@@ -107,13 +128,21 @@ export function OutletStep({ data }: { data: WizardData }) {
     <form
       noValidate
       onSubmit={form.handleSubmit((values) =>
-        run(() => saveFirstOutletAction(ownGstin ? values : { ...values, gstin: "" }), {
-          onSuccess: (result) => {
-            if (result.warning) toast.warning(result.warning);
-            goTo(5);
+        run(
+          () =>
+            saveFirstOutletAction({
+              ...values,
+              ...(sameAsBusiness ? businessContact : {}),
+              gstin: ownGstin ? values.gstin : "",
+            }),
+          {
+            onSuccess: (result) => {
+              if (result.warning) toast.warning(result.warning);
+              goTo(5);
+            },
+            onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),
           },
-          onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),
-        }),
+        ),
       )}
     >
       <div className="grid gap-5 sm:grid-cols-2">
@@ -126,24 +155,79 @@ export function OutletStep({ data }: { data: WizardData }) {
         >
           <Input id="name" autoFocus {...form.register("name")} />
         </Field>
-        <Field label="Phone" htmlFor="phone" error={errors.phone?.message}>
-          <Input id="phone" type="tel" {...form.register("phone")} />
-        </Field>
-        <Field label="Address line 1" htmlFor="address_line1" error={errors.address_line1?.message} className="sm:col-span-2">
-          <Input id="address_line1" {...form.register("address_line1")} />
-        </Field>
-        <Field label="Address line 2" htmlFor="address_line2" error={errors.address_line2?.message} className="sm:col-span-2">
-          <Input id="address_line2" {...form.register("address_line2")} />
-        </Field>
-        <Field label="City" htmlFor="city" error={errors.city?.message}>
-          <Input id="city" {...form.register("city")} />
-        </Field>
-        <Field label="PIN code" htmlFor="pincode" error={errors.pincode?.message}>
-          <Input id="pincode" inputMode="numeric" maxLength={6} {...form.register("pincode")} />
-        </Field>
-        <Field label="State" htmlFor="state_code" required error={errors.state_code?.message}>
-          <StateSelect id="state_code" {...form.register("state_code")} />
-        </Field>
+        <div className="sm:col-span-2">
+          <label className="bg-card has-checked:border-primary has-checked:bg-primary/5 flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[var(--primary)]"
+              checked={sameAsBusiness}
+              onChange={(e) => setSameAsBusiness(e.target.checked)}
+            />
+            <span className="min-w-0">
+              <span className="block font-medium">Same address and phone as the business</span>
+              <span className="text-muted-foreground block text-xs break-words">
+                {[
+                  businessAddress || "No address yet",
+                  stateName(b.state_code),
+                  b.phone ? formatPhoneForDisplay(b.phone) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </span>
+          </label>
+        </div>
+
+        {!sameAsBusiness ? (
+          <>
+            <Field
+              label="Phone"
+              htmlFor="phone"
+              error={errors.phone?.message}
+              hint="Printed on this outlet's bills."
+            >
+              <Controller
+                control={form.control}
+                name="phone"
+                render={({ field }) => (
+                  <PhoneInput
+                    id="phone"
+                    name={field.name}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    invalid={!!errors.phone}
+                  />
+                )}
+              />
+            </Field>
+            <Field label="State" htmlFor="state_code" required error={errors.state_code?.message}>
+              <StateSelect id="state_code" {...form.register("state_code")} />
+            </Field>
+            <Field
+              label="Address line 1"
+              htmlFor="address_line1"
+              error={errors.address_line1?.message}
+              className="sm:col-span-2"
+            >
+              <Input id="address_line1" {...form.register("address_line1")} />
+            </Field>
+            <Field
+              label="Address line 2"
+              htmlFor="address_line2"
+              error={errors.address_line2?.message}
+              className="sm:col-span-2"
+            >
+              <Input id="address_line2" {...form.register("address_line2")} />
+            </Field>
+            <Field label="City" htmlFor="city" error={errors.city?.message}>
+              <Input id="city" {...form.register("city")} />
+            </Field>
+            <Field label="PIN code" htmlFor="pincode" error={errors.pincode?.message}>
+              <Input id="pincode" inputMode="numeric" maxLength={6} {...form.register("pincode")} />
+            </Field>
+          </>
+        ) : null}
 
         {type === "both" ? (
           <ChoiceCards legend="Is this outlet a café or restaurant counter?" choices={KINDS} field={form.register("kind")} columns={2} />

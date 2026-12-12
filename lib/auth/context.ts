@@ -67,7 +67,8 @@ export const loadContext = cache(
     const { supabase, user } = auth;
 
     const [{ data: profileRow }, { data: memberRows, error: memberError }] = await Promise.all([
-      supabase.from("profiles").select("id, full_name, phone, email").eq("id", user.id).maybeSingle(),
+      // "*": a column added by a newer migration (tour_completed_at) must not break sign-in before it runs.
+      supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
       supabase
         .from("business_members")
         .select("id, business_id, all_outlets, role:roles(*, role_permissions(permission)), business:businesses(*)")

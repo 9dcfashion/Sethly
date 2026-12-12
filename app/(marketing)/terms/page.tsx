@@ -19,7 +19,7 @@ const SECTIONS: LegalSection[] = [
     bullets: [
       "You must give accurate details when you sign up and keep them up to date.",
       "The person who creates the business is its owner in Sethly and controls who else gets access.",
-      "You are responsible for your staff's use of Sethly, and for keeping passwords and shared counter devices secure.",
+      "You are responsible for your staff's use of Sethly, and for keeping your email account and shared counter devices secure.",
       "Tell us promptly if you think someone has used your account without permission.",
     ],
   },

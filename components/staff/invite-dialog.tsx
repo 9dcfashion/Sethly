@@ -5,7 +5,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { UserPlus } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
 import { useShellData } from "@/components/app/topbar";
-import { Field, NativeSelect } from "@/components/shared/field";
+import { Field } from "@/components/shared/field";
+import { RolePicker } from "./role-picker";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { applyFieldErrors } from "@/components/settings/run-confirm";
 import { Button } from "@/components/ui/button";
@@ -31,12 +32,29 @@ export function InviteDialog({ roles, outlets }: { roles: RoleOption[]; outlets:
   // Cafés mostly hire captains (they take orders at the tables); shops mostly hire cashiers.
   const restaurant = shell?.outletKind === "restaurant" || shell?.businessType === "restaurant";
   const defaultRole =
-    (restaurant ? roles.find((r) => r.system_key === "captain") : undefined) ?? roles.find((r) => r.system_key === "cashier") ?? roles[0];
-  const defaults: StaffInviteInput = { full_name: "", email: "", role_id: defaultRole?.id ?? "", all_outlets: true, outlet_ids: [] };
-  const form = useForm<StaffInviteInput>({ resolver: zodResolver(staffInviteSchema), defaultValues: defaults });
+    (restaurant ? roles.find((r) => r.system_key === "captain") : undefined) ??
+    roles.find((r) => r.system_key === "cashier") ??
+    roles[0];
+  const defaults: StaffInviteInput = {
+    full_name: "",
+    email: "",
+    role_id: defaultRole?.id ?? "",
+    role_name: "",
+    role_access: "",
+    all_outlets: true,
+    outlet_ids: [],
+  };
+  const form = useForm<StaffInviteInput>({
+    resolver: zodResolver(staffInviteSchema),
+    defaultValues: defaults,
+  });
   const { errors } = form.formState;
   const allOutlets = useWatch({ control: form.control, name: "all_outlets" });
   const outletIds = useWatch({ control: form.control, name: "outlet_ids" });
+  const [roleId, roleName, roleAccess] = useWatch({
+    control: form.control,
+    name: ["role_id", "role_name", "role_access"],
+  });
 
   function onOpenChange(next: boolean) {
     setOpen(next);
@@ -53,13 +71,13 @@ export function InviteDialog({ roles, outlets }: { roles: RoleOption[]; outlets:
           <UserPlus aria-hidden /> Invite staff
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{result ? "Invite created" : "Invite a staff member"}</DialogTitle>
           <DialogDescription>
             {result
-              ? "They set their own password when they open the link."
-              : "They get a link to join your business and set their own password."}
+              ? "They join from the email in one tap. No password needed."
+              : "They get a link to join your business. No password needed."}
           </DialogDescription>
         </DialogHeader>
 
@@ -81,7 +99,7 @@ export function InviteDialog({ roles, outlets }: { roles: RoleOption[]; outlets:
               run(() => inviteStaffAction(values), {
                 onSuccess: (data) => {
                   setResult(data);
-                  form.reset({ ...defaults, role_id: values.role_id });
+                  form.reset(defaults);
                 },
                 onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),
               }),
@@ -95,15 +113,24 @@ export function InviteDialog({ roles, outlets }: { roles: RoleOption[]; outlets:
                 <Input id="invite-email" type="email" autoComplete="off" autoCapitalize="none" {...form.register("email")} />
               </Field>
             </div>
-            <Field label="Role" htmlFor="invite-role" required error={errors.role_id?.message} hint="You can change the role later.">
-              <NativeSelect id="invite-role" {...form.register("role_id")}>
-                {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
+            <RolePicker
+              idPrefix="invite-role"
+              roles={roles}
+              food={restaurant || shell?.businessType === "both"}
+              shop={shell?.businessType !== "restaurant"}
+              value={{ role_id: roleId, role_name: roleName, role_access: roleAccess }}
+              onChange={(next) => {
+                form.setValue("role_id", next.role_id, { shouldDirty: true });
+                form.setValue("role_name", next.role_name ?? "", { shouldDirty: true });
+                form.setValue("role_access", next.role_access ?? "", { shouldDirty: true });
+                form.clearErrors(["role_id", "role_name", "role_access"]);
+              }}
+              errors={{
+                role_id: errors.role_id?.message,
+                role_name: errors.role_name?.message,
+                role_access: errors.role_access?.message,
+              }}
+            />
             <OutletAccessFields
               idPrefix="invite"
               outlets={outlets}

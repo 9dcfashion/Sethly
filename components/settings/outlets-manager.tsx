@@ -4,9 +4,11 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { Pencil, Plus, Store, UtensilsCrossed } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/shared/empty-state";
+import { PhoneInput } from "@/components/shared/phone-input";
+import { formatPhoneForDisplay } from "@/lib/phone";
 import { Field } from "@/components/shared/field";
 import { StateSelect } from "@/components/shared/state-select";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -137,7 +139,20 @@ function OutletDialog({
               <Input id="outlet-name" autoFocus {...form.register("name")} />
             </Field>
             <Field label="Phone" htmlFor="outlet-phone" error={errors.phone?.message}>
-              <Input id="outlet-phone" type="tel" {...form.register("phone")} />
+              <Controller
+                control={form.control}
+                name="phone"
+                render={({ field }) => (
+                  <PhoneInput
+                    id="outlet-phone"
+                    name={field.name}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    invalid={!!errors.phone}
+                  />
+                )}
+              />
             </Field>
             <Field label="Address line 1" htmlFor="outlet-address1" error={errors.address_line1?.message} className="sm:col-span-2">
               <Input id="outlet-address1" {...form.register("address_line1")} />
@@ -289,7 +304,7 @@ export function OutletsManager({
                   <p className="mt-0.5 text-xs text-muted-foreground">{address || "No address"}</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {stateName(o.state_code)}
-                    {o.phone ? ` · ${o.phone}` : ""}
+                    {o.phone ? ` · ${formatPhoneForDisplay(o.phone)}` : ""}
                   </p>
                   <p className="tabular mt-0.5 text-xs text-muted-foreground">
                     {o.gstin ? `Own GSTIN ${o.gstin}` : business.registered ? "Uses the business GSTIN" : "No GSTIN"}

@@ -1,5 +1,10 @@
 import { financialYear } from "@/lib/dates";
-import { formatInvoiceNumber, normalisePrefix, validateSeriesPrefix } from "@/lib/gst/numbering";
+import {
+  formatInvoiceNumber,
+  formatSeriesNumber,
+  normalisePrefix,
+  validateSeriesPrefix,
+} from "@/lib/gst/numbering";
 
 /** Same rule the onboarding wizard uses: "A" → "ACN", "MUM" → "CMUM". */
 export function deriveCreditNotePrefix(invoicePrefix: string): string {
@@ -37,11 +42,21 @@ export function suggestInvoicePrefix(usedPrefixes: Iterable<string>): string {
   );
 }
 
-/** "A/2627/00042", or null when the prefix is not valid or the number would pass 16 characters. */
-export function sampleNumber(prefix: string, fy: string = financialYear(), sequence = 1): string | null {
+/**
+ * "A/2627/00042" (or the series' own format, e.g. "B/1312/42"), or null when the
+ * prefix is not valid or the number would pass 16 characters.
+ */
+export function sampleNumber(
+  prefix: string,
+  fy: string = financialYear(),
+  sequence = 1,
+  format: string | null = null,
+): string | null {
   if (validateSeriesPrefix(prefix)) return null;
   try {
-    return formatInvoiceNumber(prefix, fy, sequence);
+    return format
+      ? formatSeriesNumber(format, prefix, fy, sequence)
+      : formatInvoiceNumber(prefix, fy, sequence);
   } catch {
     return null;
   }

@@ -1,38 +1,33 @@
 import { z } from "zod";
-import { emailRequired, mobileOptional, requiredText } from "./common";
+import { emailRequired, requiredText } from "./common";
+import { mobileIntlOptional } from "./phone";
 
-export const passwordSchema = z
-  .string()
-  .min(8, "Use at least 8 characters")
-  .max(72, "Use at most 72 characters")
-  .refine((v) => /[a-zA-Z]/.test(v) && /[0-9]/.test(v), "Use at least one letter and one number");
-
-export const signInSchema = z.object({
+/** Sign in: just the email. A link and a 6-digit code are emailed. */
+export const emailSignInSchema = z.object({
   email: emailRequired,
-  password: z.string().min(1, "Enter your password"),
   next: z.string().optional(),
 });
 
+/** New account: name, email and (optionally) a mobile number from any country. No password. */
 export const signUpSchema = z.object({
   full_name: requiredText("Your name", 100),
   email: emailRequired,
-  phone: mobileOptional,
-  password: passwordSchema,
+  phone: mobileIntlOptional,
+  next: z.string().optional(),
 });
 
-export const forgotPasswordSchema = z.object({ email: emailRequired });
-
-export const resetPasswordSchema = z
-  .object({ password: passwordSchema, confirm: z.string() })
-  .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords do not match" });
+export const signInCodeSchema = z.object({
+  code: z
+    .string()
+    .transform((v) => v.replace(/\D/g, ""))
+    .pipe(z.string().length(6, "Enter the 6-digit code from the email")),
+});
 
 export const acceptInviteSchema = z.object({
   token: z.string().min(20),
   full_name: requiredText("Your name", 100),
-  password: passwordSchema,
 });
 
-export type SignInInput = z.input<typeof signInSchema>;
+export type EmailSignInInput = z.input<typeof emailSignInSchema>;
 export type SignUpInput = z.input<typeof signUpSchema>;
-export type ResetPasswordInput = z.input<typeof resetPasswordSchema>;
 export type AcceptInviteInput = z.input<typeof acceptInviteSchema>;

@@ -381,8 +381,9 @@ export function QuickBill({
         {nothingToSell ? (
           <div className="mt-3 grid gap-2 rounded-xl border bg-background p-4 text-center">
             <p className="text-base font-semibold">No items to tap yet</p>
-            <p className="text-sm text-muted-foreground">
-              Add your products, or set up quick billing items (like Necklace or Ring) so staff can bill in one tap. Until then, use Not in list.
+            <p className="text-muted-foreground text-sm">
+              Add your products, or set up quick billing items (like Shirt, Charger or Necklace) so
+              staff can bill in one tap. Until then, use Not in list.
             </p>
             <div className="mt-1 grid gap-2 sm:grid-cols-2">
               <Button asChild variant="outline" className="h-11 text-base">

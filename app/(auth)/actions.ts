@@ -5,110 +5,131 @@ import { cookies } from "next/headers";
 import type { z } from "zod";
 import { fail, ok, type ActionResult } from "@/lib/actions";
 import { BUSINESS_COOKIE, OUTLET_COOKIE } from "@/lib/auth/context";
-import { absoluteUrl, isSupabaseConfigured } from "@/lib/env";
+import {
+  cancelSignIn,
+  confirmLink,
+  continueOnThisDevice,
+  findUserIdByEmail,
+  pollSignIn,
+  safeNext,
+  signInVerifiedEmail,
+  startSignIn,
+  verifySignInCode,
+  type PollResult,
+} from "@/lib/auth/sign-in";
+import { isSupabaseConfigured } from "@/lib/env";
 import { rateLimit, rateLimitByIp } from "@/lib/rate-limit";
 import { hashInviteToken, loadInvite } from "@/lib/staff/invites";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
   acceptInviteSchema,
-  forgotPasswordSchema,
-  resetPasswordSchema,
-  signInSchema,
+  emailSignInSchema,
+  signInCodeSchema,
   signUpSchema,
 } from "@/lib/validation/auth";
 
-const NOT_CONFIGURED = "The app is not connected to Supabase yet. Add the keys to .env.local and restart.";
+const NOT_CONFIGURED =
+  "The app is not connected to Supabase yet. Add the keys to .env.local and restart.";
 const TOO_MANY = "Too many attempts. Please wait a few minutes and try again.";
 
 function firstIssue(error: z.ZodError): ActionResult<never> {
   const fieldErrors: Record<string, string[]> = {};
-  for (const issue of error.issues) (fieldErrors[issue.path.join(".") || "_form"] ??= []).push(issue.message);
+  for (const issue of error.issues)
+    (fieldErrors[issue.path.join(".") || "_form"] ??= []).push(issue.message);
   return fail(error.issues[0]?.message ?? "Please check the form", fieldErrors);
 }
 
-/** Only allow redirects back into this app (no open redirects). */
-function safeNext(next: string | undefined): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) return "/app";
-  return next;
+/** Per IP and per address, so nobody can flood an inbox or hammer one account from many IPs. */
+async function emailAllowed(email: string): Promise<boolean> {
+  return (
+    (await rateLimitByIp("auth:email:ip", 15, 600)) &&
+    (await rateLimit(`auth:email:${email}`, 5, 600))
+  );
 }
 
-export async function signInAction(input: unknown): Promise<ActionResult<{ redirectTo: string }>> {
+export type SendLinkResult =
+  { status: "sent"; existingAccount: boolean } | { status: "no_account" };
+
+/** Sign in: email a link + code. Tells the person when there is no account for that email yet. */
+export async function requestSignInAction(input: unknown): Promise<ActionResult<SendLinkResult>> {
   if (!isSupabaseConfigured()) return fail(NOT_CONFIGURED);
-  const parsed = signInSchema.safeParse(input);
+  const parsed = emailSignInSchema.safeParse(input);
   if (!parsed.success) return firstIssue(parsed.error);
+  const { email } = parsed.data;
+  if (!(await emailAllowed(email))) return fail(TOO_MANY);
 
-  // Per IP and per account, so one address cannot be hammered from many IPs either.
-  if (!(await rateLimitByIp("auth:signin:ip", 20, 600)) || !(await rateLimit(`auth:signin:${parsed.data.email}`, 10, 600))) {
-    return fail(TOO_MANY);
-  }
+  const userId = await findUserIdByEmail(email);
+  if (!userId) return ok({ status: "no_account" as const });
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
-    password: parsed.data.password,
-  });
-  if (error) {
-    if (/not confirmed/i.test(error.message)) {
-      return fail("Please verify your email first. Check your inbox for the confirmation link.");
-    }
-    return fail("Incorrect email or password");
-  }
-  return ok({ redirectTo: safeNext(parsed.data.next) });
+  const started = await startSignIn({ email, next: safeNext(parsed.data.next), signup: null });
+  if (!started.ok) return fail(started.error);
+  return ok({ status: "sent" as const, existingAccount: true });
 }
 
-export async function signUpAction(input: unknown): Promise<ActionResult<{ needsVerification: boolean }>> {
+/** Sign up: name, email, optional mobile. If the email already has an account, it simply signs in. */
+export async function requestSignUpAction(input: unknown): Promise<ActionResult<SendLinkResult>> {
   if (!isSupabaseConfigured()) return fail(NOT_CONFIGURED);
   const parsed = signUpSchema.safeParse(input);
   if (!parsed.success) return firstIssue(parsed.error);
-  if (!(await rateLimitByIp("auth:signup:ip", 10, 3600))) return fail(TOO_MANY);
+  const { email, full_name, phone } = parsed.data;
+  if (!(await emailAllowed(email))) return fail(TOO_MANY);
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp({
-    email: parsed.data.email,
-    password: parsed.data.password,
-    options: {
-      emailRedirectTo: absoluteUrl("/auth/confirm?next=/onboarding"),
-      data: { full_name: parsed.data.full_name, phone: parsed.data.phone ?? "" },
-    },
+  const existing = !!(await findUserIdByEmail(email));
+  const started = await startSignIn({
+    email,
+    next: safeNext(parsed.data.next, "/onboarding"),
+    // The account is created only when the email is confirmed, so a typo leaves nothing behind.
+    signup: existing ? null : { full_name, phone },
+    name: full_name,
   });
-  if (error) {
-    if (/already registered|already been registered/i.test(error.message)) {
-      return fail("An account with this email already exists. Try signing in.");
-    }
-    if (/rate limit/i.test(error.message)) return fail(TOO_MANY);
-    if (/password/i.test(error.message)) return fail(error.message);
-    return fail("Could not create your account. Please try again.");
-  }
-  // With "Confirm email" on, Supabase returns a user but no session until the link is clicked.
-  return ok({ needsVerification: !data.session });
+  if (!started.ok) return fail(started.error);
+  return ok({ status: "sent" as const, existingAccount: existing });
 }
 
-export async function forgotPasswordAction(input: unknown): Promise<ActionResult> {
-  if (!isSupabaseConfigured()) return fail(NOT_CONFIGURED);
-  const parsed = forgotPasswordSchema.safeParse(input);
-  if (!parsed.success) return firstIssue(parsed.error);
-  if (!(await rateLimitByIp("auth:forgot:ip", 5, 3600))) return fail(TOO_MANY);
-
-  const supabase = await createClient();
-  await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-    redirectTo: absoluteUrl("/auth/confirm?next=/reset-password"),
-  });
-  // Always the same answer, so this form cannot be used to discover who has an account.
-  return ok();
+/** The waiting screen asks every few seconds whether the email was confirmed. */
+export async function pollSignInAction(): Promise<PollResult> {
+  if (!isSupabaseConfigured()) return { status: "none" };
+  return pollSignIn();
 }
 
-export async function resetPasswordAction(input: unknown): Promise<ActionResult> {
+export async function verifySignInCodeAction(
+  input: unknown,
+): Promise<ActionResult<{ redirectTo: string; expired?: boolean }>> {
   if (!isSupabaseConfigured()) return fail(NOT_CONFIGURED);
-  const parsed = resetPasswordSchema.safeParse(input);
+  const parsed = signInCodeSchema.safeParse(input);
   if (!parsed.success) return firstIssue(parsed.error);
+  if (!(await rateLimitByIp("auth:code:ip", 30, 600))) return fail(TOO_MANY);
+  const result = await verifySignInCode(parsed.data.code);
+  if (!result.ok) return fail(result.error, result.expired ? { _expired: ["1"] } : undefined);
+  return ok({ redirectTo: result.redirectTo });
+}
 
-  const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return fail("This reset link has expired. Please request a new one.");
-  const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
-  if (error) return fail(/same|different/i.test(error.message) ? "Choose a password you have not used before" : "Could not update your password");
-  return ok();
+export async function cancelSignInAction(): Promise<void> {
+  if (isSupabaseConfigured()) await cancelSignIn();
+}
+
+/** Confirm button on the page the email link opens. */
+export async function confirmLinkAction(
+  token: string,
+): Promise<ActionResult<{ signedIn: boolean; redirectTo?: string }>> {
+  if (!isSupabaseConfigured()) return fail(NOT_CONFIGURED);
+  if (!(await rateLimitByIp("auth:link:ip", 30, 600))) return fail(TOO_MANY);
+  const result = await confirmLink(String(token ?? ""));
+  if (!result.ok) return fail(result.error);
+  return ok(
+    result.signedIn ? { signedIn: true, redirectTo: result.redirectTo } : { signedIn: false },
+  );
+}
+
+export async function continueOnThisDeviceAction(
+  token: string,
+): Promise<ActionResult<{ redirectTo: string }>> {
+  if (!isSupabaseConfigured()) return fail(NOT_CONFIGURED);
+  if (!(await rateLimitByIp("auth:link:ip", 30, 600))) return fail(TOO_MANY);
+  const result = await continueOnThisDevice(String(token ?? ""));
+  if (!result.ok) return fail(result.error);
+  return ok({ redirectTo: result.signedIn ? result.redirectTo : "/app" });
 }
 
 export async function signOutAction(): Promise<void> {
@@ -123,8 +144,8 @@ export async function signOutAction(): Promise<void> {
 }
 
 /**
- * New staff member: create the account (the invite token proves they own the
- * email, so it is marked verified), attach the membership, and sign them in.
+ * New staff member: the invite link was sent to their email, which proves they
+ * own it. Create the account, attach the membership and sign them in. No password.
  */
 export async function acceptInviteNewUserAction(input: unknown): Promise<ActionResult> {
   if (!isSupabaseConfigured()) return fail(NOT_CONFIGURED);
@@ -134,11 +155,13 @@ export async function acceptInviteNewUserAction(input: unknown): Promise<ActionR
 
   const { invite, reason } = await loadInvite(parsed.data.token);
   if (!invite) return fail(reason ?? "This invite link is not valid.");
+  if (await findUserIdByEmail(invite.email)) {
+    return fail("An account with this email already exists. Sign in to accept the invite.");
+  }
 
   const admin = createAdminClient();
   const { data: created, error: createError } = await admin.auth.admin.createUser({
     email: invite.email,
-    password: parsed.data.password,
     email_confirm: true,
     user_metadata: { full_name: parsed.data.full_name },
   });
@@ -159,8 +182,8 @@ export async function acceptInviteNewUserAction(input: unknown): Promise<ActionR
     return fail(acceptError.message);
   }
 
-  const supabase = await createClient();
-  await supabase.auth.signInWithPassword({ email: invite.email, password: parsed.data.password });
+  const error = await signInVerifiedEmail(invite.email, null);
+  if (error) return fail(`You have joined. ${error} Sign in with your email to continue.`);
   return ok();
 }
 
@@ -176,7 +199,10 @@ export async function acceptInviteExistingUserAction(token: string): Promise<Act
     return fail(`This invite was sent to ${invite.email}. Sign in with that email to accept it.`);
   }
   const admin = createAdminClient();
-  const { error } = await admin.rpc("accept_invitation", { p_token_hash: hashInviteToken(token), p_user: auth.user.id });
+  const { error } = await admin.rpc("accept_invitation", {
+    p_token_hash: hashInviteToken(token),
+    p_user: auth.user.id,
+  });
   if (error) return fail(error.message);
   return ok();
 }

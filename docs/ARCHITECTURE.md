@@ -26,7 +26,7 @@ A billing app must never show stale stock or sales, and nothing here benefits fr
 ```
 app/
   (marketing)/            landing (/, /restaurants) + about + legal pages (public)
-  (auth)/                 login, signup (?type=restaurant|both), forgot/reset password, accept-invite
+  (auth)/                 login + signup by email link/code (no passwords), auth/link (confirm page), accept-invite
   auth/confirm/           landing route for Supabase email links
   onboarding/             7-step setup wizard (café flow ends with a menu step)
   app/                    everything behind sign-in (force-dynamic)

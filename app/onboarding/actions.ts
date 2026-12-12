@@ -6,10 +6,14 @@ import { z } from "zod";
 import { ActionError, describeDbError, fail, ok, runAction, unwrap, type ActionResult } from "@/lib/actions";
 import { BUSINESS_COOKIE, OUTLET_COOKIE, loadContext, type AppContext } from "@/lib/auth/context";
 import { financialYear } from "@/lib/dates";
+import { prefixForFormat } from "@/lib/gst";
+import { creditNotePrefixFor } from "@/lib/settings/series";
 import { createInvitation } from "@/lib/staff/invites";
+import { resolveInviteRole } from "@/lib/staff/roles";
+import { checkRoleChoice, roleChoiceFields } from "@/lib/validation/staff";
 import { bulkTableNames, nameKey } from "@/lib/tables/names";
 import type { BusinessType, Outlet } from "@/lib/types/db";
-import { emailRequired, optionalText, uuid } from "@/lib/validation/common";
+import { emailRequired, optionalText } from "@/lib/validation/common";
 import {
   brandingSchema,
   businessDetailsSchema,
@@ -26,9 +30,14 @@ const ONBOARDING = { perm: "settings.manage", allowDuringOnboarding: true } as c
 
 type Db = AppContext["supabase"];
 
-/** Move the saved wizard position forward (never backwards) so the user can resume later. */
+/** The saved wizard position after a step (never backwards), so the user can resume later. */
+function stepAfter(ctx: AppContext, completedStep: number): number {
+  return Math.min(TOTAL_STEPS, Math.max(ctx.business.onboarding_step, completedStep + 1));
+}
+
+/** Move the saved position forward, for steps that do not update the business row anyway. */
 async function advance(ctx: AppContext, completedStep: number) {
-  const next = Math.min(TOTAL_STEPS, Math.max(ctx.business.onboarding_step, completedStep + 1));
+  const next = stepAfter(ctx, completedStep);
   if (next !== ctx.business.onboarding_step) {
     unwrap(await ctx.supabase.from("businesses").update({ onboarding_step: next }).eq("id", ctx.business.id));
   }
@@ -159,16 +168,27 @@ export async function saveBrandingAction(input: unknown) {
     if (data.logo_path && !data.logo_path.startsWith(`${ctx.business.id}/`)) {
       throw new ActionError("That logo does not belong to this business");
     }
-    unwrap(await ctx.supabase.from("businesses").update(data).eq("id", ctx.business.id));
-    await advance(ctx, 2);
+    // One write: the details and the wizard position together.
+    unwrap(
+      await ctx.supabase
+        .from("businesses")
+        .update({ ...data, onboarding_step: stepAfter(ctx, 2) })
+        .eq("id", ctx.business.id),
+    );
+    revalidatePath("/onboarding");
   });
 }
 
 /** Step 3. */
 export async function savePaymentDetailsAction(input: unknown) {
   return runAction(paymentDetailsSchema, input, ONBOARDING, async (data, ctx) => {
-    unwrap(await ctx.supabase.from("businesses").update(data).eq("id", ctx.business.id));
-    await advance(ctx, 3);
+    unwrap(
+      await ctx.supabase
+        .from("businesses")
+        .update({ ...data, onboarding_step: stepAfter(ctx, 3) })
+        .eq("id", ctx.business.id),
+    );
+    revalidatePath("/onboarding");
   });
 }
 
@@ -217,10 +237,6 @@ export async function saveFirstOutletAction(input: unknown) {
   });
 }
 
-function creditNotePrefix(invoicePrefix: string): string {
-  return invoicePrefix.length <= 2 ? `${invoicePrefix}CN` : `C${invoicePrefix}`.slice(0, 4);
-}
-
 /** Step 5. Number series for the first outlet + print and round-off preferences. */
 export async function saveInvoiceSettingsAction(input: unknown) {
   return runAction(invoiceSettingsSchema, input, ONBOARDING, async (data, ctx) => {
@@ -230,50 +246,93 @@ export async function saveInvoiceSettingsAction(input: unknown) {
 
     const { data: seriesRows } = await ctx.supabase
       .from("invoice_series")
-      .select("id, document_type, prefix, next_number")
-      .eq("outlet_id", outlet.id)
-      .is("pos_device_id", null)
+      .select("id, outlet_id, pos_device_id, document_type, prefix, next_number")
+      .eq("business_id", ctx.business.id)
       .eq("financial_year", fy);
-    const invoiceSeries = seriesRows?.find((s) => s.document_type === "invoice");
-    const creditSeries = seriesRows?.find((s) => s.document_type === "credit_note");
+    const rows = (seriesRows ?? []) as Array<{
+      id: string;
+      outlet_id: string;
+      pos_device_id: string | null;
+      document_type: string;
+      prefix: string;
+    }>;
+    const ours = rows.filter((s) => s.outlet_id === outlet.id && !s.pos_device_id);
+    const invoiceSeries = ours.find((s) => s.document_type === "invoice");
+    const creditSeries = ours.find((s) => s.document_type === "credit_note");
 
+    // A continued numbering ("B/1312/{N:2}") still needs a short unique prefix to name the series.
+    const usedElsewhere = rows
+      .filter((s) => s.id !== invoiceSeries?.id && s.id !== creditSeries?.id)
+      .map((s) => s.prefix);
+    const prefix = data.prefix ?? prefixForFormat(data.number_format!, usedElsewhere);
+    const creditPrefix = creditNotePrefixFor(prefix, usedElsewhere);
+    if (!creditPrefix)
+      throw new ActionError("Could not find a free credit note prefix. Try another bill prefix.", {
+        prefix: ["Try another prefix"],
+      });
+
+    const clash = (error: { message?: string; hint?: string | null } | null) => {
+      if (!error) return;
+      if (/already issued numbers|moved backwards/.test(error.message ?? "")) {
+        throw new ActionError(
+          "This series has already issued bills. Change series from Settings → Invoice series.",
+        );
+      }
+      const field = data.number_format ? "last_number" : "prefix";
+      if (
+        error.hint === "series_overlap" ||
+        /could clash|duplicate key/.test(error.message ?? "")
+      ) {
+        throw new ActionError(
+          "These numbers could clash with another series. Try a different prefix or format.",
+          {
+            [field]: ["Could clash with another series"],
+          },
+        );
+      }
+      throw new ActionError(describeDbError(error));
+    };
+
+    const invoiceRow = {
+      prefix,
+      number_format: data.number_format,
+      next_number: data.start_number,
+    };
     if (!invoiceSeries) {
-      unwrap(
-        await ctx.supabase.from("invoice_series").insert({
-          business_id: ctx.business.id,
-          outlet_id: outlet.id,
-          document_type: "invoice",
-          prefix: data.prefix,
-          financial_year: fy,
-          next_number: data.start_number,
-          created_by: ctx.user.id,
-        }),
-      );
-    } else if (Number(invoiceSeries.next_number) === 1 || invoiceSeries.prefix === data.prefix) {
-      // Still unused (or only the starting number is changing upwards): safe to edit.
-      unwrap(
-        await ctx.supabase
-          .from("invoice_series")
-          .update({ prefix: data.prefix, next_number: Math.max(Number(invoiceSeries.next_number), data.start_number) })
-          .eq("id", invoiceSeries.id),
-      );
+      const { error } = await ctx.supabase.from("invoice_series").insert({
+        ...invoiceRow,
+        business_id: ctx.business.id,
+        outlet_id: outlet.id,
+        document_type: "invoice",
+        financial_year: fy,
+        created_by: ctx.user.id,
+      });
+      clash(error);
     } else {
-      throw new ActionError("This series has already issued bills. Change series from Settings → Invoice series.");
+      // The database refuses changes once the series has issued a bill.
+      clash(
+        (await ctx.supabase.from("invoice_series").update(invoiceRow).eq("id", invoiceSeries.id))
+          .error,
+      );
     }
 
     if (!creditSeries) {
-      unwrap(
-        await ctx.supabase.from("invoice_series").insert({
-          business_id: ctx.business.id,
-          outlet_id: outlet.id,
-          document_type: "credit_note",
-          prefix: creditNotePrefix(data.prefix),
-          financial_year: fy,
-          created_by: ctx.user.id,
-        }),
-      );
-    } else if (Number(creditSeries.next_number) === 1) {
-      unwrap(await ctx.supabase.from("invoice_series").update({ prefix: creditNotePrefix(data.prefix) }).eq("id", creditSeries.id));
+      const { error } = await ctx.supabase.from("invoice_series").insert({
+        business_id: ctx.business.id,
+        outlet_id: outlet.id,
+        document_type: "credit_note",
+        prefix: creditPrefix,
+        financial_year: fy,
+        created_by: ctx.user.id,
+      });
+      clash(error);
+    } else if (creditSeries.prefix !== creditPrefix) {
+      const { error } = await ctx.supabase
+        .from("invoice_series")
+        .update({ prefix: creditPrefix })
+        .eq("id", creditSeries.id);
+      // A credit-note series that was used keeps its prefix; that is fine.
+      if (error && !/already issued numbers/.test(error.message ?? "")) clash(error);
     }
 
     unwrap(
@@ -285,27 +344,47 @@ export async function saveInvoiceSettingsAction(input: unknown) {
           invoice_terms: data.invoice_terms,
           invoice_footer: data.invoice_footer,
           signatory_label: data.signatory_label,
+          onboarding_step: stepAfter(ctx, 5),
         })
         .eq("id", ctx.business.id),
     );
-    await advance(ctx, 5);
+    revalidatePath("/onboarding");
   });
 }
 
-const inviteSchema = z.object({
-  email: emailRequired,
-  full_name: optionalText(100),
-  role_id: uuid,
-});
+const inviteSchema = z
+  .object({
+    email: emailRequired,
+    full_name: optionalText(100),
+    ...roleChoiceFields,
+  })
+  .superRefine(checkRoleChoice);
 
 /** Step 6 (optional). */
 export async function inviteStaffDuringOnboardingAction(input: unknown) {
-  return runAction(inviteSchema, input, { perm: "staff.manage", allowDuringOnboarding: true }, async (data, ctx) => {
-    if (data.email === ctx.user.email.toLowerCase()) throw new ActionError("That is your own email address");
-    const result = await createInvitation(ctx, { ...data, all_outlets: true, outlet_ids: [] });
-    revalidatePath("/onboarding");
-    return { acceptUrl: result.acceptUrl, emailed: result.emailed, email: data.email };
-  });
+  return runAction(
+    inviteSchema,
+    input,
+    { perm: "staff.manage", allowDuringOnboarding: true },
+    async (data, ctx) => {
+      if (data.email === ctx.user.email.toLowerCase())
+        throw new ActionError("That is your own email address");
+      const role_id = await resolveInviteRole(ctx, data);
+      const result = await createInvitation(ctx, {
+        ...data,
+        role_id,
+        all_outlets: true,
+        outlet_ids: [],
+      });
+      revalidatePath("/onboarding");
+      return {
+        acceptUrl: result.acceptUrl,
+        emailed: result.emailed,
+        email: data.email,
+        roleId: role_id,
+      };
+    },
+  );
 }
 
 export async function skipStepAction(step: number) {

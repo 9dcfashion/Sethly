@@ -34,7 +34,14 @@ const SHELL_PREFIX = "ekdum-pos-shell-";
 const STATIC_CACHE = "ekdum-next-static";
 const NAVIGATION_TIMEOUT_MS = 4000;
 const WARM_TIMEOUT_MS = 15_000;
-const AUTH_PATHS = ["/login", "/signup", "/forgot-password", "/reset-password", "/accept-invite"];
+const AUTH_PATHS = [
+  "/login",
+  "/signup",
+  "/forgot-password",
+  "/reset-password",
+  "/accept-invite",
+  "/auth/link",
+];
 
 const manifest = self.__SW_MANIFEST ?? [];
 

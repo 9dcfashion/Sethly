@@ -12,16 +12,23 @@ const HEADINGS = {
 } as const;
 
 /** `/signup?type=restaurant` (or `both`) comes from the café pages and preselects that setup in onboarding. */
-export default async function SignupPage({ searchParams }: { searchParams: Promise<{ type?: string | string[] }> }) {
+export default async function SignupPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ type?: string | string[]; email?: string | string[] }>;
+}) {
   const sp = await searchParams;
   const businessType = businessTypeFromParam(typeof sp.type === "string" ? sp.type : undefined);
   const heading = HEADINGS[businessType ?? "retail"];
   return (
     <>
       <h1 className="text-2xl font-extrabold tracking-tight">{heading.title}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{heading.lead}</p>
-      <SignupForm businessType={businessType} />
-      <p className="mt-6 text-center text-sm text-muted-foreground">
+      <p className="text-muted-foreground mt-1 text-sm">{heading.lead}</p>
+      <SignupForm
+        businessType={businessType}
+        defaultEmail={typeof sp.email === "string" ? sp.email.slice(0, 320) : ""}
+      />
+      <p className="text-muted-foreground mt-6 text-center text-sm">
         Already have an account?{" "}
         <Link href="/login" className="font-medium text-primary hover:underline">
           Sign in

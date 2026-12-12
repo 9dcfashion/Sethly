@@ -25,7 +25,8 @@ export interface WizardData {
   business: Business | null;
   logoUrl: string | null;
   outlet: Outlet | null;
-  series: { prefix: string; nextNumber: number } | null;
+  /** The first outlet's invoice series; `format` is null for the default PREFIX/FY/00001. */
+  series: { prefix: string; nextNumber: number; format: string | null } | null;
   roles: Pick<Role, "id" | "name" | "system_key">[];
   gstRates: GstRate[];
   units: Unit[];

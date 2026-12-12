@@ -5,6 +5,7 @@ import { ActionError, describeDbError, runAction, unwrap } from "@/lib/actions";
 import type { AppContext } from "@/lib/auth/context";
 import { getEmailProvider } from "@/lib/providers";
 import { createInvitation } from "@/lib/staff/invites";
+import { resolveInviteRole } from "@/lib/staff/roles";
 import {
   invitationIdSchema,
   memberActiveSchema,
@@ -52,8 +53,11 @@ async function sendInvite(
 
 export async function inviteStaffAction(input: unknown) {
   return runAction(staffInviteSchema, input, STAFF, async (data, ctx) => {
-    const result = await sendInvite(ctx, data);
+    // A ready-made or typed-in role is created on first use.
+    const role_id = await resolveInviteRole(ctx, data);
+    const result = await sendInvite(ctx, { ...data, role_id });
     revalidatePath("/app/staff");
+    if (role_id !== data.role_id) revalidatePath("/app/staff/roles");
     return result;
   });
 }

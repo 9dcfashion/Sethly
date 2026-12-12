@@ -25,6 +25,8 @@ export interface Profile {
   full_name: string;
   phone: string | null;
   email: string | null;
+  /** When the first-run tour was finished or skipped; null = show it. */
+  tour_completed_at?: string | null;
 }
 
 export interface Business {
@@ -326,6 +328,8 @@ export interface InvoiceSeries {
   pos_device_id: string | null;
   document_type: "invoice" | "credit_note";
   prefix: string;
+  /** Custom format such as "B/1312/{N:2}"; null = {PREFIX}/{FY}/{N:5}. */
+  number_format: string | null;
   financial_year: string;
   next_number: number;
   is_active: boolean;
