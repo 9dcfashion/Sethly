@@ -320,8 +320,8 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
       )}
 
       {canCreate ? (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
-          <Button asChild size="lg" className="h-12 w-full text-base">
+        <div className="fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 md:hidden">
+          <Button asChild size="lg" className="h-12 rounded-full px-5 text-base shadow-lg">
             <Link href="/app/shipments/new">
               <Plus aria-hidden /> New shipment
             </Link>

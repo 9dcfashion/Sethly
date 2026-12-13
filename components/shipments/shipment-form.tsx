@@ -348,7 +348,7 @@ export function ShipmentForm({
         </Field>
       </section>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:z-auto md:flex md:justify-end md:gap-2 md:border-0 md:bg-transparent md:p-0">
+      <div className="fixed inset-x-0 bottom-0 z-[45] border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:z-auto md:flex md:justify-end md:gap-2 md:border-0 md:bg-transparent md:p-0">
         {canView ? (
           <Button variant="outline" size="lg" asChild className="hidden md:inline-flex">
             <Link href="/app/shipments">Cancel</Link>

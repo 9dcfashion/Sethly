@@ -1,19 +1,19 @@
 import { expect, test } from "@playwright/test";
+import { signInWithCode } from "./email-sign-in";
 
 /**
  * Dispatch flow on a phone: create a shipment and move it along.
- * Uses an existing account (E2E_EMAIL / E2E_PASSWORD) whose role can manage shipments.
+ * Uses an existing account (E2E_EMAIL, e.g. a delivered+…@resend.dev inbox) whose
+ * role can manage shipments; it signs in with the code from the email
+ * (RESEND_API_KEY, see email-sign-in.ts).
  */
 test.skip(
-  !process.env.E2E_BASE_URL || !process.env.E2E_EMAIL || !process.env.E2E_PASSWORD,
-  "Set E2E_BASE_URL, E2E_EMAIL and E2E_PASSWORD to run",
+  !process.env.E2E_BASE_URL || !process.env.E2E_EMAIL || !process.env.RESEND_API_KEY,
+  "Set E2E_BASE_URL, E2E_EMAIL and RESEND_API_KEY to run",
 );
 
 test("log a shipment with a photo and update its status", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(process.env.E2E_EMAIL!);
-  await page.getByLabel("Password").fill(process.env.E2E_PASSWORD!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInWithCode(page, process.env.E2E_EMAIL!);
   await page.waitForURL(/\/app\//);
 
   const awb = `E2E${Date.now()}`;

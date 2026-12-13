@@ -2,8 +2,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 /**
  * End-to-end tests. They need:
- *   - the app running (E2E_BASE_URL, default http://localhost:3000) against a real Supabase project
- *   - "Confirm email" turned OFF in Supabase Auth, so signup goes straight to onboarding
+ *   - the app running (E2E_BASE_URL, default http://localhost:3000) against a real Supabase project,
+ *     sending email through Resend (EMAIL_PROVIDER=resend)
+ *   - RESEND_API_KEY, so the journeys can read the sign-in emails (see tests/e2e/email-sign-in.ts)
  * Run: pnpm exec playwright install chromium && pnpm test:e2e
  */
 export default defineConfig({
