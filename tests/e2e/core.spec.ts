@@ -40,6 +40,8 @@ async function signUpConfirmingOnPhone(browser: Browser, p: Page, name: string, 
 
   const mail = await waitForSignInEmail(address, sentAt);
   expect(mail.from).toMatch(/sethly@nineagents\.in/);
+  // The link points at the app's real address (never the container's 0.0.0.0:port).
+  expect(new URL(mail.link).origin).toBe(new URL(process.env.E2E_BASE_URL!).origin);
   const phone = await browser.newContext({ ...devices["Pixel 7"] });
   const phonePage = await phone.newPage();
   await phonePage.goto(mail.link);
