@@ -126,14 +126,22 @@ test("complete onboarding", async () => {
   await expect(page.getByText(/Invite (sent to|created for)/).first()).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // 7. Products: a clothing shop gets clothing buttons at 5% GST
+  // 7. Products: a clothing shop picks two common items; they become products with stock
   await expect(page.getByText("What do you sell? (optional)")).toBeVisible();
   await page.getByRole("button", { name: "Clothing", exact: true }).click();
-  await expect(page.getByLabel("GST rate for these buttons")).toHaveValue("5");
+  await expect(page.getByRole("radio", { name: /Products with stock/ })).toBeChecked();
+  await expect(page.getByLabel("GST rate for these items")).toHaveValue("5");
+  await page.getByRole("button", { name: "Untick all" }).click();
+  for (const [item, price, stock] of [["Shirt", "799", "12"], ["Jeans", "1299", ""]]) {
+    await page.getByRole("checkbox", { name: item, exact: true }).check();
+    await page.getByLabel(`${item} price`, { exact: true }).fill(price);
+    if (stock) await page.getByLabel(`${item} stock`, { exact: true }).fill(stock);
+  }
   await snap(page, "onboarding-7-products");
-  await page.getByRole("button", { name: /Add \d+ buttons/ }).click();
-  await expect(page.getByText(/buttons are on the billing screen/)).toBeVisible();
-  await page.getByRole("button", { name: /Skip and finish|Finish setup/ }).click();
+  await page.getByRole("button", { name: "Add 2 products" }).click();
+  await expect(page.getByRole("status")).toContainText("2 products added to Products and Stock");
+  await snap(page, "onboarding-7-products-added");
+  await page.getByRole("button", { name: "Finish setup" }).click();
   await expect(page).toHaveURL(/\/app\/dashboard/);
   await expect(page.getByText("Set up your shop")).toBeVisible();
 });
@@ -172,6 +180,12 @@ test("the first-run tour shows once, and again only when asked", async () => {
   await expect(page.getByText(/Step 1 of/)).toBeVisible();
   await page.getByRole("button", { name: "Skip tour" }).click();
   await expect(page.getByText(tourStep)).toBeHidden();
+});
+
+test("items picked in step 7 are real products", async () => {
+  await page.goto("/app/products?q=Shirt");
+  await expect(page.getByRole("link", { name: "Shirt", exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("row", { name: /Shirt/ }).first()).toContainText("12");
 });
 
 test("add a product with opening stock", async () => {

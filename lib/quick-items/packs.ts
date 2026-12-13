@@ -23,20 +23,28 @@ export interface QuickItemPack {
   rateNote: string | null;
   /** A product name example for this kind of shop, used as a placeholder. */
   exampleProduct: string;
+  /**
+   * What onboarding suggests: "products" (in Products and Stock, a price each) or
+   * "buttons" (billing buttons, price typed at the counter, e.g. jewellery priced
+   * piece by piece). The owner can pick the other.
+   */
+  defaultUse: "products" | "buttons";
   items: QuickItemTemplate[];
 }
 
 function pack(
-  p: Omit<QuickItemPack, "items"> & {
+  p: Omit<QuickItemPack, "items" | "defaultUse"> & {
     hsnCode?: string | null;
     unitCode?: string;
     priceIncludesTax?: boolean;
+    defaultUse?: QuickItemPack["defaultUse"];
   },
   names: string[],
 ): QuickItemPack {
-  const { hsnCode = null, unitCode = "PCS", priceIncludesTax = true, ...rest } = p;
+  const { hsnCode = null, unitCode = "PCS", priceIncludesTax = true, defaultUse = "products", ...rest } = p;
   return {
     ...rest,
+    defaultUse,
     items: names.map((name) => ({ name, gstRate: p.gstRate, hsnCode, unitCode, priceIncludesTax })),
   };
 }
@@ -53,6 +61,7 @@ export const QUICK_ITEM_PACKS: QuickItemPack[] = [
       exampleProduct: "Kundan Necklace Set",
       hsnCode: "7117",
       priceIncludesTax: false,
+      defaultUse: "buttons", // each piece is priced on the day
     },
     [
       "Necklace",

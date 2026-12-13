@@ -3,18 +3,18 @@
 import { useState } from "react";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { PackageCheck, Sparkles } from "lucide-react";
+import { PackageCheck } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { Field, MoneyInput, NativeSelect } from "@/components/shared/field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { addQuickItemPackAction } from "@/lib/quick-items/actions";
 import { QUICK_ITEM_PACKS, findPack } from "@/lib/quick-items/packs";
 import { useAction } from "@/lib/use-action";
 import { quickProductSchema, type QuickProductInput } from "@/lib/validation/onboarding";
 import { finishOnboardingAction, quickAddProductAction } from "../actions";
 import type { WizardData } from "../wizard";
+import { PackPanel, type PackResult } from "./pack-panel";
 import { StepFooter, applyFieldErrors } from "./shared";
 
 const OTHER = "other";
@@ -24,10 +24,8 @@ export function ProductsStep({ data }: { data: WizardData }) {
   const add = useAction();
   const finish = useAction();
   const [products, setProducts] = useState<Array<{ id: string; name: string }>>(data.products);
-  const pack = useAction();
   const [trade, setTrade] = useState<string | null>(null);
-  const [packRate, setPackRate] = useState("");
-  const [addedPacks, setAddedPacks] = useState<Record<string, number>>({});
+  const [packResults, setPackResults] = useState<Record<string, PackResult>>({});
   const chosenPack = trade ? findPack(trade) : undefined;
   const [destination, setDestination] = useState("/app");
   const chargesGst = data.business!.gst_scheme === "regular";
@@ -71,11 +69,7 @@ export function ProductsStep({ data }: { data: WizardData }) {
               key={t.key}
               type="button"
               aria-pressed={trade === t.key}
-              onClick={() => {
-                setTrade(trade === t.key ? null : t.key);
-                const chosen = findPack(t.key);
-                setPackRate(chosen ? String(chosen.gstRate) : "");
-              }}
+              onClick={() => setTrade(trade === t.key ? null : t.key)}
               className="bg-card hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary rounded-full border px-3.5 py-1.5 text-sm transition-colors aria-pressed:font-medium"
             >
               {t.label}
@@ -84,78 +78,17 @@ export function ProductsStep({ data }: { data: WizardData }) {
         </div>
 
         {chosenPack ? (
-          <div className="border-primary/30 bg-primary/5 mt-3 rounded-xl border p-4">
-            <p className="flex items-center gap-1.5 font-medium">
-              <Sparkles className="text-primary size-4" aria-hidden /> Quick buttons for{" "}
-              {chosenPack.label.toLowerCase()}
-            </p>
-            {addedPacks[chosenPack.key] ? (
-              <p className="text-muted-foreground mt-1 text-sm">
-                Done. {addedPacks[chosenPack.key]} buttons are on the billing screen: staff tap one
-                and type the price. Change them any time under Settings → Quick items.
-              </p>
-            ) : (
-              <>
-                <p className="text-muted-foreground mt-1 text-sm">
-                  {chosenPack.items
-                    .slice(0, 8)
-                    .map((i) => i.name)
-                    .join(", ")}
-                  {chosenPack.items.length > 8 ? ` and ${chosenPack.items.length - 8} more` : ""}.
-                  Staff tap a button and type only the price.
-                </p>
-                <div className="mt-3 flex flex-wrap items-end gap-3">
-                  {chargesGst ? (
-                    <Field
-                      label="GST rate for these buttons"
-                      htmlFor="pack_rate"
-                      className="min-w-48"
-                    >
-                      <NativeSelect
-                        id="pack_rate"
-                        value={packRate}
-                        onChange={(e) => setPackRate(e.target.value)}
-                      >
-                        {data.gstRates.map((r) => (
-                          <option key={r.id} value={String(r.rate)}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </NativeSelect>
-                    </Field>
-                  ) : null}
-                  <SubmitButton
-                    type="button"
-                    variant="outline"
-                    pending={pack.pending}
-                    onClick={() =>
-                      pack.run(
-                        () =>
-                          addQuickItemPackAction({
-                            pack: chosenPack.key,
-                            gst_rate: chargesGst ? Number(packRate) : undefined,
-                          }),
-                        {
-                          success: (r) =>
-                            r.added ? `Added ${r.added} quick buttons` : "Already added",
-                          onSuccess: (r) =>
-                            setAddedPacks((m) => ({
-                              ...m,
-                              [chosenPack.key]: r.added || chosenPack.items.length,
-                            })),
-                        },
-                      )
-                    }
-                  >
-                    Add {chosenPack.items.length} buttons
-                  </SubmitButton>
-                </div>
-                {chargesGst && chosenPack.rateNote ? (
-                  <p className="text-muted-foreground mt-2 text-xs">{chosenPack.rateNote}</p>
-                ) : null}
-              </>
-            )}
-          </div>
+          <PackPanel
+            key={chosenPack.key}
+            pack={chosenPack}
+            chargesGst={chargesGst}
+            gstRates={data.gstRates}
+            result={packResults[chosenPack.key]}
+            onDone={(result, created) => {
+              setPackResults((m) => ({ ...m, [chosenPack.key]: result }));
+              if (created.length) setProducts((list) => [...list, ...created]);
+            }}
+          />
         ) : null}
       </fieldset>
 

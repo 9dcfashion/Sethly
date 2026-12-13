@@ -7,6 +7,7 @@ import { ActionError, describeDbError, fail, ok, runAction, unwrap, type ActionR
 import { BUSINESS_COOKIE, OUTLET_COOKIE, loadContext, type AppContext } from "@/lib/auth/context";
 import { financialYear } from "@/lib/dates";
 import { prefixForFormat } from "@/lib/gst";
+import { findPack } from "@/lib/quick-items/packs";
 import { creditNotePrefixFor } from "@/lib/settings/series";
 import { createInvitation } from "@/lib/staff/invites";
 import { resolveInviteRole } from "@/lib/staff/roles";
@@ -21,6 +22,7 @@ import {
   firstOutletSchema,
   invoiceSettingsSchema,
   paymentDetailsSchema,
+  packProductsSchema,
   quickProductSchema,
   SIGNUP_TYPE_COOKIE,
   TOTAL_STEPS,
@@ -428,6 +430,88 @@ export async function quickAddProductAction(input: unknown) {
       }
       revalidatePath("/onboarding");
       return product;
+    },
+  );
+}
+
+/**
+ * Step 7: ticked items of a ready-made set (e.g. Clothing) become real products,
+ * each with its own price and, when given, opening stock at the first outlet, so
+ * they show in Products and Stock. Items already in the catalogue are skipped, so
+ * a second tap never doubles them.
+ */
+export async function addPackProductsAction(input: unknown) {
+  return runAction(
+    packProductsSchema,
+    input,
+    { perm: "products.manage", allowDuringOnboarding: true },
+    async (data, ctx) => {
+      const pack = findPack(data.pack);
+      if (!pack) throw new ActionError("Unknown set of items");
+      const regular = ctx.business.gst_scheme === "regular";
+      const gstRate = regular ? (data.gst_rate ?? pack.gstRate) : 0;
+      if (regular && gstRate !== pack.gstRate) {
+        const { data: rates } = await ctx.supabase.from("gst_rates").select("rate").eq("is_active", true);
+        if (!((rates ?? []) as Array<{ rate: number }>).some((r) => Number(r.rate) === gstRate)) {
+          throw new ActionError("Pick a GST rate from the list", { gst_rate: ["Pick a GST rate from the list"] });
+        }
+      }
+
+      const templates = new Map(pack.items.map((t) => [t.name.toLowerCase(), t]));
+      const { data: existing } = await ctx.supabase
+        .from("products")
+        .select("name")
+        .eq("business_id", ctx.business.id);
+      const taken = new Set(((existing ?? []) as Array<{ name: string }>).map((r) => r.name.trim().toLowerCase()));
+      const picked = data.items.filter((item) => {
+        const key = item.name.trim().toLowerCase();
+        if (!templates.has(key) || taken.has(key)) return false;
+        taken.add(key);
+        return true;
+      });
+      if (picked.length === 0) {
+        return { added: [] as Array<{ id: string; name: string }>, skipped: data.items.length };
+      }
+
+      const created = unwrap(
+        await ctx.supabase
+          .from("products")
+          .insert(
+            picked.map((item) => {
+              const t = templates.get(item.name.trim().toLowerCase())!;
+              return {
+                business_id: ctx.business.id,
+                name: t.name,
+                sale_price_paise: item.sale_price,
+                price_includes_tax: t.priceIncludesTax,
+                gst_rate: gstRate,
+                unit_code: t.unitCode,
+                hsn_code: t.hsnCode,
+                created_by: ctx.user.id,
+              };
+            }),
+          )
+          .select("id, name"),
+      ) as Array<{ id: string; name: string }>;
+
+      const outlet = ctx.outlets[0];
+      if (outlet) {
+        const stock = new Map(picked.map((item) => [item.name.trim().toLowerCase(), item.opening_stock]));
+        for (const product of created) {
+          const quantity = stock.get(product.name.toLowerCase());
+          if (quantity && Number(quantity) > 0) {
+            unwrap(
+              await ctx.supabase.rpc("set_opening_stock", {
+                p_product_id: product.id,
+                p_outlet_id: outlet.id,
+                p_quantity: quantity,
+              }),
+            );
+          }
+        }
+      }
+      revalidatePath("/onboarding");
+      return { added: created, skipped: data.items.length - picked.length };
     },
   );
 }

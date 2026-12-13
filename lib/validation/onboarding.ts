@@ -269,6 +269,23 @@ export const quickProductSchema = z.object({
   opening_stock: quantityOptional,
 });
 
+/** Step 7: items of a ready-made set (e.g. Clothing) added as products, each with its own price. */
+export const packProductsSchema = z.object({
+  pack: z.string().min(1).max(40),
+  gst_rate: z.coerce.number().min(0).max(100).optional(),
+  items: z
+    .array(
+      z.object({
+        name: requiredText("Item", 150),
+        sale_price: rupeesRequired("Price").refine((paise) => paise > 0, "Enter a price above ₹0"),
+        opening_stock: quantityOptional,
+      }),
+    )
+    .min(1, "Tick at least one item")
+    .max(100),
+});
+export type PackProductsInput = z.input<typeof packProductsSchema>;
+
 /** Step 7 for a café: a dish with the restaurant defaults (5% GST, price includes tax). */
 export const quickDishSchema = z.object({
   name: requiredText("Dish name", 120).transform((v) => v.replace(/\s+/g, " ")),

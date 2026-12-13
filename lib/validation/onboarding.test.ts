@@ -11,6 +11,7 @@ import {
   quickDishSchema,
   runsRestaurant,
 } from "./onboarding";
+import { packProductsSchema } from "./onboarding";
 
 const business = {
   legal_name: "Brew and Bun LLP",
@@ -166,5 +167,30 @@ describe("quick dish", () => {
     expect(noType.success).toBe(false);
     expect(noType.error?.issues[0]?.message).toMatch(/veg, non-veg or egg/);
     expect(quickDishSchema.safeParse({ name: "Tea", price: "20", food_type: "vegan" }).success).toBe(false);
+  });
+});
+
+describe("packProductsSchema (step 7: a set's items as products)", () => {
+  const item = (sale_price: string, opening_stock = "") => ({ name: "Shirt", sale_price, opening_stock });
+
+  it("turns prices into paise and keeps optional stock", () => {
+    const r = packProductsSchema.parse({ pack: "clothing", gst_rate: "5", items: [item("799"), { ...item("1,299.50", "12"), name: "Jeans" }] });
+    expect(r.gst_rate).toBe(5);
+    expect(r.items.map((i) => [i.name, i.sale_price, i.opening_stock])).toEqual([
+      ["Shirt", 79900, null],
+      ["Jeans", 129950, "12"],
+    ]);
+  });
+
+  it("needs a price above ₹0 for every ticked item, and at least one item", () => {
+    expect(packProductsSchema.safeParse({ pack: "clothing", items: [item("0")] }).success).toBe(false);
+    expect(packProductsSchema.safeParse({ pack: "clothing", items: [item("")] }).success).toBe(false);
+    expect(packProductsSchema.safeParse({ pack: "clothing", items: [] }).success).toBe(false);
+  });
+
+  it("rejects stock that is not a number", () => {
+    const r = packProductsSchema.safeParse({ pack: "clothing", items: [item("799", "ten")] });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0].path).toEqual(["items", 0, "opening_stock"]);
   });
 });

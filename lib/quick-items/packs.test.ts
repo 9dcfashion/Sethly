@@ -39,4 +39,11 @@ describe("packs for every kind of shop", () => {
       expect(pack.exampleProduct.length).toBeGreaterThan(2);
     }
   });
+
+  it("onboarding suggests products with stock, except jewellery (priced piece by piece)", () => {
+    expect(findPack("jewellery")!.defaultUse).toBe("buttons");
+    for (const pack of QUICK_ITEM_PACKS.filter((p) => p.key !== "jewellery")) {
+      expect(pack.defaultUse, pack.key).toBe("products");
+    }
+  });
 });
