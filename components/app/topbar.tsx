@@ -31,7 +31,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from 
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import type { BusinessType } from "@/lib/types/db";
-import { NAV_GROUPS, TINTS, allowedItems, isActivePath, type OutletKind } from "./nav";
+import { NAV_GROUPS, TINTS, allowedItems, isActivePath, type NavMode, type OutletKind } from "./nav";
 
 export interface ShellData {
   userName: string;
@@ -44,7 +44,8 @@ export interface ShellData {
   outlets: Array<{ id: string; name: string; kind: OutletKind }>;
   outletId: string | null;
   /** Kind of the active outlet: a restaurant outlet gets the restaurant navigation. */
-  outletKind: OutletKind;
+  /** How the menus work at the outlet in use (see navModeOf). */
+  outletKind: NavMode;
   permissions: string[];
 }
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Barcode } from "lucide-react";
-import { outletKindOf } from "@/components/app/nav";
+import { navModeOf, sellsGoods } from "@/components/app/nav";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -83,7 +83,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         actions={
           <>
             <StatusBadge status={product.is_active ? "active" : "inactive"} />
-            {outletKindOf(ctx.outlet?.kind) === "shop" && product.barcode ? (
+            {sellsGoods(navModeOf(ctx.business.business_type, ctx.outlet?.kind)) && product.barcode ? (
               <Button variant="outline" asChild>
                 <Link href={`/app/products/labels?items=${product.id}:1`}>
                   <Barcode aria-hidden /> Print labels

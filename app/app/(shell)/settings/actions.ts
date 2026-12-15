@@ -6,9 +6,10 @@ import { z } from "zod";
 import { ActionError, describeDbError, runAction, unwrap } from "@/lib/actions";
 import type { AppContext } from "@/lib/auth/context";
 import { financialYear } from "@/lib/dates";
+import { ensureKitchenStation } from "@/lib/restaurant/kitchen-station";
 import { COMMON_COURIERS } from "@/lib/settings/nav";
 import { creditNotePrefixFor, sampleNumber } from "@/lib/settings/series";
-import { brandingSchema, businessDetailsSchema, paymentDetailsSchema } from "@/lib/validation/onboarding";
+import { brandingSchema, businessDetailsSchema, paymentDetailsSchema, runsRestaurant } from "@/lib/validation/onboarding";
 import {
   activeToggleSchema,
   courierSchema,
@@ -50,8 +51,35 @@ export async function saveBusinessProfileAction(input: unknown) {
     }
     // Only future bills are affected: posted bills keep the seller details they were issued with.
     unwrap(await ctx.supabase.from("businesses").update(profile).eq("id", ctx.business.id));
+    const switched = runsRestaurant(profile.business_type ?? ctx.business.business_type) ? await openCafeCounters(ctx) : [];
     refreshAll();
+    return { switched };
   });
+}
+
+/**
+ * Choosing "Café" or "Both" is enough: when no outlet takes café orders yet, every shop
+ * outlet starts taking them now (for "Both" each one keeps billing and stock too), so
+ * nobody has to switch again under the Restaurant tab. Returns the outlets switched.
+ */
+async function openCafeCounters(ctx: AppContext): Promise<string[]> {
+  const { data } = await ctx.supabase
+    .from("outlets")
+    .select("id, name, kind")
+    .eq("business_id", ctx.business.id)
+    .eq("is_active", true)
+    .order("created_at", { ascending: true });
+  const outlets = (data ?? []) as Array<{ id: string; name: string; kind: string }>;
+  if (outlets.length === 0 || outlets.some((o) => o.kind === "restaurant")) return [];
+  unwrap(
+    await ctx.supabase
+      .from("outlets")
+      .update({ kind: "restaurant" })
+      .eq("business_id", ctx.business.id)
+      .in("id", outlets.map((o) => o.id)),
+  );
+  if (ctx.can("menu.manage")) await ensureKitchenStation(ctx.supabase, ctx.business.id, ctx.user.id);
+  return outlets.map((o) => o.name);
 }
 
 export async function saveBrandingSettingsAction(input: unknown) {

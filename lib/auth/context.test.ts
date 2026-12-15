@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { allowedItems, bottomTabsFor, canBill, outletKindOf, primaryActionFor } from "@/components/app/nav";
+import {
+  allowedItems,
+  bottomTabsFor,
+  canBill,
+  navModeOf,
+  outletKindOf,
+  primaryActionFor,
+  secondaryActionFor,
+  sellsGoods,
+  takesOrders,
+} from "@/components/app/nav";
 import { homePathFor } from "./context";
 import { PERMISSIONS, can, type Permission } from "./permissions";
 
@@ -121,5 +131,42 @@ describe("shell navigation", () => {
     expect(hrefs(bottomTabsFor(ROLES.owner, "restaurant", 3))).toEqual(["/app/orders", "/app/kitchen", "/app/menu"]);
     expect(hrefs(bottomTabsFor(ROLES.kitchen, "restaurant", 4))).toEqual(["/app/kitchen", "/app/menu"]);
     expect(hrefs(bottomTabsFor(ROLES.owner, "shop", 3))).toEqual(["/app/dashboard", "/app/sales", "/app/inventory"]);
+  });
+});
+
+describe("a shop-and-café counter (business runs both)", () => {
+  it("is a café outlet of a business that runs both", () => {
+    expect(navModeOf("both", "restaurant")).toBe("both");
+    expect(navModeOf("both", "shop")).toBe("shop");
+    expect(navModeOf("restaurant", "restaurant")).toBe("restaurant");
+    expect(navModeOf("retail", "restaurant")).toBe("restaurant");
+    expect(navModeOf(undefined, null)).toBe("shop");
+    expect([sellsGoods("both"), takesOrders("both")]).toEqual([true, true]);
+    expect([sellsGoods("restaurant"), takesOrders("shop")]).toEqual([false, false]);
+  });
+
+  it("shows the shop and the café sections together", () => {
+    const both = hrefs(allowedItems(ROLES.owner, "both"));
+    for (const href of ["/app/orders", "/app/kitchen", "/app/menu", "/app/tables", "/app/shipments", "/app/products", "/app/inventory", "/app/purchases"]) {
+      expect(both).toContain(href);
+    }
+    expect(hrefs(allowedItems(ROLES.kitchen, "both"))).toEqual(hrefs(allowedItems(ROLES.kitchen, "restaurant")));
+  });
+
+  it("has New bill and New order side by side, with no switching", () => {
+    expect(primaryActionFor(ROLES.owner, "both")?.label).toBe("New bill");
+    expect(secondaryActionFor(ROLES.owner, "both")?.label).toBe("New order");
+    // One job only: one button.
+    expect(primaryActionFor(ROLES.captain, "both")?.label).toBe("New order");
+    expect(secondaryActionFor(ROLES.captain, "both")).toBeNull();
+    expect(secondaryActionFor(["sales.create"], "both")).toBeNull();
+    expect(primaryActionFor(ROLES.kitchen, "both")).toBeNull();
+    // Shops and restaurants keep a single button.
+    expect(secondaryActionFor(ROLES.owner, "shop")).toBeNull();
+    expect(secondaryActionFor(ROLES.owner, "restaurant")).toBeNull();
+  });
+
+  it("puts Orders first in the phone bar, next to New bill", () => {
+    expect(hrefs(bottomTabsFor(ROLES.owner, "both", 3))).toEqual(["/app/orders", "/app/dashboard", "/app/sales"]);
   });
 });

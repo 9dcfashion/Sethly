@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { NAV_GROUPS, allowedItems, isActivePath, primaryActionFor, type OutletKind } from "./nav";
+import { NAV_GROUPS, allowedItems, isActivePath, primaryActionFor, secondaryActionFor, type NavMode, type PrimaryAction } from "./nav";
 
 /**
  * The big orange button that sits above the menu: "New bill" on a shop,
- * "New order" on a restaurant outlet.
+ * "New order" on a restaurant outlet, and both side by side on a shop-and-café counter.
  */
 export function NewBillButton({
   permissions,
@@ -16,27 +16,31 @@ export function NewBillButton({
   onNavigate,
 }: {
   permissions: string[];
-  outletKind?: OutletKind;
+  outletKind?: NavMode;
   compact?: boolean;
   onNavigate?: () => void;
 }) {
   const action = primaryActionFor(permissions, outletKind);
   if (!action) return null;
-  return (
+  const second = secondaryActionFor(permissions, outletKind);
+  const button = (a: PrimaryAction, primary: boolean) => (
     <Link
-      href={action.href}
+      key={a.href}
+      href={a.href}
       onClick={onNavigate}
-      data-tour="primary-action"
-      aria-label={compact ? action.label : undefined}
+      data-tour={primary ? "primary-action" : "second-action"}
+      aria-label={compact ? a.label : undefined}
       className={cn(
         "flex items-center justify-center gap-2 rounded-xl bg-saffron font-semibold text-navy shadow-sm transition-colors outline-none hover:bg-saffron/90 focus-visible:ring-3 focus-visible:ring-ring/50",
-        compact ? "size-12" : "h-11 w-full text-[15px]",
+        compact ? "size-12" : second ? "h-11 min-w-0 flex-1 gap-1.5 px-1.5 text-sm" : "h-11 w-full text-[15px]",
       )}
     >
-      <action.icon className={compact ? "size-6" : "size-5"} aria-hidden />
-      {compact ? null : action.label}
+      <a.icon className={cn("shrink-0", compact ? "size-6" : second ? "size-4" : "size-5")} aria-hidden />
+      {compact ? null : <span className="truncate">{a.label}</span>}
     </Link>
   );
+  if (!second) return button(action, true);
+  return <div className={cn("flex gap-2", compact && "flex-col")}>{[button(action, true), button(second, false)]}</div>;
 }
 
 /** Desktop sidebar links, grouped. Hiding a link is UX only; pages re-check permissions. */
@@ -46,7 +50,7 @@ export function SidebarNav({
   onNavigate,
 }: {
   permissions: string[];
-  outletKind?: OutletKind;
+  outletKind?: NavMode;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
@@ -90,7 +94,7 @@ export function SidebarNav({
 }
 
 /** Tablet rail: icon over a short label, one column. */
-export function RailNav({ permissions, outletKind = "shop" }: { permissions: string[]; outletKind?: OutletKind }) {
+export function RailNav({ permissions, outletKind = "shop" }: { permissions: string[]; outletKind?: NavMode }) {
   const pathname = usePathname();
   const items = allowedItems(permissions, outletKind);
 

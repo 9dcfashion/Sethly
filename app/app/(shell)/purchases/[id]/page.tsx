@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Barcode, Pencil } from "lucide-react";
-import { outletKindOf } from "@/components/app/nav";
+import { navModeOf, sellsGoods } from "@/components/app/nav";
 import { AttachmentTile } from "@/components/purchases/attachment-tile";
 import {
   CancelBillDialog,
@@ -125,7 +125,7 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
   const canPrintLabels =
     bill.status !== "cancelled" &&
     ctx.can("products.view") &&
-    outletKindOf(ctx.outlet?.kind) === "shop" &&
+    sellsGoods(navModeOf(ctx.business.business_type, ctx.outlet?.kind)) &&
     items.some((i) => i.product_id !== null);
 
   const actions = (

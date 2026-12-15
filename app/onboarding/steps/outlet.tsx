@@ -25,8 +25,8 @@ interface Choice<T extends string> {
 }
 
 const KINDS: Choice<"restaurant" | "shop">[] = [
-  { value: "restaurant", label: "Yes, a café or restaurant counter", hint: "Orders, kitchen tickets, tables and a QR menu.", icon: UtensilsCrossed },
-  { value: "shop", label: "No, a shop counter", hint: "Quick billing at the POS, with stock.", icon: Store },
+  { value: "restaurant", label: "Shop and café", hint: "Bill packed goods and take café orders at the same counter.", icon: UtensilsCrossed },
+  { value: "shop", label: "Shop only", hint: "Quick billing at the POS, with stock. No café orders here.", icon: Store },
 ];
 
 const SERVICE: Choice<"counter" | "table" | "both">[] = [
@@ -230,7 +230,7 @@ export function OutletStep({ data }: { data: WizardData }) {
         ) : null}
 
         {type === "both" ? (
-          <ChoiceCards legend="Is this outlet a café or restaurant counter?" choices={KINDS} field={form.register("kind")} columns={2} />
+          <ChoiceCards legend="What happens at this outlet?" choices={KINDS} field={form.register("kind")} columns={2} />
         ) : null}
 
         {restaurant ? (

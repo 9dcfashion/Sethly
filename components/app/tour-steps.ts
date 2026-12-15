@@ -13,7 +13,7 @@ import {
   UtensilsCrossed,
   type LucideIcon,
 } from "lucide-react";
-import { allowedItems, primaryActionFor, type OutletKind } from "./nav";
+import { NEW_ORDER, allowedItems, primaryActionFor, secondaryActionFor, type NavMode } from "./nav";
 
 /**
  * The "how Sethly works" tour: one idea per step, one or two short sentences,
@@ -39,12 +39,16 @@ export function startAppTour() {
 
 export function tourSteps(input: {
   permissions: string[];
-  outletKind: OutletKind;
+  outletKind: NavMode;
   businessName: string;
 }): TourStep[] {
   const allowed = new Set(allowedItems(input.permissions, input.outletKind).map((i) => i.href));
   const action = primaryActionFor(input.permissions, input.outletKind);
-  const restaurant = input.outletKind === "restaurant";
+  const second = secondaryActionFor(input.permissions, input.outletKind);
+  // A shop-and-café counter ("both") gets the café steps and the stock steps.
+  const food = input.outletKind !== "shop";
+  const goods = input.outletKind !== "restaurant";
+  const shopOnly = input.outletKind === "shop";
   const has = (href: string) => allowed.has(href);
 
   const steps: Array<TourStep | false> = [
@@ -54,8 +58,8 @@ export function tourSteps(input: {
       title: `Welcome to Sethly`,
       body: `A quick look at what you will use most at ${input.businessName}. About a minute, and you can skip any time.`,
     },
-    restaurant
-      ? !!action && {
+    action === NEW_ORDER
+      ? {
           key: "new-order",
           target: "primary-action",
           icon: ClipboardPlus,
@@ -69,7 +73,14 @@ export function tourSteps(input: {
           title: "Make a bill",
           body: "Tap New bill, search or scan an item and take cash, UPI or card. Billing keeps working even when the internet is down.",
         },
-    restaurant &&
+    !!second && {
+      key: "new-order",
+      target: "second-action",
+      icon: ClipboardPlus,
+      title: "Take a café order",
+      body: "Tap New order for a table, the counter or takeaway. The kitchen gets the ticket straight away. Packed goods still go through New bill.",
+    },
+    food &&
       has("/app/orders") && {
         key: "orders",
         target: "/app/orders",
@@ -77,7 +88,7 @@ export function tourSteps(input: {
         title: "Running orders",
         body: "Every open table and takeaway is here. Tap one to add items, print the bill or take payment.",
       },
-    restaurant &&
+    food &&
       has("/app/kitchen") && {
         key: "kitchen",
         target: "/app/kitchen",
@@ -85,7 +96,7 @@ export function tourSteps(input: {
         title: "Kitchen screen",
         body: "Cooks see new tickets here and tap Ready. Keep it open on a tablet in the kitchen.",
       },
-    restaurant &&
+    food &&
       has("/app/menu") && {
         key: "menu",
         target: "/app/menu",
@@ -93,7 +104,7 @@ export function tourSteps(input: {
         title: "Your menu",
         body: "Dishes, sizes, add-ons and prices. Mark a dish sold out in one tap.",
       },
-    !restaurant &&
+    goods &&
       has("/app/products") && {
         key: "products",
         target: "/app/products",
@@ -101,7 +112,7 @@ export function tourSteps(input: {
         title: "Products",
         body: "Add what you sell with its price and GST, one at a time or all at once from an Excel (CSV) file.",
       },
-    !restaurant &&
+    goods &&
       has("/app/inventory") && {
         key: "stock",
         target: "/app/inventory",
@@ -109,7 +120,7 @@ export function tourSteps(input: {
         title: "Stock",
         body: "Stock goes down with every bill and up with every purchase, so you always know what is left.",
       },
-    !restaurant &&
+    shopOnly &&
       has("/app/customers") && {
         key: "customers",
         target: "/app/customers",
@@ -117,7 +128,7 @@ export function tourSteps(input: {
         title: "Customers",
         body: "Keep your regulars' details, send bills on WhatsApp and see who still owes you money.",
       },
-    restaurant &&
+    food &&
       has("/app/day-close") && {
         key: "day-close",
         target: "/app/day-close",
@@ -125,7 +136,7 @@ export function tourSteps(input: {
         title: "Close the day",
         body: "Count the cash at night. The owner gets the day's report on WhatsApp.",
       },
-    !restaurant &&
+    shopOnly &&
       has("/app/reports") && {
         key: "reports",
         target: "/app/reports",

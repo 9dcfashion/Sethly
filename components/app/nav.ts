@@ -30,6 +30,12 @@ import type { OutletKind } from "@/lib/types/db";
 
 export type { OutletKind };
 
+/**
+ * How the menus work at the outlet in use. "both": a café counter of a business that
+ * runs a shop and a café, so the same counter bills packed goods and takes café orders.
+ */
+export type NavMode = OutletKind | "both";
+
 export interface NavItem {
   href: string;
   label: string;
@@ -104,9 +110,10 @@ export const TINTS: Record<NavItem["tint"], string> = {
  * The phone bottom bar shows the first of these the user may open, in this order.
  * A restaurant outlet runs on orders and the kitchen; a shop on bills and stock.
  */
-const BOTTOM_TABS: Record<OutletKind, string[]> = {
+const BOTTOM_TABS: Record<NavMode, string[]> = {
   shop: ["/app/dashboard", "/app/sales", "/app/inventory", "/app/purchases", "/app/products", "/app/shipments", "/app/customers"],
   restaurant: ["/app/orders", "/app/kitchen", "/app/menu", "/app/dashboard", "/app/sales", "/app/guests", "/app/day-close", "/app/inventory"],
+  both: ["/app/orders", "/app/dashboard", "/app/sales", "/app/kitchen", "/app/inventory", "/app/products", "/app/menu"],
 };
 
 /** Anything that is not a restaurant (including an outlet loaded before the column existed) is a shop. */
@@ -114,32 +121,60 @@ export function outletKindOf(kind: string | null | undefined): OutletKind {
   return kind === "restaurant" ? "restaurant" : "shop";
 }
 
+/**
+ * A café counter of a shop-and-café business does both jobs at once: nobody should have
+ * to switch modes between selling a packed cake and taking a coffee order.
+ */
+export function navModeOf(businessType: string | null | undefined, outletKind: string | null | undefined): NavMode {
+  const kind = outletKindOf(outletKind);
+  return kind === "restaurant" && businessType === "both" ? "both" : kind;
+}
+
+/** Packed goods are sold here (shop sections such as barcode labels and shipments apply). */
+export function sellsGoods(mode: NavMode): boolean {
+  return mode !== "restaurant";
+}
+
+/** Café orders are taken here (orders, kitchen, menu, tables). */
+export function takesOrders(mode: NavMode): boolean {
+  return mode !== "shop";
+}
+
 function hasAny(permissions: readonly string[], perms: readonly Permission[]): boolean {
   return perms.some((p) => permissions.includes(p));
 }
 
 /** Nav items this user may see on an outlet of this kind. Hiding a link is UX only; pages re-check. */
-export function allowedItems(permissions: string[], outletKind: OutletKind = "shop"): NavItem[] {
+export function allowedItems(permissions: string[], outletKind: NavMode = "shop"): NavItem[] {
   const allowed = new Set(permissions);
-  return NAV_ITEMS.filter((item) => (!item.only || item.only === outletKind) && item.perms.some((p) => allowed.has(p)));
+  return NAV_ITEMS.filter(
+    (item) => (!item.only || outletKind === "both" || item.only === outletKind) && item.perms.some((p) => allowed.has(p)),
+  );
 }
 
 /**
- * The main button: "New order" on a restaurant outlet, "New bill" on a shop.
- * Someone at a restaurant who may bill but not take orders still gets "New bill".
- * Null when the user can do neither.
+ * The main button: "New order" on a restaurant outlet, "New bill" on a shop and on a
+ * shop-and-café counter (which also gets "New order" beside it, see secondaryActionFor).
+ * Someone who may do only one of the two gets that one. Null when the user can do neither.
  */
-export function primaryActionFor(permissions: string[], outletKind: OutletKind = "shop"): PrimaryAction | null {
+export function primaryActionFor(permissions: string[], outletKind: NavMode = "shop"): PrimaryAction | null {
   if (outletKind === "restaurant" && hasAny(permissions, NEW_ORDER.perms)) return NEW_ORDER;
-  return hasAny(permissions, NEW_BILL.perms) ? NEW_BILL : null;
+  if (hasAny(permissions, NEW_BILL.perms)) return NEW_BILL;
+  return outletKind === "both" && hasAny(permissions, NEW_ORDER.perms) ? NEW_ORDER : null;
 }
 
-export function canBill(permissions: string[], outletKind: OutletKind = "shop"): boolean {
+/** The second button of a shop-and-café counter: "New order" next to "New bill". */
+export function secondaryActionFor(permissions: string[], outletKind: NavMode = "shop"): PrimaryAction | null {
+  if (outletKind !== "both") return null;
+  return primaryActionFor(permissions, outletKind) === NEW_BILL && hasAny(permissions, NEW_ORDER.perms) ? NEW_ORDER : null;
+}
+
+export function canBill(permissions: string[], outletKind: NavMode = "shop"): boolean {
   return primaryActionFor(permissions, outletKind) !== null;
 }
 
 /** Up to `count` sections for the phone bottom bar, most used first. */
-export function bottomTabsFor(permissions: string[], outletKind: OutletKind, count: number): NavItem[] {
+export function bottomTabsFor(permissions: string[], outletKind: NavMode, count: number): NavItem[] {
   const byHref = new Map(allowedItems(permissions, outletKind).map((i) => [i.href, i]));
   return BOTTOM_TABS[outletKind]
     .map((href) => byHref.get(href))

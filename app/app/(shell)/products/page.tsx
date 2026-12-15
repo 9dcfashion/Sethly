@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Barcode, FolderTree, Package, Plus, Upload, Zap } from "lucide-react";
-import { outletKindOf } from "@/components/app/nav";
+import { navModeOf, sellsGoods } from "@/components/app/nav";
 import { ProductThumb } from "@/components/products/product-thumb";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterSelect, Pagination, SearchInput } from "@/components/shared/list-controls";
@@ -146,7 +146,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
 
   // Barcode labels are for shops; a restaurant's dishes are not labelled.
   const labelsButton =
-    outletKindOf(outlet?.kind) === "shop" ? (
+    sellsGoods(navModeOf(ctx.business.business_type, outlet?.kind)) ? (
       <Button variant="outline" asChild>
         <Link href="/app/products/labels">
           <Barcode aria-hidden /> Print labels

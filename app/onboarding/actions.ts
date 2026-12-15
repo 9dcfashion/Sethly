@@ -8,6 +8,7 @@ import { BUSINESS_COOKIE, OUTLET_COOKIE, loadContext, type AppContext } from "@/
 import { financialYear } from "@/lib/dates";
 import { prefixForFormat } from "@/lib/gst";
 import { findPack } from "@/lib/quick-items/packs";
+import { ensureKitchenStation } from "@/lib/restaurant/kitchen-station";
 import { creditNotePrefixFor } from "@/lib/settings/series";
 import { createInvitation } from "@/lib/staff/invites";
 import { resolveInviteRole } from "@/lib/staff/roles";
@@ -108,7 +109,7 @@ export async function saveBusinessDetailsAction(
 /**
  * Changing what the business runs before setup is finished also changes the first
  * outlet (a shop bills, a café takes orders). Nothing has been sold yet, so this is
- * safe. "Both" keeps the outlet as it is. False when the outlet could not be changed.
+ * safe. "Both" makes it a counter that does both. False when the outlet could not be changed.
  */
 async function alignFirstOutlet(
   supabase: Db,
@@ -118,27 +119,12 @@ async function alignFirstOutlet(
   type: BusinessType,
   canManageMenu: boolean,
 ): Promise<boolean> {
-  const kind = type === "both" ? outlet.kind : firstOutletKind(type, null);
+  const kind = firstOutletKind(type, null);
   if (kind === outlet.kind) return true;
   const { error } = await supabase.from("outlets").update({ kind }).eq("id", outlet.id).eq("business_id", businessId);
   if (error) return false;
   if (kind === "restaurant" && canManageMenu) await ensureKitchenStation(supabase, businessId, userId);
   return true;
-}
-
-/** A restaurant needs somewhere to send kitchen tickets: add "Kitchen" when the business has no station yet. */
-async function ensureKitchenStation(supabase: Db, businessId: string, userId: string): Promise<boolean> {
-  const { count, error } = await supabase
-    .from("kitchen_stations")
-    .select("id", { count: "exact", head: true })
-    .eq("business_id", businessId);
-  if (error) return false;
-  if ((count ?? 0) > 0) return true;
-  const { error: insertError } = await supabase
-    .from("kitchen_stations")
-    .insert({ business_id: businessId, name: "Kitchen", sort_order: 10, created_by: userId });
-  // 23505: a second tab or a double tap added "Kitchen" a moment ago, which is what we wanted.
-  return !insertError || insertError.code === "23505";
 }
 
 /**

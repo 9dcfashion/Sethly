@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Logo, LogoMark, PoweredBy } from "@/components/brand";
 import { AppTour } from "@/components/app/app-tour";
 import { BottomNav } from "@/components/app/bottom-nav";
-import { outletKindOf } from "@/components/app/nav";
+import { navModeOf, outletKindOf } from "@/components/app/nav";
 import { NewBillButton, RailNav, SidebarNav } from "@/components/app/sidebar-nav";
 import { BusinessSwitcher, OutletSwitcher, ShellDataProvider, UserMenu, type ShellData } from "@/components/app/topbar";
 import { requireContext } from "@/lib/auth/context";
@@ -24,7 +24,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
     memberships: ctx.memberships.map((m) => ({ businessId: m.businessId, businessName: m.businessName, roleName: m.roleName })),
     outlets: ctx.outlets.map((o) => ({ id: o.id, name: o.name, kind: outletKindOf(o.kind) })),
     outletId: ctx.outlet?.id ?? null,
-    outletKind: outletKindOf(ctx.outlet?.kind),
+    outletKind: navModeOf(businessType, ctx.outlet?.kind),
     permissions: [...ctx.permissions],
   };
 

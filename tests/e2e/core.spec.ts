@@ -244,6 +244,26 @@ test("stock went down and the dashboard shows the sale", async () => {
   await expect(page.getByText("₹499.00").first()).toBeVisible();
 });
 
+
+test("a shop that also runs a café: choosing Both is enough", async () => {
+  await page.goto("/app/settings");
+  await page.getByRole("radio", { name: /^Both/ }).check();
+  await expect(page.getByText(/your outlets take café orders too/)).toBeVisible();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/now takes café orders as well as bills/)).toBeVisible();
+  // One counter does both: no second switch, no switching per order.
+  await page.goto("/app/dashboard");
+  for (const name of ["Orders", "Kitchen", "Menu", "Products", "Stock", "Shipments"]) {
+    await expect(page.getByRole("link", { name: new RegExp(`^${name}`) }).first()).toBeVisible();
+  }
+  await expect(page.getByRole("link", { name: "New bill" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "New order" }).first()).toBeVisible();
+  await snap(page, "both-one-counter", false);
+  await page.goto("/app/settings/restaurant");
+  await expect(page.getByRole("radio", { name: /^Shop and café/ })).toHaveAttribute("aria-checked", "true");
+  await snap(page, "both-restaurant-tab", false);
+});
+
 test("the bill page is private: a signed-out visitor is sent to login", async ({ browser }) => {
   const anonymous = await browser.newContext();
   const visitor = await anonymous.newPage();

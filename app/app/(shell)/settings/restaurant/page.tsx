@@ -40,6 +40,7 @@ export default async function RestaurantSettingsPage() {
     name: b.trade_name || b.legal_name,
     fssai_number: b.fssai_number ?? null,
     food: b.business_type === "restaurant" || b.business_type === "both",
+    both: b.business_type === "both",
   };
 
   return (

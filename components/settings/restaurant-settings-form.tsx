@@ -61,6 +61,8 @@ interface BusinessInfo {
    * Business profile shows its FSSAI field. A shop that turned one outlet into a café does not.
    */
   food: boolean;
+  /** Runs a shop and a café: a café outlet also keeps billing and stock. */
+  both: boolean;
 }
 
 const SERVICE_MODE_OPTIONS = [
@@ -516,16 +518,26 @@ export function RestaurantSettingsCard({
           {outlet.name}
         </h3>
         {outlet.city ? <span className="text-sm text-muted-foreground">{outlet.city}</span> : null}
-        <StatusBadge tone={restaurant ? "indigo" : "gray"} label={restaurant ? "Restaurant / café" : "Shop"} />
+        <StatusBadge
+          tone={restaurant ? "indigo" : "gray"}
+          label={restaurant ? (business.both ? "Shop and café" : "Restaurant / café") : business.both ? "Shop only" : "Shop"}
+        />
         {restaurant && outlet.menu_public && outlet.public_slug ? <StatusBadge tone="green" label="Menu online" /> : null}
       </div>
-      <RestaurantOutletKind outletId={outlet.id} outletName={outlet.name} kind={outlet.kind} isActiveOutlet={isActiveOutlet} />
+      <RestaurantOutletKind
+        outletId={outlet.id}
+        outletName={outlet.name}
+        kind={outlet.kind}
+        isActiveOutlet={isActiveOutlet}
+        both={business.both}
+      />
       {restaurant ? (
         <SettingsFields outlet={outlet} business={business} canManageTables={canManageTables} isActiveOutlet={isActiveOutlet} />
       ) : (
         <p className="mt-3 text-sm text-muted-foreground">
-          Runs a café, kitchen or food counter here? Choose “Restaurant or café” to take table and counter orders, send tickets to the
-          kitchen and put your menu online.
+          {business.both
+            ? "Serves food here too? Choose “Shop and café” to take table and counter orders and send tickets to the kitchen, while billing packed goods as before."
+            : "Runs a café, kitchen or food counter here? Choose “Restaurant or café” to take table and counter orders, send tickets to the kitchen and put your menu online."}
         </p>
       )}
     </section>

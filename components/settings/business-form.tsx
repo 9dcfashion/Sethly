@@ -80,6 +80,11 @@ export function BusinessTypeFieldset({ field, hint }: { field: UseFormRegisterRe
   );
 }
 
+/** "A", "A and B", "A, B and C". */
+function listNames(names: string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 /** The label of the trading name for what the business runs. */
 export function tradeNameLabel(type: BusinessType | undefined): string {
   if (type === "restaurant") return "Café / restaurant name";
@@ -176,11 +181,13 @@ export function BusinessForm({ business: b }: { business: BusinessProfile }) {
   function save(values: BusinessDetailsInput, confirmed: boolean) {
     // A shop does not show the FSSAI field: leave whatever is saved alone.
     const profile = runsRestaurant(values.business_type) ? values : { ...values, fssai_number: undefined };
-    const nowRestaurant = runsRestaurant(values.business_type) && !runsRestaurant(b.business_type);
     run(() => saveBusinessProfileAction({ profile, confirm_scheme_change: confirmed }), {
-      success: nowRestaurant
-        ? "Business profile saved. Turn on restaurant mode for an outlet under the Restaurant tab."
-        : "Business profile saved",
+      success: (r) =>
+        r.switched.length > 0
+          ? `Business profile saved. ${listNames(r.switched)} now ${r.switched.length === 1 ? "takes" : "take"} café orders${
+              values.business_type === "both" ? " as well as bills" : ""
+            }: Orders, Kitchen and Menu are in the menu.`
+          : "Business profile saved",
       onSuccess: () => {
         setToConfirm(null);
         form.reset(values);
@@ -206,9 +213,15 @@ export function BusinessForm({ business: b }: { business: BusinessProfile }) {
           <BusinessTypeFieldset
             field={form.register("business_type")}
             hint={
-              businessType !== b.business_type
-                ? "This changes the setup Sethly suggests. Each outlet stays a shop or a restaurant until you change it under the Restaurant tab."
-                : undefined
+              businessType === b.business_type
+                ? undefined
+                : runsRestaurant(businessType) && !runsRestaurant(b.business_type)
+                  ? businessType === "both"
+                    ? "When you save, your outlets take café orders too. Billing, products and stock stay as they are."
+                    : "When you save, your outlets switch to café orders, kitchen tickets and a menu."
+                  : runsRestaurant(b.business_type) && !runsRestaurant(businessType)
+                    ? "Outlets that take café orders keep them until you switch them off under the Restaurant tab."
+                    : undefined
             }
           />
           <Field label="Legal name" htmlFor="legal_name" required error={errors.legal_name?.message} hint="As on your GST certificate or PAN.">
