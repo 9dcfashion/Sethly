@@ -49,14 +49,16 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const showStock = ctx.can("inventory.view") && outlet !== null;
   const lowOnly = showStock && param(sp, "stock") === "low";
 
-  const categories = await loadCategories(ctx);
-  const options = categoryOptions(categories);
-  const categoryLabel = new Map(options.map((o) => [o.id, o.label]));
+  // The categories load alongside the products; only a category filter waits for them.
+  const categoriesLoad = loadCategories(ctx);
 
   // A parent category also shows the products of its sub-categories.
   let categoryIds: string[] | null = null;
-  if (categoryParam && categoryParam !== "none" && categoryLabel.has(categoryParam)) {
-    categoryIds = [categoryParam, ...categories.filter((c) => c.parent_id === categoryParam).map((c) => c.id)];
+  if (categoryParam && categoryParam !== "none") {
+    const all = await categoriesLoad;
+    if (all.some((c) => c.id === categoryParam)) {
+      categoryIds = [categoryParam, ...all.filter((c) => c.parent_id === categoryParam).map((c) => c.id)];
+    }
   }
 
   function filtered(columns: string, withCount = false) {
@@ -119,28 +121,26 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       products = pageIds.map((id) => byId.get(id)).filter((p): p is Product => !!p);
     }
   } else {
-    const { data, count, error } = await filtered(COLUMNS, true)
+    // This outlet's stock comes in the same request as the products.
+    const withStock = showStock && outlet !== null;
+    let query = filtered(withStock ? `${COLUMNS}, stock_levels!stock_levels_product_id_fkey(quantity)` : COLUMNS, true);
+    if (withStock) query = query.eq("stock_levels.outlet_id", outlet.id);
+    const { data, count, error } = await query
       .order("name", { ascending: true })
       .order("id")
       .range(from, to);
     if (error) throw new Error("Could not load products. Please try again.");
-    products = (data ?? []) as unknown as Product[];
+    const rows = (data ?? []) as unknown as (Product & { stock_levels?: { quantity: number }[] })[];
+    products = rows.map(({ stock_levels: levels, ...p }) => {
+      if (levels?.[0]) stock.set(p.id, Number(levels[0].quantity));
+      return p;
+    });
     total = count ?? 0;
-    if (showStock && outlet && products.length > 0) {
-      const { data: levels } = await ctx.supabase
-        .from("stock_levels")
-        .select("product_id, quantity")
-        .eq("business_id", ctx.business.id)
-        .eq("outlet_id", outlet.id)
-        .in(
-          "product_id",
-          products.map((p) => p.id),
-        );
-      for (const l of (levels ?? []) as { product_id: string; quantity: number }[]) {
-        stock.set(l.product_id, Number(l.quantity));
-      }
-    }
   }
+
+  const categories = await categoriesLoad;
+  const options = categoryOptions(categories);
+  const categoryLabel = new Map(options.map((o) => [o.id, o.label]));
 
   const isFiltered = q !== "" || categoryParam !== "" || status !== "" || lowOnly;
 

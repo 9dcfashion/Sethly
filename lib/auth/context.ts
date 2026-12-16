@@ -36,13 +36,24 @@ export interface AppContext {
   can: (perm: Permission | readonly Permission[]) => boolean;
 }
 
-/** The signed-in user, verified with the Supabase Auth server. Null when signed out. */
+/**
+ * The signed-in user. Null when signed out.
+ * getClaims checks the session token's signature against the project's public
+ * keys (fetched once, then cached), so no request goes to the Auth server: that
+ * round trip cost every page 0.3-0.5 s. RLS checks the same token on every query.
+ */
 export const getUser = cache(async () => {
   if (!isSupabaseConfigured()) return null;
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return null;
-  return { supabase, user: data.user };
+  const { data, error } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (error || !claims?.sub) return null;
+  const user = {
+    id: claims.sub,
+    email: typeof claims.email === "string" ? claims.email : "",
+    user_metadata: (claims.user_metadata ?? {}) as Record<string, unknown>,
+  };
+  return { supabase, user };
 });
 
 interface MembershipRow {
@@ -50,7 +61,7 @@ interface MembershipRow {
   business_id: string;
   all_outlets: boolean;
   role: (Role & { role_permissions: { permission: string }[] }) | null;
-  business: Business | null;
+  business: (Business & { outlets?: (Outlet & { created_at: string })[] | null }) | null;
 }
 
 /**
@@ -71,7 +82,10 @@ export const loadContext = cache(
       supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
       supabase
         .from("business_members")
-        .select("id, business_id, all_outlets, role:roles(*, role_permissions(permission)), business:businesses(*)")
+        // The outlets come in the same request (RLS returns only those this member may access).
+        .select(
+          "id, business_id, all_outlets, role:roles(*, role_permissions(permission)), business:businesses(*, outlets!outlets_business_id_fkey(*))",
+        )
         .eq("user_id", user.id)
         .eq("is_active", true)
         .order("created_at", { ascending: true }),
@@ -111,14 +125,10 @@ export const loadContext = cache(
     }
 
     const permissions = new Set(active.role!.role_permissions.map((p) => p.permission));
-    // RLS returns only the outlets this member may access.
-    const { data: outletRows } = await supabase
-      .from("outlets")
-      .select("*")
-      .eq("business_id", active.business_id)
-      .eq("is_active", true)
-      .order("created_at", { ascending: true });
-    const outlets = (outletRows ?? []) as Outlet[];
+    const { outlets: outletRows, ...business } = active.business!;
+    const outlets = (outletRows ?? [])
+      .filter((o) => o.is_active)
+      .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
     const wantedOutlet = cookieStore.get(OUTLET_COOKIE)?.value;
     const outlet = outlets.find((o) => o.id === wantedOutlet) ?? outlets[0] ?? null;
 
@@ -127,7 +137,7 @@ export const loadContext = cache(
 
     return {
       ...base,
-      business: active.business!,
+      business: business as Business,
       role: role as Role,
       memberId: active.id,
       permissions,
