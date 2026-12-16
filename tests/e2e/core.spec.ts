@@ -197,7 +197,8 @@ test("add a product with opening stock", async () => {
   await page.getByRole("combobox", { name: "GST rate" }).selectOption("5"); // clothing up to ₹2,500
   await page.getByLabel(/Main Shop/).fill("10"); // opening stock for the first outlet
   await page.getByRole("button", { name: "Add product" }).click();
-  await expect(page).toHaveURL(/\/app\/products/);
+  // The form goes to the product list once the product is saved (/app/products/new matches /app/products too).
+  await expect(page).toHaveURL(/\/app\/products$/);
   await page.goto(`/app/products?q=${encodeURIComponent(productName)}`);
   await expect(page.getByRole("link", { name: productName }).first()).toBeVisible();
 });
