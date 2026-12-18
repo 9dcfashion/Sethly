@@ -49,6 +49,8 @@ export interface NavItem {
   tint: "navy" | "orange" | "teal" | "violet" | "sky" | "rose";
   /** Shown only when the active outlet is of this kind. Unset = every outlet. */
   only?: OutletKind;
+  /** Only useful with two or more outlets (moving stock between them): hidden for a single shop. */
+  multiOutlet?: boolean;
 }
 
 /** The big saffron button above the menu and in the middle of the phone bar. */
@@ -79,7 +81,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/app/products", label: "Products", hint: "What you sell, with prices", icon: Package, perms: ["products.view"], group: "Stock", tint: "teal" },
   { href: "/app/inventory", label: "Stock", hint: "How much is on the shelf", icon: Boxes, perms: ["inventory.view"], group: "Stock", tint: "violet" },
   { href: "/app/purchases", label: "Purchases", hint: "Bills from your suppliers", icon: ShoppingBag, perms: ["purchases.view"], group: "Stock", tint: "orange" },
-  { href: "/app/transfers", label: "Transfers", hint: "Move stock between outlets", icon: ArrowLeftRight, perms: ["inventory.view"], group: "Stock", tint: "sky" },
+  { href: "/app/transfers", label: "Transfers", hint: "Move stock between outlets", icon: ArrowLeftRight, perms: ["inventory.view"], group: "Stock", tint: "sky", multiOutlet: true },
   { href: "/app/wastage", label: "Wastage", hint: "Log stock thrown away", icon: Trash2, perms: ["inventory.view"], group: "Stock", tint: "rose" },
   // People
   { href: "/app/guests", label: "Guests", hint: "Regulars, visits and birthdays", icon: Contact, perms: ["customers.view"], group: "People", tint: "teal", only: "restaurant" },
@@ -145,10 +147,13 @@ function hasAny(permissions: readonly string[], perms: readonly Permission[]): b
 }
 
 /** Nav items this user may see on an outlet of this kind. Hiding a link is UX only; pages re-check. */
-export function allowedItems(permissions: string[], outletKind: NavMode = "shop"): NavItem[] {
+export function allowedItems(permissions: string[], outletKind: NavMode = "shop", outletCount = 2): NavItem[] {
   const allowed = new Set(permissions);
   return NAV_ITEMS.filter(
-    (item) => (!item.only || outletKind === "both" || item.only === outletKind) && item.perms.some((p) => allowed.has(p)),
+    (item) =>
+      (!item.only || outletKind === "both" || item.only === outletKind) &&
+      (!item.multiOutlet || outletCount > 1) &&
+      item.perms.some((p) => allowed.has(p)),
   );
 }
 

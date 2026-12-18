@@ -16,12 +16,13 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { savePurchaseBillAction } from "@/app/app/(shell)/purchases/actions";
 import { addDays, formatDate } from "@/lib/dates";
 import { stateName } from "@/lib/gst";
-import { formatINR } from "@/lib/money";
+import { formatINR, rupeesToPaise } from "@/lib/money";
 import { liveTotals, resolvePurchaseSupply } from "@/lib/purchases/compute";
 import {
   PURCHASE_STEPS,
   dateChoice,
   firstIncompleteStep,
+  checkPaperTotal,
   firstStepWithError,
   isBlankBill,
   isPhotoOnly,
@@ -179,6 +180,9 @@ function PurchaseFlow(
   const [vendorDialog, setVendorDialog] = useState<string | null>(null);
   const [productDialog, setProductDialog] = useState<string | null>(null);
   const [lastRates, setLastRates] = useState<Record<string, number | null>>({});
+  // Set once the user asks to move on or save: from then on every item problem is shown, even on
+  // fields not visited yet. Before that, a line just added does not turn red before anything is typed.
+  const [checkedItems, setCheckedItems] = useState(false);
   const [paperTotal, setPaperTotal] = useState("");
   const [taxTypeOpen, setTaxTypeOpen] = useState(false);
 
@@ -207,6 +211,7 @@ function PurchaseFlow(
   const vendor = vendors.find((v) => v.id === vendorId) ?? null;
   const supply = resolvePurchaseSupply(outlet.ourState, vendor);
   const totals = liveTotals(lines ?? [], !!isInterState, roundOff);
+  const paperCheck = checkPaperTotal({ paperTotal, beforeRoundOffPaise: totals.beforeRoundOffPaise, roundOffPaise: totals.roundOffPaise });
   const bill = { id: props.defaults.id, vendor_id: vendorId, vendor_invoice_number: billNumber, vendor_invoice_date: billDate, attachment_paths: attachmentPaths, lines };
   const completeness = stepCompleteness(bill);
   const photoOnly = isPhotoOnly(bill);
@@ -324,6 +329,7 @@ function PurchaseFlow(
         toast.error("Add at least one item from the bill");
         return;
       }
+      setCheckedItems(true);
       if (!(await form.trigger("lines"))) {
         toast.error("Please fix the items marked in red");
         // After React has drawn the red fields.
@@ -336,6 +342,7 @@ function PurchaseFlow(
 
   /** Validate for a save. Returns the values to send, or null after pointing the user at the problem. */
   async function readyToSave(kind: SaveKind): Promise<PurchaseBillInput | null> {
+    setCheckedItems(true);
     if (!(await form.trigger())) {
       // The schema itself says where the problems are (form state may not have re-rendered yet).
       const parsed = purchaseBillSchema.safeParse(form.getValues());
@@ -394,6 +401,8 @@ function PurchaseFlow(
 
   async function askToPost() {
     if (busy) return;
+    // The paper total matches: the bill is checked, "Save and add to stock" needs no second question.
+    if (paperCheck.kind === "match") return void save("post");
     if (await readyToSave("post")) setConfirmPost(true);
   }
 
@@ -597,6 +606,7 @@ function PurchaseFlow(
                       gstRates={gstRates}
                       result={totals.lines[i] ?? null}
                       lastRatePaise={lines?.[i]?.product_id ? (lastRates[String(lines[i].product_id)] ?? null) : null}
+                      showAllErrors={checkedItems}
                       onRemove={() => removeLine(i)}
                     />
                   ))}
@@ -727,6 +737,13 @@ function PurchaseFlow(
             <SheetTitle className="text-xl">Add to stock?</SheetTitle>
             <SheetDescription className="text-base">Stock will go up for these items and the bill will be locked.</SheetDescription>
           </SheetHeader>
+          {paperCheck.kind === "big" || paperCheck.kind === "small" ? (
+            <p className="mx-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+              The paper bill says {formatINR(rupeesToPaise(paperTotal) ?? 0)}, the items add up to {formatINR(totals.totalPaise)}. Check it first if you can.
+            </p>
+          ) : paperCheck.kind === "empty" ? (
+            <p className="px-4 text-sm text-muted-foreground">Tip: type the total on the paper bill first and we check it for you.</p>
+          ) : null}
           <p className="tabular px-4 text-base">
             {lineCount === 1 ? "1 item" : `${lineCount} items`} · {formatINR(totals.totalPaise)}
             {outlets.length > 1 ? ` · at ${outlet.name}` : ""}
@@ -823,10 +840,8 @@ function StepSection({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 id={`purchase-step-${n}-title`} tabIndex={-1} className="text-xl font-semibold outline-none lg:text-base">
-            <span className="text-muted-foreground lg:text-foreground">
-              <span className="lg:hidden">Step {n} of 4: </span>
-              <span className="hidden lg:inline">{n}. </span>
-            </span>
+            {/* Phones go step by step; on a computer all four show at once in two columns, where numbers would read out of order. */}
+            <span className="text-muted-foreground lg:hidden">Step {n} of 4: </span>
             {title}
             {badge ? <span className="ml-2 rounded-full bg-muted px-2 py-0.5 align-middle text-xs font-medium text-muted-foreground">{badge}</span> : null}
           </h2>

@@ -126,6 +126,9 @@ function PaymentForm({
   const alreadyOptedIn = !!customer?.whatsapp_opt_in;
 
   const [amounts, setAmounts] = useState<Record<PaymentMode, string>>(() => ({ ...blank(), cash: total > 0 ? paiseToRupees(total) : "" }));
+  // True while Cash holds the amount filled in for the cashier (not one they typed): it then
+  // shrinks to whatever the other modes leave, so "₹1,000 UPI, rest on credit" needs no clearing first.
+  const [cashAuto, setCashAuto] = useState(total > 0);
   const [references, setReferences] = useState<Record<PaymentMode, string>>(blank);
   const [tendered, setTendered] = useState("");
   const [sendEmail, setSendEmail] = useState(false);
@@ -157,13 +160,20 @@ function PaymentForm({
 
   function setOnly(mode: PaymentMode) {
     setAmounts({ ...blank(), [mode]: total > 0 ? paiseToRupees(total) : "" });
+    setCashAuto(mode === "cash" && total > 0);
     setTendered("");
     setFormError(null);
   }
 
+  /** What "Balance" puts on a mode: what is left, plus the cash we filled in (it is not the cashier's). */
+  const balanceFor = (mode: PaymentMode) => check.remainingPaise + (cashAuto && mode !== "cash" ? cashPaise : 0);
+
   function addBalance(mode: PaymentMode) {
-    if (check.remainingPaise <= 0) return;
-    setAmounts({ ...amounts, [mode]: paiseToRupees(paiseOf(mode) + check.remainingPaise) });
+    const rest = balanceFor(mode);
+    if (rest <= 0) return;
+    const fromCash = cashAuto && mode !== "cash" && cashPaise > 0;
+    setAmounts({ ...amounts, ...(fromCash ? { cash: "" } : {}), [mode]: paiseToRupees(paiseOf(mode) + rest) });
+    if (fromCash) setCashAuto(false);
     setFormError(null);
   }
 
@@ -238,7 +248,13 @@ function PaymentForm({
                     value={amounts[mode]}
                     onFocus={(e) => e.target.select()}
                     onChange={(e) => {
-                      setAmounts({ ...amounts, [mode]: e.target.value });
+                      const next = { ...amounts, [mode]: e.target.value };
+                      if (mode === "cash") setCashAuto(false);
+                      else if (cashAuto) {
+                        const others = MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), 0);
+                        next.cash = total - others > 0 ? paiseToRupees(total - others) : "";
+                      }
+                      setAmounts(next);
                       setFormError(null);
                     }}
                     className="h-9 text-right"
@@ -265,7 +281,7 @@ function PaymentForm({
                     variant="ghost"
                     size="sm"
                     tabIndex={-1}
-                    disabled={disabled || check.remainingPaise <= 0}
+                    disabled={disabled || balanceFor(mode) <= 0}
                     onClick={() => addBalance(mode)}
                     aria-label={`Put the remaining amount on ${label}`}
                     className="col-start-3 row-start-1 sm:col-start-4"

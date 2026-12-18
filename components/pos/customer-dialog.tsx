@@ -264,6 +264,9 @@ export function CustomerDialog({
     // No id: typed in while offline. The details are printed on this bill, but there is no saved customer (so no credit).
     onCart(setCustomer(cart, id ? { id, ...details } : walkInCustomer(details)));
     setLookup(false);
+    // A saved customer needs nothing more (a B2B bill: once the GSTIN is on record): straight back to
+    // billing. F4 or the customer button opens these details again.
+    if (id && (!isB2b || validateGstin(details.gstin).valid)) onOpenChange(false);
   }
 
   return (

@@ -45,3 +45,31 @@ export async function loadFloorAction(input: unknown): Promise<ActionResult<{ ta
     return { tables, orders: targets };
   });
 }
+
+const repeatGuestSchema = z.object({ outlet_id: uuid, phone: z.string().regex(/^\+91[6-9][0-9]{9}$/) });
+
+/**
+ * A phone or delivery order from someone who ordered before: their name and the last delivery
+ * address, so the cashier does not type them again. Null when the number is new.
+ */
+export async function lookupRepeatGuestAction(input: unknown): Promise<ActionResult<{ name: string | null; address: string | null } | null>> {
+  return runAction(repeatGuestSchema, input, { perm: "orders.take" }, async (data, ctx) => {
+    if (!ctx.outlets.some((o) => o.id === data.outlet_id)) throw new ActionError("You do not have access to that outlet");
+    const [{ data: last }, { data: saved }] = await Promise.all([
+      ctx.supabase
+        .from("orders")
+        .select("customer_name, delivery_address")
+        .eq("business_id", ctx.business.id)
+        .eq("customer_phone", data.phone)
+        .order("created_at", { ascending: false })
+        .limit(5),
+      ctx.supabase.from("customers").select("name, address_line1, address_line2, city").eq("business_id", ctx.business.id).eq("phone", data.phone).maybeSingle(),
+    ]);
+    const rows = (last ?? []) as Array<{ customer_name: string | null; delivery_address: string | null }>;
+    const savedRow = saved as { name: string | null; address_line1: string | null; address_line2: string | null; city: string | null } | null;
+    const savedAddress = savedRow ? [savedRow.address_line1, savedRow.address_line2, savedRow.city].filter((p) => p?.trim()).join(", ") : "";
+    const name = savedRow?.name?.trim() || rows.find((r) => r.customer_name?.trim())?.customer_name?.trim() || null;
+    const address = rows.find((r) => r.delivery_address?.trim())?.delivery_address?.trim() || savedAddress || null;
+    return name || address ? { name, address } : null;
+  });
+}

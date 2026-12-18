@@ -229,7 +229,7 @@ export function UserMenu({ data }: { data: ShellData }) {
 export function MoreSheet({ data, trigger }: { data: ShellData; trigger: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
-  const items = allowedItems(data.permissions, data.outletKind);
+  const items = allowedItems(data.permissions, data.outletKind, data.outlets.length);
   const close = () => setOpen(false);
 
   return (

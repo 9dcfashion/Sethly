@@ -26,6 +26,8 @@ export interface CatalogProduct {
   stock: number | null;
   /** Product photo path. Optional: offline catalogs saved before photos existed do not have it. */
   image_path?: string | null;
+  /** Printed MRP. Optional: offline catalogs saved before it was sent do not have it. */
+  mrp_paise?: number | null;
 }
 
 /** A discount typed by the cashier, as an amount or a percentage. */
@@ -51,6 +53,8 @@ export interface CartLine {
   priceIncludesTax: boolean;
   trackInventory: boolean;
   stock: number | null;
+  /** Printed MRP, shown on the line so the cashier never charges above it. Absent for manual items. */
+  mrpPaise?: number | null;
   /** Decimal string with up to 3 places, e.g. "2" or "0.250". */
   quantity: string;
   discount: Discount;

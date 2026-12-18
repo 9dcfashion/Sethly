@@ -6,8 +6,10 @@ import {
   emptyDraft,
   fillBalance,
   planPayments,
+  restFor,
   rupeesInput,
   startSplit,
+  typeSplitAmount,
   type PaymentDraft,
 } from "./payments";
 
@@ -145,5 +147,33 @@ describe("cash helpers", () => {
         { mode: "cash", amount_paise: 68400, reference: null },
       ]),
     ).toBe("UPI ₹600.00 + Cash ₹684.00");
+  });
+});
+
+describe("the amount filled in on a split follows what is typed", () => {
+  it("shrinks to what the other modes leave, and Rest takes it over", () => {
+    const start = startSplit(emptyDraft("cash"), 64000);
+    expect(start).toMatchObject({ auto: "cash", amounts: { cash: "640" } });
+    const card = typeSplitAmount(start, "card", "300", 64000);
+    const upi = typeSplitAmount(card, "upi", "200", 64000);
+    expect(upi.amounts).toMatchObject({ cash: "140", card: "300", upi: "200" });
+    expect(planPayments(64000, upi, TAB_OK).ok).toBe(true);
+    // "Rest" on the tab moves the ₹140 there instead of finding nothing left.
+    expect(restFor(upi, "credit", 64000)).toBe(14000);
+    const tab = fillBalance(upi, "credit", 64000);
+    expect(tab.amounts).toMatchObject({ cash: "", credit: "140" });
+    expect(tab.auto).toBeNull();
+  });
+
+  it("stops following once the cashier types on that mode themselves", () => {
+    const typed = typeSplitAmount(startSplit(emptyDraft("cash"), 50000), "cash", "100", 50000);
+    expect(typed.auto).toBeNull();
+    const card = typeSplitAmount(typed, "card", "100", 50000);
+    expect(card.amounts.cash).toBe("100");
+  });
+
+  it("empties when the other modes cover the bill", () => {
+    const over = typeSplitAmount(startSplit(emptyDraft("cash"), 50000), "upi", "500", 50000);
+    expect(over.amounts.cash).toBe("");
   });
 });

@@ -9,6 +9,7 @@ import {
   normaliseGstin,
   normaliseMobile,
   isValidHsn,
+  validateGstin,
 } from "@/lib/gst";
 import { rupeesToPaise } from "@/lib/money";
 
@@ -31,15 +32,21 @@ export const optionalText = (max = 500) =>
     .nullish()
     .transform((v) => (v ? v : null));
 
-export const gstinRequired = trimmed
-  .transform(normaliseGstin)
-  .refine(isValidGstin, "Enter a valid 15-character GSTIN");
+/** The specific problem ("check digit does not match…", "unknown state code…"), not one message for all. */
+function gstinIssue(v: string, ctx: z.RefinementCtx) {
+  if (isValidGstin(v)) return;
+  ctx.addIssue({ code: "custom", message: validateGstin(v).message ?? "Enter a valid 15-character GSTIN" });
+}
+
+export const gstinRequired = trimmed.transform(normaliseGstin).superRefine(gstinIssue);
 
 export const gstinOptional = z
   .string()
   .nullish()
   .transform((v) => (v && v.trim() ? normaliseGstin(v) : null))
-  .refine((v) => v === null || isValidGstin(v), "Enter a valid 15-character GSTIN");
+  .superRefine((v, ctx) => {
+    if (v !== null) gstinIssue(v, ctx);
+  });
 
 export const panOptional = z
   .string()

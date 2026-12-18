@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { ArrowLeft, Bike, ShoppingBag, UtensilsCrossed, type LucideIcon } from "lucide-react";
@@ -11,6 +11,8 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { normaliseMobile } from "@/lib/gst";
+import { lookupRepeatGuestAction } from "@/lib/orders/actions";
 import { buildOpenOrderInput, newOrderFormSchema, type NewOrderFormData, type NewOrderFormInput } from "@/lib/orders/new-order";
 import { newClientUuid } from "@/lib/pos/uuid";
 import { openOrderAction } from "@/lib/restaurant/actions";
@@ -78,6 +80,27 @@ export function NewOrderForm({
     },
   });
   const { errors } = form.formState;
+  // A regular calling again: fill the name and last address once a known mobile number is typed.
+  const [repeatNote, setRepeatNote] = useState<string | null>(null);
+  const lookedUp = useRef<string | null>(null);
+  async function fillRepeatGuest(typed: string) {
+    const phone = normaliseMobile(typed);
+    if (!phone || lookedUp.current === phone) return;
+    lookedUp.current = phone;
+    const result = await lookupRepeatGuestAction({ outlet_id: outletId, phone });
+    if (!result.ok || !result.data || lookedUp.current !== phone) return;
+    const { name, address } = result.data;
+    const filled: string[] = [];
+    if (name && !(form.getValues("customer_name") ?? "").trim()) {
+      form.setValue("customer_name", name, { shouldDirty: true });
+      filled.push("name");
+    }
+    if (address && !(form.getValues("delivery_address") ?? "").trim()) {
+      form.setValue("delivery_address", address, { shouldDirty: true });
+      filled.push("last address");
+    }
+    setRepeatNote(filled.length > 0 ? `Ordered before: ${filled.join(" and ")} filled in. Check before you start.` : null);
+  }
   const orderType = useWatch({ control: form.control, name: "order_type" });
   const groups = tablesByArea(tables);
 
@@ -183,7 +206,13 @@ export function NewOrderForm({
               className="h-11 text-base"
               aria-invalid={!!errors.customer_phone}
               {...form.register("customer_phone")}
+              onInput={(e) => void fillRepeatGuest(e.currentTarget.value)}
             />
+            {repeatNote ? (
+              <p className="mt-1 text-xs text-emerald-700" role="status">
+                {repeatNote}
+              </p>
+            ) : null}
           </Field>
           <Field label="Guest name" htmlFor="order-name" error={errors.customer_name?.message}>
             <Input id="order-name" autoComplete="off" maxLength={100} className="h-11 text-base" aria-invalid={!!errors.customer_name} {...form.register("customer_name")} />

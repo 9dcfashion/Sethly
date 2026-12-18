@@ -130,9 +130,12 @@ export function BillSummary({
             {totals.discountPaise > 0 ? `− ${formatINR(totals.discountPaise)} (${summary.discountPercent}%)` : formatINR(0)}
           </span>
         </div>
-        <p className={cn("h-4 truncate text-xs", discountIssue ? "text-destructive" : "text-muted-foreground", !ctx.canDiscount && "invisible")} role={discountIssue ? "alert" : undefined}>
-          {discountIssue?.message ?? `Your discount limit is ${ctx.maxDiscountPercent}% of the bill`}
-        </p>
+        {/* No note when there is no limit (the owner): only a real limit, or a problem with the discount. */}
+        {discountIssue || (ctx.canDiscount && ctx.maxDiscountPercent < 100) ? (
+          <p className={cn("truncate text-xs", discountIssue ? "text-destructive" : "text-muted-foreground")} role={discountIssue ? "alert" : undefined}>
+            {discountIssue?.message ?? `Your discount limit is ${ctx.maxDiscountPercent}% of the bill`}
+          </p>
+        ) : null}
 
         {summary.chargeTax ? (
           <>

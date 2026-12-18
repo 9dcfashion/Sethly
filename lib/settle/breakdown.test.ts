@@ -128,3 +128,17 @@ describe("labels", () => {
     expect(serviceChargeLabel(10)).toBe("Service charge (10%)");
   });
 });
+
+describe("the same dish on two tickets", () => {
+  it("shows as one line with the quantities added, unless it has a note, add-ons or was given free", () => {
+    const first = item({ name: "Ladi Pav", product_id: "p-pav", unit_price_paise: 4000, quantity: 2 });
+    const second = item({ name: "Ladi Pav", product_id: "p-pav", unit_price_paise: 4000, quantity: 2 });
+    const noted = item({ name: "Ladi Pav", product_id: "p-pav", unit_price_paise: 4000, quantity: 1, note: "extra butter" });
+    const items = [first, second, noted];
+    const bill = computeOrderBill(items, { chargeTax: true, roundOff: true, serviceChargePercent: 0 });
+    const lines = billDisplayLines(bill, items);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ name: "Ladi Pav", quantity: "4", grossPaise: 16000 });
+    expect(lines[1]).toMatchObject({ note: "extra butter", quantity: "1" });
+  });
+});

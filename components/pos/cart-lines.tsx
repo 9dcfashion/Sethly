@@ -7,6 +7,7 @@ import { formatRate } from "@/lib/gst";
 import { formatINR, formatQty, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { exceedsStock, lineDiscountPaise, lineGrossPaise } from "@/lib/pos/cart";
 import type { CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
+import { unitShort } from "@/lib/recipes/units";
 import { cn } from "@/lib/utils";
 import { CommitInput } from "./commit-input";
 
@@ -151,6 +152,15 @@ function Line({
             {manual ? <StatusBadge tone="indigo" label="Not in product list" /> : null}
             {line.sku ? <span className="truncate">{line.sku}</span> : null}
             <span>GST {formatRate(line.gstRate)}{line.priceIncludesTax ? " incl." : " extra"}</span>
+            {/* Weighed or measured items: the quantity and price are per kg, litre… */}
+            {line.allowDecimal ? <span>per {unitShort(line.unitCode)}</span> : null}
+            {line.mrpPaise && line.mrpPaise !== line.unitPricePaise ? (
+              line.unitPricePaise > line.mrpPaise ? (
+                <StatusBadge tone="red" label={`Above MRP ${formatINR(line.mrpPaise)}`} />
+              ) : (
+                <span>MRP {formatINR(line.mrpPaise)}</span>
+              )
+            ) : null}
             {overStock ? (
               <StatusBadge
                 tone={ctx.allowNegativeStock ? "amber" : "red"}

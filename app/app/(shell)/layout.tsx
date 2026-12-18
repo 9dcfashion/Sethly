@@ -41,7 +41,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
             <NewBillButton permissions={data.permissions} outletKind={data.outletKind} />
           </div>
           <div className="flex-1 overflow-y-auto px-3 pb-4">
-            <SidebarNav permissions={data.permissions} outletKind={data.outletKind} />
+            <SidebarNav permissions={data.permissions} outletKind={data.outletKind} outletCount={data.outlets.length} />
           </div>
           <PoweredBy className="border-t px-5 py-3" />
         </aside>
@@ -57,7 +57,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
             <NewBillButton permissions={data.permissions} outletKind={data.outletKind} compact />
           </div>
           <div className="w-full flex-1 overflow-y-auto px-2 pb-4">
-            <RailNav permissions={data.permissions} outletKind={data.outletKind} />
+            <RailNav permissions={data.permissions} outletKind={data.outletKind} outletCount={data.outlets.length} />
           </div>
         </aside>
 

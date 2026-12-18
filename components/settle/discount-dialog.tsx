@@ -129,7 +129,7 @@ function DiscountForm({
           label={kind === "percent" ? "Discount %" : "Discount amount"}
           htmlFor="settle-discount"
           error={error}
-          hint={maxPercent > 0 ? `Your limit is ${limitText(maxPercent)} of the food.` : undefined}
+          hint={maxPercent > 0 && maxPercent < 100 ? `Your limit is ${limitText(maxPercent)} of the food.` : undefined}
         >
           {kind === "percent" ? (
             <div className="relative">

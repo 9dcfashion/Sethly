@@ -126,9 +126,6 @@ export function OrdersBoard({
       online={online}
       kotPrint={outlet.kot_print_enabled}
       canSettle={can.settle}
-      onNewOrder={newCounterOrder}
-      creating={pending}
-      wide={tablesMode === "hidden"}
     />
   );
   const tables =
@@ -178,7 +175,7 @@ export function OrdersBoard({
         />
       ) : null}
 
-      <div className={cn("mt-5 grid gap-6", tables && "lg:grid-cols-[minmax(0,1fr)_360px]")}>
+      <div className={cn("mt-5 grid gap-6", tables && "lg:grid-cols-[minmax(0,3fr)_minmax(340px,2fr)]")}>
         {tables && !counterFirst ? (
           <>
             {tables}
@@ -378,18 +375,12 @@ function TokensSection({
   online,
   kotPrint,
   canSettle,
-  onNewOrder,
-  creating,
-  wide,
 }: {
   orders: ActiveOrder[];
   now: number;
   online: boolean;
   kotPrint: boolean;
   canSettle: boolean;
-  onNewOrder: () => void;
-  creating: boolean;
-  wide: boolean;
 }) {
   const ready = orders.filter((o) => canHandOver(o)).length;
   return (
@@ -401,20 +392,13 @@ function TokensSection({
         {ready > 0 ? <StatusBadge tone="green" label={`${ready} ready`} /> : null}
       </h2>
       {orders.length === 0 ? (
-        <EmptyState
-          icon={ShoppingBag}
-          title="No counter orders right now"
-          description="Start one when a guest orders at the counter. Each order gets a token number to call out."
-          action={
-            <Button variant="brand" size="lg" disabled={!online || creating} onClick={onNewOrder}>
-              <Plus aria-hidden />
-              New counter order
-            </Button>
-          }
-          className="bg-card"
-        />
+        // The "New counter order" button is right above: no second one here.
+        <p className="rounded-xl border border-dashed bg-card px-4 py-5 text-sm text-muted-foreground">
+          No counter orders right now. Each new one gets a token number to call out.
+        </p>
       ) : (
-        <div className={cn("grid gap-3", wide ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" : "sm:grid-cols-2 lg:grid-cols-1")}>
+        // Cards keep a readable width whatever the column is: the count per row follows the space.
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
           {orders.map((o) => (
             <TokenCard key={o.id} order={o} now={now} online={online} kotPrint={kotPrint} canSettle={canSettle} />
           ))}
@@ -607,7 +591,8 @@ function TablesSection({
               {groups.length > 1 || g.id !== null ? (
                 <h3 className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{g.name}</h3>
               ) : null}
-              <div className="grid grid-cols-2 gap-2 min-[480px]:grid-cols-3 sm:grid-cols-4 xl:grid-cols-5">
+              {/* Tiles keep a readable width (the section can be a narrow side column): the count per row follows the space. */}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">
                 {g.tables.map((t) => (
                   <TableTile key={t.id} table={t} now={now} fromGuest={t.order ? (guestUnsent[t.order.id] ?? 0) : 0} onFree={onFreeTable} />
                 ))}

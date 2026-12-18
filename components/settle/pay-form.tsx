@@ -19,7 +19,9 @@ import {
   emptyDraft,
   fillBalance,
   planPayments,
+  restFor,
   rupeesInput,
+  typeSplitAmount,
   type PayMethod,
   type PaymentDraft,
   type SettleMode,
@@ -380,13 +382,13 @@ export function PayForm({
                               className="h-11 text-right"
                               value={draft.amounts[mode]}
                               onFocus={(e) => e.target.select()}
-                              onChange={(e) => update({ ...draft, amounts: { ...draft.amounts, [mode]: e.target.value } })}
+                              onChange={(e) => update(typeSplitAmount(draft, mode, e.target.value, total))}
                             />
                             <Button
                               type="button"
                               variant="ghost"
                               className="h-11"
-                              disabled={disabled || plan.remainingPaise <= 0}
+                              disabled={disabled || restFor(draft, mode, total) <= 0}
                               onClick={() => update(fillBalance(draft, mode, total))}
                               aria-label={`Put the rest on ${SETTLE_MODE_LABELS[mode]}`}
                             >

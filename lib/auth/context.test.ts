@@ -170,3 +170,10 @@ describe("a shop-and-café counter (business runs both)", () => {
     expect(hrefs(bottomTabsFor(ROLES.owner, "both", 3))).toEqual(["/app/orders", "/app/dashboard", "/app/sales"]);
   });
 });
+
+describe("a single shop", () => {
+  it("does not show Transfers until it has a second outlet", () => {
+    expect(hrefs(allowedItems(ROLES.owner, "shop", 1))).not.toContain("/app/transfers");
+    expect(hrefs(allowedItems(ROLES.owner, "shop", 2))).toContain("/app/transfers");
+  });
+});

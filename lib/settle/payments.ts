@@ -44,6 +44,11 @@ export interface PaymentDraft {
   references: Record<SettleMode, string>;
   /** Cash handed over by the guest. Blank = the exact cash amount. */
   tendered: string;
+  /**
+   * Split only: the mode holding the amount filled in for the cashier (not typed). It follows what
+   * the other modes leave, so "₹300 card, ₹200 UPI, rest cash" needs no clearing first.
+   */
+  auto?: SettleMode | null;
 }
 
 const blank = (): Record<SettleMode, string> => ({ cash: "", upi: "", card: "", credit: "" });
@@ -66,7 +71,27 @@ export function startSplit(draft: PaymentDraft, totalPaise: number): PaymentDraf
   if (draft.method === "split") return draft;
   const amounts = blank();
   amounts[draft.method] = rupeesInput(totalPaise);
-  return { ...draft, method: "split", amounts, tendered: "" };
+  return { ...draft, method: "split", amounts, tendered: "", auto: totalPaise > 0 ? draft.method : null };
+}
+
+const paiseIn = (text: string) => rupeesToPaise(text.trim() || "0") ?? 0;
+
+/** Split: the cashier typed `value` on `mode`. The filled-in mode, if any, covers what is left. */
+export function typeSplitAmount(draft: PaymentDraft, mode: SettleMode, value: string, totalPaise: number): PaymentDraft {
+  const amounts = { ...draft.amounts, [mode]: value };
+  const auto = draft.auto && draft.auto !== mode ? draft.auto : null;
+  if (auto) {
+    const others = SETTLE_MODES.reduce((sum, m) => (m === auto ? sum : sum + paiseIn(amounts[m])), 0);
+    amounts[auto] = rupeesInput(totalPaise - others);
+  }
+  return { ...draft, amounts, auto };
+}
+
+/** What "Rest" would put on `mode`: what is left, plus a filled-in amount on another mode. */
+export function restFor(draft: PaymentDraft, mode: SettleMode, totalPaise: number): number {
+  const plan = planPayments(totalPaise, draft, { tabAllowed: true });
+  const moved = draft.auto && draft.auto !== mode ? paiseIn(draft.amounts[draft.auto]) : 0;
+  return draft.method === "split" ? plan.remainingPaise + moved : 0;
 }
 
 /** Choose one mode for the whole bill. The cash received and references are kept. */
@@ -77,10 +102,13 @@ export function chooseMethod(draft: PaymentDraft, method: PayMethod, totalPaise:
 
 /** Split: put whatever is still to collect on `mode` (on top of what it already has). */
 export function fillBalance(draft: PaymentDraft, mode: SettleMode, totalPaise: number): PaymentDraft {
-  const plan = planPayments(totalPaise, draft, { tabAllowed: true });
-  if (draft.method !== "split" || plan.remainingPaise <= 0) return draft;
-  const current = rupeesToPaise(draft.amounts[mode].trim() || "0") ?? 0;
-  return { ...draft, amounts: { ...draft.amounts, [mode]: rupeesInput(current + plan.remainingPaise) } };
+  const rest = restFor(draft, mode, totalPaise);
+  if (rest <= 0) return draft;
+  const amounts = { ...draft.amounts };
+  // A filled-in amount on another mode moves here (it was never the cashier's).
+  if (draft.auto && draft.auto !== mode) amounts[draft.auto] = "";
+  amounts[mode] = rupeesInput(paiseIn(draft.amounts[mode]) + rest);
+  return { ...draft, amounts, auto: draft.auto === mode ? draft.auto : null };
 }
 
 export interface PaymentPlan {

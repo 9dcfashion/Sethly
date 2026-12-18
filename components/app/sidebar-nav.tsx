@@ -47,14 +47,17 @@ export function NewBillButton({
 export function SidebarNav({
   permissions,
   outletKind = "shop",
+  outletCount,
   onNavigate,
 }: {
   permissions: string[];
   outletKind?: NavMode;
+  /** Outlets this user can open: "Transfers" needs two. */
+  outletCount?: number;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const items = allowedItems(permissions, outletKind);
+  const items = allowedItems(permissions, outletKind, outletCount);
 
   return (
     <nav aria-label="Main" className="flex flex-col gap-5">
@@ -94,9 +97,9 @@ export function SidebarNav({
 }
 
 /** Tablet rail: icon over a short label, one column. */
-export function RailNav({ permissions, outletKind = "shop" }: { permissions: string[]; outletKind?: NavMode }) {
+export function RailNav({ permissions, outletKind = "shop", outletCount }: { permissions: string[]; outletKind?: NavMode; outletCount?: number }) {
   const pathname = usePathname();
-  const items = allowedItems(permissions, outletKind);
+  const items = allowedItems(permissions, outletKind, outletCount);
 
   return (
     <nav aria-label="Main">

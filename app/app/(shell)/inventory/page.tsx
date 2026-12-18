@@ -14,6 +14,7 @@ import { requirePage } from "@/lib/auth/context";
 import { belowThresholdBy, isLowStock, stockStatus, type StockStatus } from "@/lib/inventory/ledger";
 import { PAGE_SIZE, ilikeTerm, pageParam, param, type SearchParams } from "@/lib/list";
 import { formatQty } from "@/lib/money";
+import { unitShort } from "@/lib/recipes/units";
 import { cn } from "@/lib/utils";
 import { uuid } from "@/lib/validation/common";
 
@@ -261,7 +262,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                 subtitle={r.sku ? <span className="tabular">{r.sku}</span> : undefined}
                 value={
                   <span className={cn(r.quantity < 0 && "text-red-700")}>
-                    {formatQty(r.quantity)} <span className="text-xs font-normal text-muted-foreground">{r.unit_code}</span>
+                    {formatQty(r.quantity)} <span className="text-xs font-normal text-muted-foreground">{unitShort(r.unit_code)}</span>
                   </span>
                 }
                 valueHint={r.threshold === null ? "No low-stock limit" : `Limit ${formatQty(r.threshold)}`}
@@ -294,7 +295,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                       </Link>
                     </td>
                     <td className="tabular px-3 py-2">{r.sku ?? ""}</td>
-                    <td className="px-3 py-2">{r.unit_code}</td>
+                    <td className="px-3 py-2">{unitShort(r.unit_code)}</td>
                     <td className={cn("tabular px-3 py-2 text-right font-medium", r.quantity < 0 && "text-red-700")}>{formatQty(r.quantity)}</td>
                     <td className="tabular px-3 py-2 text-right">{r.threshold === null ? <span className="text-muted-foreground">Not set</span> : formatQty(r.threshold)}</td>
                     <td className="px-3 py-2">

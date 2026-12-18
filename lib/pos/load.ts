@@ -25,6 +25,7 @@ interface ProductRow {
   price_includes_tax: boolean;
   track_inventory: boolean;
   image_path: string | null;
+  mrp_paise: number | null;
   /** Set on a size of a dish ("Large"); null for everything else. */
   variant_label: string | null;
 }
@@ -34,7 +35,7 @@ async function loadProducts(ctx: AppContext): Promise<ProductRow[]> {
   for (let page = 0; page < MAX_PAGES; page++) {
     const { data, error } = await ctx.supabase
       .from("products")
-      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, price_includes_tax, track_inventory, image_path, variant_label")
+      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label")
       .eq("business_id", ctx.business.id)
       .eq("is_active", true)
       // A dish with sizes is only a menu card; each size is sold as its own product.
@@ -96,5 +97,6 @@ export async function loadPosCatalog(ctx: AppContext, outletId: string): Promise
     // No stock row yet means nothing has been received: zero, not unknown.
     stock: showStock && p.track_inventory ? (stock.get(p.id) ?? 0) : null,
     image_path: p.image_path,
+    mrp_paise: p.mrp_paise === null ? null : Number(p.mrp_paise),
   }));
 }

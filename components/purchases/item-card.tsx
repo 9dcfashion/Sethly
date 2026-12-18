@@ -39,6 +39,7 @@ export function ItemCard({
   gstRates,
   result,
   lastRatePaise,
+  showAllErrors = false,
   onRemove,
 }: {
   form: BillForm;
@@ -49,23 +50,28 @@ export function ItemCard({
   result: LineResult | null;
   /** Last purchase rate before GST, when known and the user may see it. */
   lastRatePaise: number | null;
+  /** After a save or "Next" was tried: show every problem, even on fields not visited yet. */
+  showAllErrors?: boolean;
   onRemove: () => void;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const line = useWatch({ control: form.control, name: `lines.${index}` });
   // Subscribe here: the parent passes the same `form` object every render, so it would not re-render this card on errors.
-  const { errors } = useFormState({ control: form.control, name: `lines.${index}` });
+  const { errors, touchedFields } = useFormState({ control: form.control, name: `lines.${index}` });
   // react-hook-form updates nested error objects in place, so read plain strings (safe with the React Compiler's memoisation).
   const e = errors.lines?.[index];
+  // Adding a line re-validates the whole list: a field shows its problem only once it was left, or a save was tried.
+  const t = touchedFields.lines?.[index];
+  const shown = (message: string | undefined, touched: boolean | undefined) => (showAllErrors || touched ? message : undefined);
   const err = {
-    description: e?.description?.message,
-    quantity: e?.quantity?.message,
-    rate: e?.rate?.message,
-    discount: e?.discount?.message,
-    gst: e?.gst_rate?.message,
-    cess: e?.cess_rate?.message,
-    hsn: e?.hsn_code?.message,
-    unit: e?.unit_code?.message,
+    description: shown(e?.description?.message, t?.description),
+    quantity: shown(e?.quantity?.message, t?.quantity),
+    rate: shown(e?.rate?.message, t?.rate),
+    discount: shown(e?.discount?.message, t?.discount),
+    gst: shown(e?.gst_rate?.message, t?.gst_rate),
+    cess: shown(e?.cess_rate?.message, t?.cess_rate),
+    hsn: shown(e?.hsn_code?.message, t?.hsn_code),
+    unit: shown(e?.unit_code?.message, t?.unit_code),
   };
   const hasError = Object.values(err).some(Boolean);
   const p = `line-${fieldId}`;

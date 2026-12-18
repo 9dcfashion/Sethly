@@ -151,7 +151,30 @@ export function billDisplayLines(bill: OrderBill, items: readonly DisplayItem[])
       compReason: free ? item.comp_reason?.trim() || null : null,
     });
   });
-  return lines;
+  return mergeSameDishes(lines);
+}
+
+/**
+ * The same plain dish sent on two tickets reads as one line ("4 × Ladi Pav"), as guests expect on a
+ * bill. Display only: the invoice keeps one line per ticket item. Dishes with a note, add-ons or given
+ * free stay on their own lines.
+ */
+function mergeSameDishes(lines: DisplayLine[]): DisplayLine[] {
+  const out: DisplayLine[] = [];
+  const at = new Map<string, number>();
+  for (const line of lines) {
+    const plain = line.productId && !line.free && !line.note && line.addons.length === 0 && line.freeAddons.length === 0;
+    const key = plain ? `${line.productId}|${line.name}|${line.unitPricePaise}` : null;
+    const index = key ? at.get(key) : undefined;
+    if (key && index !== undefined) {
+      const prev = out[index];
+      out[index] = { ...prev, quantity: new Decimal(prev.quantity).plus(line.quantity).toFixed(), grossPaise: prev.grossPaise + line.grossPaise };
+      continue;
+    }
+    if (key) at.set(key, out.length);
+    out.push(line);
+  }
+  return out;
 }
 
 /** "Discount (10%)" or "Discount". */

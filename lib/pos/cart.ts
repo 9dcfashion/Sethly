@@ -168,6 +168,7 @@ function lineFromProduct(product: CatalogProduct, quantity: string): CartLine {
     priceIncludesTax: product.price_includes_tax,
     trackInventory: product.track_inventory,
     stock: product.stock,
+    mrpPaise: product.mrp_paise ?? null,
     quantity,
     discount: NO_DISCOUNT,
   };
@@ -584,6 +585,7 @@ export function syncCartWithCatalog(
       priceIncludesTax: p.price_includes_tax,
       trackInventory: p.track_inventory,
       stock,
+      mrpPaise: p.mrp_paise ?? null,
     };
     const same = (Object.keys(next) as Array<keyof CartLine>).every((k) => next[k] === line[k]);
     if (same) return line;
