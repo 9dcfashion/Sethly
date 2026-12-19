@@ -46,6 +46,8 @@ export const PERMISSIONS = [
   "feedback.view",
   // Khata (customer accounts)
   "khata.manage",
+  // Manager approval by PIN (lib/approvals)
+  "approvals.grant",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

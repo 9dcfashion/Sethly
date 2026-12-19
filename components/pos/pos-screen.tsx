@@ -39,6 +39,7 @@ import { toParkedBill } from "@/lib/pos/parked";
 import { matchScannedCode, parseRecent, pushRecent, recentStorageKey } from "@/lib/pos/quick-bill";
 import { buildCatalogIndex } from "@/lib/pos/search";
 import type {
+  CartDiscountApproval,
   CartResult,
   CartState,
   CatalogProduct,
@@ -264,8 +265,9 @@ export function PosScreen({
     onInvalid: lineHandlers.onInvalid,
   };
 
-  function applyBillDiscount(discount: Discount): string | null {
-    const result = setBillDiscount(cart, discount, ctx);
+  function applyBillDiscount(discount: Discount, approval?: CartDiscountApproval): string | null {
+    // A manager's approval (PIN) lets this cart go above the cashier's limit.
+    const result = setBillDiscount(approval ? { ...cart, discountApproval: approval } : cart, discount, ctx);
     if (!result.ok) return result.error;
     setRawCart(result.cart);
     return null;
@@ -273,7 +275,7 @@ export function PosScreen({
 
   // ── Dialogs ───────────────────────────────────────────────────────────────
   function openDiscount() {
-    if (!ctx.canDiscount) return void toast.error("Your role is not allowed to give discounts");
+    // Without the discount permission the dialog asks for a manager's PIN.
     if (cart.lines.length === 0) return void toast.error("Add an item before giving a discount");
     setDialog("discount");
   }

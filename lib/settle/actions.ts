@@ -11,6 +11,7 @@ import { itemDisplayName } from "@/lib/restaurant/labels";
 import { loadOrder } from "@/lib/restaurant/queries";
 import type { OrderDetail, OrderItemRow } from "@/lib/restaurant/types";
 import { loadOrderAdvance } from "@/lib/advances/queries";
+import { findOrderDiscountApproval } from "@/lib/approvals/server";
 import { postInvoice } from "@/lib/sales/post";
 import { companySaleFields } from "@/lib/table-bills/company";
 import { loadTableBillExtras, withSplitColumns } from "@/lib/table-bills/load";
@@ -192,7 +193,9 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
 
   // Posting checks the discount against the role of whoever takes the payment.
   // Say so before anything goes to the kitchen (the screen already disables Pay).
-  const discountLimit = ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) || 0 : 0;
+  // A manager's approval of the order's discount (lib/approvals) lets anyone take it.
+  const discountApproval = await findOrderDiscountApproval(ctx, order);
+  const discountLimit = discountApproval ? 100 : ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) || 0 : 0;
   const blocked = discountBlockMessage(bill, discountLimit);
   if (blocked) throw new ActionError(blocked);
 
@@ -255,7 +258,7 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
     if (!sellerState) throw new ActionError("You do not have access to this outlet");
     Object.assign(input, companySaleFields(data.company, sellerState, { phone: input.customer?.phone ?? null, email: input.customer?.email ?? null }));
   }
-  const parsed = saleInputSchema.safeParse(input);
+  const parsed = saleInputSchema.safeParse(discountApproval ? { ...input, approval_id: discountApproval.id } : input);
   if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? "Please check the bill");
 
   const posted = await postInvoice(ctx, parsed.data, "pos_online");

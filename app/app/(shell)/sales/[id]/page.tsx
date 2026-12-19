@@ -108,6 +108,18 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
     : [];
   const returnedTotal = creditNotes.reduce((sum, n) => sum + n.total_paise, 0);
 
+  // A closed day (Day close) locks its bills: cancelling one then needs a manager.
+  const dayClosed =
+    !cancelled &&
+    !!(
+      await ctx.supabase
+        .from("day_closes")
+        .select("id")
+        .eq("outlet_id", invoice.outlet_id)
+        .eq("close_date", invoice.invoice_date)
+        .maybeSingle()
+    ).data;
+
   const windowDays = business.cancel_window_days;
   const age = daysBetween(invoice.invoice_date, istDateString());
   const cancelBlocked =
@@ -166,6 +178,17 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
           }}
           cancelRule={cancelRuleText(windowDays)}
           cancelBlocked={cancelBlocked}
+          cancelApproval={
+            // A manager's PIN on this screen (lib/approvals): without the cancel permission, or on a closed day.
+            ctx.can("sales.create") || ctx.can("sales.cancel")
+              ? {
+                  outletId: invoice.outlet_id,
+                  required: !ctx.can("sales.cancel") || (dayClosed && !ctx.can("approvals.grant")),
+                  dayClosed,
+                  totalPaise: invoice.total_paise,
+                }
+              : null
+          }
         />
         {!cancelled && invoice.amount_due_paise > 0 && invoice.customer_id && ctx.can("customers.view") ? (
           <p className="mt-2 text-sm text-muted-foreground">

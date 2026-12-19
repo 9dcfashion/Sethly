@@ -37,7 +37,12 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       business={{ gst_scheme: ctx.business.gst_scheme, round_off_enabled: ctx.business.round_off_enabled }}
       kotPrint={orderOutlet.kot_print_enabled}
       foreignOutlet={ctx.outlet && ctx.outlet.id !== order.outlet_id ? orderOutlet.name : null}
-      can={{ void: ctx.can("orders.void"), settle: ctx.can("sales.create"), manageMenu: ctx.can("menu.manage") }}
+      can={{
+        void: ctx.can("orders.void"),
+        settle: ctx.can("sales.create"),
+        manageMenu: ctx.can("menu.manage"),
+        askManager: ctx.can("orders.take") && !ctx.can("orders.void"),
+      }}
       shelf={shelf ? { catalog: shelf, allowNegativeStock: ctx.business.allow_negative_stock } : null}
     />
   );

@@ -75,6 +75,8 @@ import { closePrintWindow, kotPrintUrl, openBlankPrintWindow, showInPrintWindow 
 import { REASONS, ReasonDialog } from "./reason-dialog";
 import { useNow, useOnline } from "./use-live";
 import { callAction, useOrderAction } from "./use-order-action";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
+import { cancelOrderApprovedAction, compOrderItemApprovedAction, voidOrderItemApprovedAction } from "@/lib/approvals/actions";
 
 /** A quantity being changed: shown at once, saved shortly after the last tap. */
 interface Draft {
@@ -115,7 +117,7 @@ export interface OrderScreenProps {
   kotPrint: boolean;
   /** Name of the order's outlet when it is not the active one (live updates follow the active outlet). */
   foreignOutlet: string | null;
-  can: { void: boolean; settle: boolean; manageMenu: boolean };
+  can: { void: boolean; settle: boolean; manageMenu: boolean; /** No orders.void: cancel / free after the KOT with a manager's PIN. */ askManager?: boolean };
   /**
    * Shelf goods a shop-and-café counter adds to the order (packed bread, cold drinks, sweets by
    * weight): handed over at once, never sent to the kitchen, paid on the same bill. Null elsewhere.
@@ -135,6 +137,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
   const online = useOnline();
   const now = useNow();
   const act = useOrderAction();
+  const approval = useApproval();
   const [sending, startSending] = useTransition();
   const [leaving, startLeaving] = useTransition();
 
@@ -584,7 +587,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     saving: saving > 0,
     sending: sending || leaving,
     busy: act.pending || leaving,
-    canVoid: can.void,
+    canVoid: can.void || !!can.askManager,
     canSettle: can.settle,
     unsentCount,
     readyCount,
@@ -836,6 +839,52 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
         }
         onConfirm={(reason) => {
           if (!reasonDialog) return;
+          // Without orders.void: the same action, once a manager approves it with their PIN.
+          if (!can.void && can.askManager && reasonDialog.kind !== "reject") {
+            const rd = reasonDialog;
+            const sent = rd.kind === "cancel" ? items.some((i) => i.status !== "void" && i.status !== "new" && i.status !== "pending") : true;
+            if (rd.kind === "void" || rd.kind === "comp" || sent) {
+              const item = rd.kind === "void" || rd.kind === "comp" ? rd.item : null;
+              const label = item ? `${formatQty(item.quantity)} × ${itemDisplayName(item)}` : title;
+              void approval
+                .request(rd.kind === "void" ? "void_item" : rd.kind === "comp" ? "comp_item" : "cancel_order", {
+                  outletId: order.outlet_id,
+                  reason,
+                  amountPaise: item ? Math.round(Number(item.quantity) * item.unit_price_paise) : null,
+                  documentType: item ? "order_item" : "order",
+                  documentId: item ? item.id : order.id,
+                  documentLabel: `#${order.order_no} · ${label}`,
+                  summary:
+                    rd.kind === "void"
+                      ? `Cancel ${label}. The kitchen has it already.`
+                      : rd.kind === "comp"
+                        ? `Give ${label} free.`
+                        : `Cancel ${title}. Food has gone to the kitchen.`,
+                })
+                .then((granted) => {
+                  if (!granted) return;
+                  if (item && rd.kind === "void") {
+                    act.run(() => voidOrderItemApprovedAction({ item_id: item.id, reason, approval_id: granted.id }), {
+                      success: `${itemDisplayName(item)} cancelled (approved by ${granted.approverName})`,
+                      context: "item",
+                      onSuccess: closeDialog,
+                    });
+                  } else if (item) {
+                    act.run(() => compOrderItemApprovedAction({ item_id: item.id, comp: true, reason, approval_id: granted.id }), {
+                      success: `${itemDisplayName(item)} is free (approved by ${granted.approverName})`,
+                      context: "item",
+                      onSuccess: closeDialog,
+                    });
+                  } else {
+                    act.run(() => cancelOrderApprovedAction({ order_id: order.id, reason, approval_id: granted.id }), {
+                      success: `${title} cancelled (approved by ${granted.approverName})`,
+                      onSuccess: () => router.push("/app/orders"),
+                    });
+                  }
+                });
+              return;
+            }
+          }
           if (reasonDialog.kind === "void") {
             const item = reasonDialog.item;
             const part = voidQty < item.quantity;
@@ -875,6 +924,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
           <VoidQuantity value={voidQty} max={reasonDialog.item.quantity} onChange={setVoidQty} />
         ) : null}
       </ReasonDialog>
+      {approval.dialog}
       <MoveTableDialog
         open={dialog?.kind === "move"}
         onOpenChange={(open) => !open && closeDialog()}

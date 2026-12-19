@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { ReprintGate } from "@/components/approvals/reprint-gate";
 import { PrintToolbar, type PrintFormatLink } from "@/components/invoice/print-toolbar";
 import { ThermalReceipt, thermalCss } from "@/components/invoice/thermal-receipt";
 import { requireContext } from "@/lib/auth/context";
@@ -44,11 +45,37 @@ export default async function PrintInvoicePage({
     : (bundle.business.default_print_format ?? ctx.business.default_print_format ?? "thermal_80");
 
   const pdfHref = `/api/invoices/${bundle.invoice.id}/pdf`;
+  const autoPrint = first(sp.print) !== "0";
+
+  // Every print is logged; past the free reprints a manager approves with their PIN (lib/approvals).
+  if (autoPrint) {
+    const approval = first(sp.approval);
+    const logged = await ctx.supabase.rpc("log_bill_print", {
+      p_invoice_id: bundle.invoice.id,
+      p_format: format,
+      p_approval_id: approval && /^[0-9a-f-]{36}$/i.test(approval) ? approval : null,
+    });
+    const result = logged.data as { allowed?: boolean; reprint_no?: number } | null;
+    const problem = logged.error?.hint?.startsWith("approval_") ? logged.error.message : null;
+    // A log that could not be written never stops printing; only a reprint that needs approval does.
+    if ((result && result.allowed === false) || problem) {
+      return (
+        <ReprintGate
+          invoiceId={bundle.invoice.id}
+          invoiceNumber={bundle.invoice.invoice_number}
+          outletId={bundle.invoice.outlet_id}
+          reprintNo={result?.reprint_no ?? null}
+          problem={problem}
+          backHref={`/app/sales/${bundle.invoice.id}`}
+        />
+      );
+    }
+  }
+
   // A4 has one master template: the PDF. The browser's PDF viewer prints and downloads it.
   if (format === "a4") redirect(pdfHref);
 
   const showLogo = first(sp.logo) !== "0";
-  const autoPrint = first(sp.print) !== "0";
   const view = buildInvoiceView(bundle);
   // The pay-by-UPI code is printed when money is still owed (or always with ?qr=1).
   const wantQr = !!view.upi && (view.upi.due || first(sp.qr) === "1");

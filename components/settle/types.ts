@@ -52,6 +52,8 @@ export interface SettlePerms {
   discount: boolean;
   /** The role's discount limit, in percent. */
   maxDiscountPercent: number;
+  /** A manager approved this order's discount with their PIN: anyone may take payment for it. */
+  approvedDiscount?: boolean;
   /** customers.manage: save the guest and their WhatsApp choices. */
   manageGuests: boolean;
 }

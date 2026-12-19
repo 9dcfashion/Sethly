@@ -85,6 +85,15 @@ export interface CartState {
   /** Cashier override of the place of supply, with the reason that goes to the audit log. */
   placeOfSupplyOverride: { stateCode: string; reason: string } | null;
   notes: string;
+  /** A manager's PIN approval for a discount above the cashier's limit (this cart only). */
+  discountApproval?: CartDiscountApproval | null;
+}
+
+/** See lib/approvals/types.ts. Lets this cart carry a discount up to `percent`. */
+export interface CartDiscountApproval {
+  id: string;
+  percent: number;
+  approverName: string;
 }
 
 /** What the cart logic needs to know about the seller and the cashier. */

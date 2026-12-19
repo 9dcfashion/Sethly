@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { Ban, Copy, FileText, IndianRupee, Link2, Link2Off, Printer, Truck, Undo2 } from "lucide-react";
+import { Ban, Copy, FileText, IndianRupee, Link2, Link2Off, Printer, ShieldCheck, Truck, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -21,6 +21,8 @@ import { useAction } from "@/lib/use-action";
 import { rupeesRequired } from "@/lib/validation/common";
 import { cancelInvoiceSchema } from "@/lib/validation/sales";
 import { cancelInvoiceAction, recordCollectionAction, setPublicLinkAction } from "../actions";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
+import { cancelInvoiceApprovedAction } from "@/lib/approvals/actions";
 import { MONEY_MODES, PAYMENT_MODE_LABELS } from "../labels";
 
 export interface InvoiceActionsProps {
@@ -44,6 +46,8 @@ export interface InvoiceActionsProps {
   cancelRule: string;
   /** Set when the bill can no longer be cancelled (too old, or it has a credit note). */
   cancelBlocked: string | null;
+  /** Cancelling needs a manager's PIN (lib/approvals): no cancel permission, or the bill's day is closed. */
+  cancelApproval?: { outletId: string; required: boolean; dayClosed: boolean; totalPaise: number } | null;
 }
 
 const collectionFormSchema = z.object({
@@ -131,12 +135,52 @@ function RecordPayment({ invoiceId, amountDuePaise }: { invoiceId: string; amoun
 const cancelFormSchema = cancelInvoiceSchema.pick({ reason: true });
 type CancelForm = z.input<typeof cancelFormSchema>;
 
-function CancelBill({ invoiceId, invoiceNumber, rule, blocked }: { invoiceId: string; invoiceNumber: string; rule: string; blocked: string | null }) {
+function CancelBill({
+  invoiceId,
+  invoiceNumber,
+  rule,
+  blocked,
+  approvalInfo,
+}: {
+  invoiceId: string;
+  invoiceNumber: string;
+  rule: string;
+  blocked: string | null;
+  approvalInfo?: InvoiceActionsProps["cancelApproval"];
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const { run, pending } = useAction();
+  const approval = useApproval();
+  // Learned from the database too: a day closed on another device.
+  const [needsManager, setNeedsManager] = useState(!!approvalInfo?.required);
   const form = useForm<CancelForm>({ resolver: zodResolver(cancelFormSchema), defaultValues: { reason: "" } });
   const { errors } = form.formState;
+
+  function done() {
+    setOpen(false);
+    router.refresh();
+  }
+
+  async function cancelWithManager(reason: string) {
+    if (!approvalInfo) return;
+    const granted = await approval.request("cancel_bill", {
+      outletId: approvalInfo.outletId,
+      reason,
+      amountPaise: approvalInfo.totalPaise,
+      documentType: "bill",
+      documentId: invoiceId,
+      documentLabel: invoiceNumber,
+      summary: `Cancel bill ${invoiceNumber} (${formatINR(approvalInfo.totalPaise)}).${approvalInfo.dayClosed ? " Its day has been closed." : ""}`,
+    });
+    if (!granted) return;
+    run(() => cancelInvoiceApprovedAction({ invoice_id: invoiceId, reason, approval_id: granted.id }), {
+      success: `Bill cancelled (approved by ${granted.approverName})`,
+      silentError: true,
+      onError: (message) => form.setError("reason", { message }),
+      onSuccess: done,
+    });
+  }
 
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
@@ -169,18 +213,31 @@ function CancelBill({ invoiceId, invoiceNumber, rule, blocked }: { invoiceId: st
             noValidate
             className="grid gap-4"
             onSubmit={form.handleSubmit((values) =>
-              run(() => cancelInvoiceAction({ invoice_id: invoiceId, reason: values.reason }), {
-                success: "Bill cancelled",
-                silentError: true,
-                // Show the database's own message (for example the cancel window) next to the field.
-                onError: (message) => form.setError("reason", { message }),
-                onSuccess: () => {
-                  setOpen(false);
-                  router.refresh();
-                },
-              }),
+              needsManager
+                ? void cancelWithManager(values.reason)
+                : run(() => cancelInvoiceAction({ invoice_id: invoiceId, reason: values.reason }), {
+                    success: "Bill cancelled",
+                    silentError: true,
+                    // Show the database's own message (for example the cancel window) next to the field.
+                    onError: (message) => {
+                      if (approvalInfo && /day has been closed/i.test(message)) {
+                        setNeedsManager(true);
+                        return void cancelWithManager(values.reason);
+                      }
+                      form.setError("reason", { message });
+                    },
+                    onSuccess: done,
+                  }),
             )}
           >
+            {needsManager ? (
+              <p className="flex items-start gap-2 rounded-lg border border-saffron/40 bg-saffron/10 px-3 py-2 text-sm">
+                <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
+                {approvalInfo?.dayClosed
+                  ? "This day has been closed. A manager approves this with their PIN on this screen."
+                  : "A manager approves this with their PIN on this screen."}
+              </p>
+            ) : null}
             <Field label="Reason for cancelling" htmlFor="cancel-reason" required error={errors.reason?.message}>
               <Textarea id="cancel-reason" autoFocus maxLength={300} aria-invalid={errors.reason ? true : undefined} {...form.register("reason")} />
             </Field>
@@ -189,11 +246,12 @@ function CancelBill({ invoiceId, invoiceNumber, rule, blocked }: { invoiceId: st
                 Keep the bill
               </Button>
               <SubmitButton variant="destructive" pending={pending} pendingText="Cancelling…">
-                Cancel bill
+                {needsManager ? "Ask manager & cancel" : "Cancel bill"}
               </SubmitButton>
             </DialogFooter>
           </form>
         )}
+        {approval.dialog}
       </DialogContent>
     </Dialog>
   );
@@ -288,8 +346,14 @@ export function InvoiceActions(props: InvoiceActionsProps) {
           </Link>
         </Button>
       ) : null}
-      {!cancelled && can.cancel ? (
-        <CancelBill invoiceId={invoiceId} invoiceNumber={props.invoiceNumber} rule={props.cancelRule} blocked={props.cancelBlocked} />
+      {!cancelled && (can.cancel || props.cancelApproval) ? (
+        <CancelBill
+          invoiceId={invoiceId}
+          invoiceNumber={props.invoiceNumber}
+          rule={props.cancelRule}
+          blocked={props.cancelBlocked}
+          approvalInfo={props.cancelApproval}
+        />
       ) : null}
     </div>
   );

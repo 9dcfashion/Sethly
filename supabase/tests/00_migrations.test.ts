@@ -91,7 +91,7 @@ describe("migrations", () => {
     const units = await db.query<{ n: number }>(`select count(*)::int as n from public.units`);
     expect(units.rows[0].n).toBeGreaterThan(30);
     const perms = await db.query<{ n: number }>(`select count(*)::int as n from public.permissions`);
-    expect(perms.rows[0].n).toBe(38); // + khata.manage, sales.exchange, sales.return_override
+    expect(perms.rows[0].n).toBe(39); // + khata.manage, sales.exchange, sales.return_override, approvals.grant
   });
 
   it("compute IST dates and financial years in SQL like the app does", async () => {

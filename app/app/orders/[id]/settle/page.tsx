@@ -4,6 +4,7 @@ import { RewardsPanel } from "@/components/loyalty/rewards-panel";
 import { SettleScreen } from "@/components/settle/settle-screen";
 import type { PaidInvoiceView, SettleOrder } from "@/components/settle/types";
 import { loadOrderAdvance } from "@/lib/advances/queries";
+import { findOrderDiscountApproval } from "@/lib/approvals/server";
 import { requirePage } from "@/lib/auth/context";
 import { loadOrder } from "@/lib/restaurant/queries";
 import { loadFoodTypes, loadGuest, loadPaidInvoices } from "@/lib/settle/load";
@@ -30,12 +31,13 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
   if (!outlet) notFound();
 
   const billable = items.filter((i) => i.status !== "void");
-  const [foodTypes, paidInvoices, guest, advance, extras] = await Promise.all([
+  const [foodTypes, paidInvoices, guest, advance, extras, discountApproval] = await Promise.all([
     loadFoodTypes(ctx, billable.map((i) => i.product_id)),
     loadPaidInvoices(ctx, bills.map((b) => b.invoice_id)),
     loadGuest(ctx, order.customer_id),
     loadOrderAdvance(ctx, order.id),
     loadTableBillExtras(ctx, order.id),
+    findOrderDiscountApproval(ctx, order),
   ]);
 
   const settleOrder: SettleOrder = {
@@ -89,8 +91,10 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
       }}
       perms={{
         editOrder: ctx.can("orders.take"),
-        discount: ctx.can("orders.take") && ctx.can("sales.discount"),
+        // Above the limit (or without sales.discount) the dialog asks a manager for their PIN.
+        discount: ctx.can("orders.take") && (ctx.can("sales.discount") || ctx.can("sales.create")),
         maxDiscountPercent: ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) || 0 : 0,
+        approvedDiscount: !!discountApproval,
         manageGuests: ctx.can("customers.manage"),
       }}
       // Reward points above the guest and payment section; the panel shows nothing when points are off.

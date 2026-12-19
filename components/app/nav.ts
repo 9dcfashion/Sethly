@@ -18,6 +18,7 @@ import {
   ReceiptText,
   ScanBarcode,
   Settings,
+  ShieldCheck,
   ShoppingBag,
   Star,
   Trash2,
@@ -77,7 +78,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/app/kitchen", label: "Kitchen", hint: "Tickets to cook, tap when ready", icon: ChefHat, perms: ["kitchen.use"], group: "Sell", tint: "rose", only: "restaurant" },
   { href: "/app/sales", label: "Sales", hint: "Every bill you've made", icon: ReceiptText, perms: ["sales.view_all", "sales.view_own"], group: "Sell", tint: "orange" },
   { href: "/app/preorders", label: "Pre-orders", hint: "Custom orders, bookings and advances", icon: CakeSlice, perms: ["sales.create", "orders.take", "kitchen.use"], group: "Sell", tint: "rose" },
-  { href: "/app/day-close", label: "Day close", hint: "Count cash and close the day", icon: CalendarCheck, perms: ["day.close"], group: "Sell", tint: "violet", only: "restaurant" },
+  { href: "/app/day-close", label: "Day close", hint: "Shifts, cash in and out, count and close", icon: CalendarCheck, perms: ["day.close"], group: "Sell", tint: "violet" },
   { href: "/app/shipments", label: "Shipments", hint: "Courier parcels and tracking", icon: Truck, perms: ["shipments.view"], group: "Sell", tint: "sky", only: "shop" },
   // Stock
   { href: "/app/menu", label: "Menu", hint: "Dishes, sizes, add-ons, sold out", icon: UtensilsCrossed, perms: ["menu.manage", "products.view"], group: "Stock", tint: "teal", only: "restaurant" },
@@ -98,6 +99,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Business
   { href: "/app/tables", label: "Tables & QR", hint: "Tables, areas and table QR codes", icon: QrCode, perms: ["tables.manage"], group: "Business", tint: "sky", only: "restaurant" },
   { href: "/app/reports", label: "Reports", hint: "Downloads for your CA", icon: BarChart3, perms: ["reports.view"], group: "Business", tint: "violet" },
+  { href: "/app/approvals", label: "Approvals", hint: "Manager PIN, approvals and reprints", icon: ShieldCheck, perms: ["approvals.grant"], group: "Business", tint: "rose" },
   { href: "/app/settings", label: "Settings", hint: "Shop, invoice and printer", icon: Settings, perms: ["settings.manage"], group: "Business", tint: "navy" },
 ];
 

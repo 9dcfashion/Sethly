@@ -43,8 +43,8 @@ function ctxFor(role: string, kind: "shop" | "restaurant" | null) {
 const hrefs = (items: Array<{ href: string }>) => items.map((i) => i.href);
 
 describe("permissions", () => {
-  it("has the 38 keys of the permissions table, with no duplicates", () => {
-    expect(PERMISSIONS).toHaveLength(38);
+  it("has the 39 keys of the permissions table, with no duplicates", () => {
+    expect(PERMISSIONS).toHaveLength(39);
     expect(new Set(PERMISSIONS).size).toBe(PERMISSIONS.length);
     for (const key of ["orders.take", "orders.void", "kitchen.use", "menu.manage", "tables.manage", "day.close", "guests.message", "loyalty.manage", "feedback.view"]) {
       expect(PERMISSIONS).toContain(key);
@@ -99,10 +99,13 @@ describe("shell navigation", () => {
   it("shows restaurant sections only on a restaurant outlet", () => {
     const shop = hrefs(allowedItems(ROLES.owner, "shop"));
     const restaurant = hrefs(allowedItems(ROLES.owner, "restaurant"));
-    for (const href of ["/app/orders", "/app/kitchen", "/app/day-close", "/app/menu", "/app/tables", "/app/guests", "/app/feedback", "/app/campaigns", "/app/loyalty"]) {
+    for (const href of ["/app/orders", "/app/kitchen", "/app/menu", "/app/tables", "/app/guests", "/app/feedback", "/app/campaigns", "/app/loyalty"]) {
       expect(shop).not.toContain(href);
       expect(restaurant).toContain(href);
     }
+    // Every counter has a cash drawer: Day close (shifts, paid-outs, the count) is for shops too.
+    expect(shop).toContain("/app/day-close");
+    expect(restaurant).toContain("/app/day-close");
     expect(shop).toContain("/app/transfers");
     expect(restaurant).toContain("/app/transfers");
     expect(shop).toContain("/app/shipments");

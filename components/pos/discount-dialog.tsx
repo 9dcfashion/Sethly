@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { ShieldCheck } from "lucide-react";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/shared/field";
 import { Input } from "@/components/ui/input";
 import { formatINR } from "@/lib/money";
-import { isDiscountSet, type CartSummary } from "@/lib/pos/cart";
-import type { CartState, Discount, PosContext } from "@/lib/pos/types";
+import { discountLimitFor, isDiscountSet, proposedDiscountPercent, type CartSummary } from "@/lib/pos/cart";
+import type { CartDiscountApproval, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { DiscountKindToggle, discountInputValue, parseDiscountInput } from "./cart-lines";
 
 function DiscountForm({
@@ -20,17 +22,41 @@ function DiscountForm({
   cart: CartState;
   summary: CartSummary;
   ctx: PosContext;
-  onApply: (discount: Discount) => string | null;
+  onApply: (discount: Discount, approval?: CartDiscountApproval) => string | null;
   onClose: () => void;
 }) {
   const [kind, setKind] = useState<Discount["kind"]>(isDiscountSet(cart.billDiscount) ? cart.billDiscount.kind : "percent");
   const [text, setText] = useState(discountInputValue(cart.billDiscount));
   const [error, setError] = useState<string | null>(null);
+  // Over the limit: the discount waiting for a manager's PIN, and how much of the bill it is.
+  const [overLimit, setOverLimit] = useState<{ discount: Discount; percent: number } | null>(null);
+  const approval = useApproval();
   const lineDiscounts = summary.lineDiscountsPaise.reduce((a, b) => a + b, 0);
+  const limit = discountLimitFor(cart, ctx);
 
   function apply(discount: Discount | null) {
     if (!discount) return setError("Enter a valid discount");
     const problem = onApply(discount);
+    if (problem) {
+      const percent = isDiscountSet(discount) ? proposedDiscountPercent(cart, discount, ctx) : 0;
+      setOverLimit(percent > limit.maxPercent ? { discount, percent } : null);
+      return setError(problem);
+    }
+    onClose();
+  }
+
+  async function askManager() {
+    if (!overLimit) return;
+    const granted = await approval.request("discount", {
+      outletId: ctx.outletId,
+      percent: overLimit.percent,
+      documentType: "cart",
+      documentRef: cart.clientUuid,
+      documentLabel: `POS bill, ${formatINR(summary.totals.subtotalPaise)}`,
+      summary: `${overLimit.percent}% off this bill (before tax). Your limit is ${limit.maxPercent}%.`,
+    });
+    if (!granted) return;
+    const problem = onApply(overLimit.discount, { id: granted.id, percent: overLimit.percent, approverName: granted.approverName });
     if (problem) return setError(problem);
     onClose();
   }
@@ -47,7 +73,13 @@ function DiscountForm({
         label={kind === "percent" ? "Discount on the whole bill (%)" : "Discount on the whole bill (₹)"}
         htmlFor="pos-bill-discount"
         error={error}
-        hint={`Your limit is ${ctx.maxDiscountPercent}% of the bill, counting discounts on items too.`}
+        hint={
+          cart.discountApproval
+            ? `${cart.discountApproval.approverName} approved up to ${cart.discountApproval.percent}% on this bill.`
+            : limit.canDiscount
+              ? `Your limit is ${limit.maxPercent}% of the bill, counting discounts on items too. More needs a manager's PIN.`
+              : "A manager approves discounts with their PIN."
+        }
       >
         <div className="flex items-center gap-1.5">
           <Input
@@ -61,6 +93,7 @@ function DiscountForm({
             onChange={(e) => {
               setText(e.target.value);
               setError(null);
+              setOverLimit(null);
             }}
             className="tabular h-10 text-right text-lg"
           />
@@ -85,6 +118,13 @@ function DiscountForm({
           {formatINR(summary.totals.discountPaise)} ({summary.discountPercent}%)
         </dd>
       </dl>
+      {overLimit ? (
+        <Button type="button" variant="outline" className="h-11 border-saffron text-[#b85f00]" onClick={() => void askManager()}>
+          <ShieldCheck aria-hidden />
+          Ask manager to approve {overLimit.percent}%
+        </Button>
+      ) : null}
+      {approval.dialog}
       <DialogFooter>
         {isDiscountSet(cart.billDiscount) ? (
           <Button type="button" variant="outline" onClick={() => apply({ kind: "amount", paise: 0 })}>
@@ -111,7 +151,7 @@ export function DiscountDialog({
   cart: CartState;
   summary: CartSummary;
   ctx: PosContext;
-  onApply: (discount: Discount) => string | null;
+  onApply: (discount: Discount, approval?: CartDiscountApproval) => string | null;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
