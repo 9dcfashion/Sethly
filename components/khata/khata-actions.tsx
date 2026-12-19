@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BellRing, BookUser, Copy, Download, IndianRupee, Link2Off, Loader2, MessageCircle, MoreHorizontal, Pencil, Phone, ShieldCheck } from "lucide-react";
+import { BellRing, BookUser, Copy, Download, FileSpreadsheet, IndianRupee, Link2Off, Loader2, MessageCircle, MoreHorizontal, Pencil, Phone, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -90,6 +90,11 @@ export function KhataActions({ customer, summary, payers, period, outletId, shop
             <DropdownMenuItem asChild>
               <a href={`/api/khata/statement/${customer.id}?from=${period.from}&to=${period.to}&download=1`}>
                 <Download aria-hidden /> Download statement (PDF)
+              </a>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <a href={`/api/khata/statement/${customer.id}?from=${period.from}&to=${period.to}&format=csv`}>
+                <FileSpreadsheet aria-hidden /> Download for Excel (CSV)
               </a>
             </DropdownMenuItem>
           </DropdownMenuContent>

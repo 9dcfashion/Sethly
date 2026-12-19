@@ -2,7 +2,9 @@ import type { NextRequest } from "next/server";
 import { loadContext } from "@/lib/auth/context";
 import { istDateString } from "@/lib/dates";
 import { isUuid } from "@/lib/invoices/token";
+import { toCsv } from "@/lib/list";
 import { resolvePeriod } from "@/lib/khata/logic";
+import { statementCsvRows } from "@/lib/khata/messages";
 import { renderStatementPdf, statementPdfFilename } from "@/lib/khata/statement-pdf";
 import type { Statement } from "@/lib/khata/types";
 
@@ -20,7 +22,7 @@ function plain(message: string, status: number) {
 }
 
 /**
- * GET /api/khata/statement/{customerId}?from=YYYY-MM-DD&to=YYYY-MM-DD[&p=this_month|last_month|3m|fy|all][&download=1]
+ * GET /api/khata/statement/{customerId}?from=YYYY-MM-DD&to=YYYY-MM-DD[&p=this_month|last_month|3m|fy|all][&download=1][&format=csv]
  * The A4 khata statement of one customer. khata_statement checks customers.view.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ customerId: string }> }) {
@@ -45,6 +47,17 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
   if (!data) return plain("Not found", 404);
   const statement = data as Statement;
+
+  // ?format=csv: the same statement for Excel (office accounts teams ask for it).
+  if (search.get("format") === "csv") {
+    const { headers, rows } = statementCsvRows(statement);
+    const csv = toCsv(headers, rows);
+    const name = statementPdfFilename(statement.customer.name, statement.from, statement.to).replace(/\.pdf$/i, ".csv");
+    return new Response(csv, {
+      status: 200,
+      headers: { ...BASE_HEADERS, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"` },
+    });
+  }
 
   const b = ctx.business;
   let pdf: Buffer;

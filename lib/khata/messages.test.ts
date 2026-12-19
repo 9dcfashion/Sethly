@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeRow, khataLink, modeWords, receiptMessage, reminderMessage, rupees, statementMessage } from "./messages";
+import { describeRow, khataLink, modeWords, receiptMessage, reminderMessage, rupees, statementCsvRows, statementMessage } from "./messages";
 import type { StatementRow } from "./types";
 
 const base: StatementRow = {
@@ -126,5 +126,23 @@ describe("WhatsApp messages", () => {
     );
     expect(reminderMessage({ shop: "S", customerName: "N", balancePaise: 500_00 }, "hi")).toBe(["नमस्ते N जी,", "S में आपका ₹500 बकाया है।", "धन्यवाद"].join("\n"));
     expect(khataLink("https://sethly.in/", "t0k")).toBe("https://sethly.in/k/t0k");
+  });
+});
+
+describe("statement for Excel", () => {
+  it("has the opening, each entry with rupee amounts, and the closing", () => {
+    const { headers, rows } = statementCsvRows({
+      from: "2026-11-01",
+      to: "2026-11-30",
+      opening_paise: 0,
+      closing_paise: 41947_50,
+      rows: [{ ...base, date: "2026-11-30", ref: "K/2627/00040", debit_paise: 41947_50, balance_paise: 41947_50, taxable_paise: 39950_00, tax_paise: 1997_50 }],
+    });
+    expect(headers[0]).toBe("Date");
+    expect(rows).toEqual([
+      ["2026-11-01", "Opening balance", null, null, null, 0, null, null],
+      ["2026-11-30", "Bill K/2627/00040", "On khata", 41947.5, null, 41947.5, 39950, 1997.5],
+      ["2026-11-30", "Closing balance", null, null, null, 41947.5, null, null],
+    ]);
   });
 });

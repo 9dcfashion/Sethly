@@ -166,6 +166,15 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
           cancelRule={cancelRuleText(windowDays)}
           cancelBlocked={cancelBlocked}
         />
+        {!cancelled && invoice.amount_due_paise > 0 && invoice.customer_id && ctx.can("customers.view") ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            This bill is on {invoice.customer_name || "the customer"}&apos;s khata. Money they bring for several bills is easier to take on the{" "}
+            <Link href={`/app/customers/${invoice.customer_id}`} className="font-medium text-primary hover:underline">
+              khata
+            </Link>
+            : it settles the oldest bills first.
+          </p>
+        ) : null}
         {invoice.public_token_revoked_at ? (
           <p className="mt-2 text-xs text-muted-foreground">The public link for this bill is switched off.</p>
         ) : null}

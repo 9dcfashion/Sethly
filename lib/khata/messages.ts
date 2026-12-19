@@ -235,3 +235,34 @@ export function reminderMessage(input: ReminderMessageInput, lang: MessageLangua
 export function khataLink(origin: string, token: string): string {
   return `${origin.replace(/\/+$/, "")}/k/${encodeURIComponent(token)}`;
 }
+
+/** The statement as CSV rows for Excel (the office accounts team): amounts in rupees, one row per entry. */
+export function statementCsvRows(statement: {
+  from: string;
+  to: string;
+  opening_paise: number;
+  closing_paise: number;
+  rows: StatementRow[];
+}): { headers: string[]; rows: Array<Array<string | number | null>> } {
+  const r = (paise: number | null | undefined) => (paise === null || paise === undefined ? null : Number((Number(paise) / 100).toFixed(2)));
+  return {
+    headers: ["Date", "Entry", "Details", "Owes more (+)", "Paid / less (-)", "Balance", "Taxable value", "GST"],
+    rows: [
+      [statement.from, "Opening balance", null, null, null, r(statement.opening_paise), null, null],
+      ...statement.rows.map((row) => {
+        const words = describeRow(row);
+        return [
+          row.date,
+          words.title,
+          words.detail,
+          row.debit_paise ? r(row.debit_paise) : null,
+          row.credit_paise ? r(row.credit_paise) : null,
+          r(row.balance_paise),
+          r(row.taxable_paise),
+          r(row.tax_paise),
+        ];
+      }),
+      [statement.to, "Closing balance", null, null, null, r(statement.closing_paise), null, null],
+    ],
+  };
+}
