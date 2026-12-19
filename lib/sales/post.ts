@@ -32,6 +32,7 @@ export type PostErrorCode =
   | "discount_over_limit"
   | "price_override_denied"
   | "series_missing"
+  | "serial_unavailable"
   | "server_error";
 
 export interface PostWarning {
@@ -66,6 +67,7 @@ const HINT_CODES: Record<string, PostErrorCode> = {
   discount_over_limit: "discount_over_limit",
   price_override_denied: "price_override_denied",
   series_missing: "series_missing",
+  serial_unavailable: "serial_unavailable",
 };
 
 export function hashDeviceKey(key: string): string {
@@ -324,14 +326,24 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
         igst_paise: c.igstPaise,
         cess_paise: c.cessPaise,
         total_paise: c.totalPaise,
+        // Specialist trades (lib/trade): pieces by serial, second-hand margin-scheme lines.
+        ...(line.serials?.length ? { serials: line.serials } : {}),
+        ...(line.margin ? { margin: line.margin } : {}),
       };
     }),
-    payments: data.payments.map((p) => ({ mode: p.mode, amount_paise: p.amount_paise, reference: p.reference })),
+    payments: data.payments.map((p) => ({
+      mode: p.mode,
+      amount_paise: p.amount_paise,
+      reference: p.reference,
+      ...(p.details ? { details: p.details } : {}),
+    })),
     notify: data.notify,
     whatsapp_opt_in: data.whatsapp_opt_in,
   };
 
-  const { data: result, error } = await admin.rpc("post_sales_invoice", { p_actor: ctx.user.id, p: payload });
+  // post_sales_invoice_trade wraps post_sales_invoice (same payload) and, in the same transaction,
+  // records serial numbers, second-hand margin lines and exchange / finance / bank-offer details.
+  const { data: result, error } = await admin.rpc("post_sales_invoice_trade", { p_actor: ctx.user.id, p: payload });
   if (error) {
     const code = HINT_CODES[error.hint ?? ""] ?? (error.code === "42501" ? "forbidden" : error.code === "P0001" ? "invalid" : "server_error");
     if (code === "server_error") {

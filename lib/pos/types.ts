@@ -6,6 +6,7 @@
 import type { DocumentType, GstScheme } from "@/lib/gst/config";
 import type { PaymentMode, PrintFormat } from "@/lib/types/db";
 import type { SaleInput } from "@/lib/validation/sales";
+import type { TradePaymentDetails } from "@/lib/trade/sale-schema";
 
 /** Everything billing needs to know about a product, online or offline. */
 export interface CatalogProduct {
@@ -28,6 +29,10 @@ export interface CatalogProduct {
   image_path?: string | null;
   /** Printed MRP. Optional: offline catalogs saved before it was sent do not have it. */
   mrp_paise?: number | null;
+  /** Every piece has its own serial / IMEI: the POS asks for it (lib/trade). Optional like the fields above. */
+  track_serials?: boolean;
+  /** A kit / hamper made of other products; `stock` is then how many the components make. */
+  is_kit?: boolean;
 }
 
 /** A discount typed by the cashier, as an amount or a percentage. */
@@ -58,6 +63,8 @@ export interface CartLine {
   /** Decimal string with up to 3 places, e.g. "2" or "0.250". */
   quantity: string;
   discount: Discount;
+  /** Serial-tracked product: one serial (IMEI) per piece, so quantity = serials.length (lib/trade/cart). */
+  serials?: string[];
 }
 
 /** The customer on the bill. `id` is null for a walk-in whose details were only typed in. */
@@ -119,6 +126,8 @@ export interface PosSettings {
   units: Array<{ code: string; name: string; allow_decimal: boolean }>;
   /** Preset "quick item" buttons (Settings → Quick billing items), in display order. */
   quickItems: QuickItem[];
+  /** Specialist trade tools turned on (businesses.trade_tools): extra ways to pay, serials. Optional for offline shells. */
+  tradeTools?: string[];
 }
 
 /**
@@ -156,6 +165,8 @@ export interface PaymentEntry {
   mode: PaymentMode;
   amountPaise: number;
   reference: string;
+  /** Exchange / finance / bank offer: what was taken in or who pays (lib/trade). */
+  details?: TradePaymentDetails;
 }
 
 export type CartResult = { ok: true; cart: CartState } | { ok: false; error: string };

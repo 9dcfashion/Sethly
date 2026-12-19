@@ -25,6 +25,7 @@ import {
   type RateSummaryRow,
 } from "@/lib/gst";
 import { Decimal } from "@/lib/money";
+import { serialIssue } from "@/lib/trade/serials";
 import type { SaleInput } from "@/lib/validation/sales";
 import type {
   CartCustomer,
@@ -540,6 +541,8 @@ export function cartIssues(cart: CartState, ctx: PosContext, summary: CartSummar
   for (const line of cart.lines) {
     const error = stockError(line, ctx);
     if (error) issues.push({ code: "insufficient_stock", message: error, lineKey: line.key });
+    const serials = serialIssue(line);
+    if (serials) issues.push({ code: "invalid_line", message: serials, lineKey: line.key });
     if (line.unitPricePaise !== line.listPricePaise && !ctx.canOverridePrice) {
       issues.push({
         code: "price_override_denied",
@@ -709,11 +712,12 @@ export function buildSaleInput(cart: CartState, ctx: PosContext, payments: Payme
       discount_paise: summary.lineDiscountsPaise[i],
       gst_rate: l.gstRate,
       cess_rate: l.cessRate,
+      ...(l.serials?.length ? { serials: l.serials } : {}),
     })),
     bill_discount_paise: summary.billDiscountPaise,
     payments: payments
       .filter((p) => p.amountPaise > 0)
-      .map((p) => ({ mode: p.mode, amount_paise: p.amountPaise, reference: p.reference.trim() || null })),
+      .map((p) => ({ mode: p.mode, amount_paise: p.amountPaise, reference: p.reference.trim() || null, ...(p.details ? { details: p.details } : {}) })),
     notify: { email: notifyEmail, whatsapp: !!options.notifyWhatsapp && canWhatsapp },
     whatsapp_opt_in: !!options.whatsappOptIn && !!customer?.id && !customer.whatsapp_opt_in,
     notes: cart.notes.trim() || null,

@@ -13,6 +13,10 @@ export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = {
   bank_transfer: "Bank transfer",
   credit: "Credit (pay later)",
   advance: "Advance paid earlier",
+  exchange: "Old item in exchange",
+  finance: "Finance (EMI)",
+  bank_offer: "Bank offer",
+  voucher: "Gift voucher",
 };
 
 /** Modes money can actually arrive or leave by (credit is not one of them). */

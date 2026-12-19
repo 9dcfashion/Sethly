@@ -46,7 +46,7 @@ export interface PayError {
   message: string;
 }
 
-const blank = (): Record<PaymentMode, string> => ({ cash: "", upi: "", card: "", bank_transfer: "", credit: "", advance: "" });
+const blank = (): Record<PaymentMode, string> => ({ cash: "", upi: "", card: "", bank_transfer: "", credit: "", advance: "", exchange: "", finance: "", bank_offer: "", voucher: "" });
 
 export function errorHelp(code: string): { hint: string; refresh?: boolean } {
   switch (code) {

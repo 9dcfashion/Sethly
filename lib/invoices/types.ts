@@ -1,4 +1,5 @@
 import type { Business, Outlet, SalesInvoice, SalesInvoiceItem, SalesPayment } from "@/lib/types/db";
+import type { InvoiceTradeExtras } from "@/lib/trade/invoice";
 
 /**
  * Only the business columns an invoice document prints (plus the two delivery switches the worker reads).
@@ -85,4 +86,6 @@ export interface InvoiceBundle {
   payments: InvoicePaymentRow[];
   business: InvoiceBusiness;
   outlet: InvoiceOutlet | null;
+  /** Serials, second-hand margin lines and kit contents (lib/trade). Absent on POS-device snapshots. */
+  trade?: InvoiceTradeExtras | null;
 }

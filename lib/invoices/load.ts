@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SalesInvoice } from "@/lib/types/db";
+import { parseTradeExtras } from "@/lib/trade/invoice";
 import { isPublicTokenShape, isUuid } from "./token";
 import type { InvoiceBundle, InvoiceBusiness, InvoiceItemRow, InvoiceOutlet, InvoicePaymentRow } from "./types";
 
@@ -54,7 +55,7 @@ export async function loadInvoiceBundle(client: AnyClient, by: InvoiceLookup): P
   // Belt and braces: compare the token exactly as stored.
   if (byToken && (invoice.public_token !== by.token || invoice.public_token_revoked_at)) return null;
 
-  const [items, payments, business, outlet] = await Promise.all([
+  const [items, payments, business, outlet, trade] = await Promise.all([
     client
       .from("sales_invoice_items")
       .select(ITEM_COLUMNS)
@@ -73,6 +74,8 @@ export async function loadInvoiceBundle(client: AnyClient, by: InvoiceLookup): P
       .eq("id", invoice.business_id)
       .maybeSingle<InvoiceBusiness>(),
     client.from("outlets").select(OUTLET_COLUMNS).eq("id", invoice.outlet_id).maybeSingle<InvoiceOutlet>(),
+    // Serials, margin-scheme lines, kit contents. Never fails the bill: without them it prints as before.
+    client.rpc("invoice_trade_extras", { p_invoice_id: invoice.id }),
   ]);
 
   const failed = items.error ?? payments.error ?? business.error ?? outlet.error;
@@ -85,5 +88,6 @@ export async function loadInvoiceBundle(client: AnyClient, by: InvoiceLookup): P
     payments: payments.data ?? [],
     business: business.data,
     outlet: outlet.data ?? null,
+    trade: trade.error ? null : parseTradeExtras(trade.data),
   };
 }
