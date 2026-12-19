@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { AlertCircle, Banknote, BookUser, CreditCard, Loader2, Smartphone, SplitSquareHorizontal, WifiOff } from "lucide-react";
 import { UpiQr } from "@/components/pos/payment-dialog";
+import { CompanyBillFields, companyInput, companyProblem, emptyCompany, type CompanyDraft } from "@/components/table-bills/company-bill-fields";
+import { TipFields, emptyTip, tipInput, tipPaise, type TipDraft } from "@/components/table-bills/tip-fields";
 import { MoneyInput } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +30,7 @@ import {
 } from "@/lib/settle/payments";
 import type { SettleResult } from "@/lib/settle/sale";
 import type { SettleOrderBillInput } from "@/lib/settle/schema";
+import { defaultTipMode } from "@/lib/table-bills/tips";
 import { useAction } from "@/lib/use-action";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { cn } from "@/lib/utils";
@@ -107,6 +110,9 @@ export function PayForm({
   online,
   blockedReason,
   onPaid,
+  companyBill = false,
+  sellerState = null,
+  tips = false,
 }: {
   orderId: string;
   billNo: number;
@@ -122,6 +128,12 @@ export function PayForm({
   /** Why this user cannot take this payment at all (a discount above their limit), or null. */
   blockedReason: string | null;
   onPaid: (result: SettleResult, changePaise: number) => void;
+  /** Offer "GST bill for a company" (a GST-registered seller). */
+  companyBill?: boolean;
+  /** The outlet's state code (explains the tax on another state's GSTIN). */
+  sellerState?: string | null;
+  /** Offer an optional tip, kept off the bill. */
+  tips?: boolean;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -133,13 +145,21 @@ export function PayForm({
   const [offers, setOffers] = useState(false);
   const [sendEmail, setSendEmail] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [company, setCompany] = useState<CompanyDraft>(emptyCompany);
+  const [tip, setTip] = useState<TipDraft>(emptyTip);
 
   const total = totalPaise;
   const nothingToPay = total <= 0;
   const phoneValid = isValidMobile(phone);
   const phoneTyped = phone.trim() !== "";
-  const tabAllowed = phoneValid && name.trim() !== "";
+  // A tab needs the guest's name and mobile, or a company bill (the company's record takes the tab).
+  const tabAllowed = (phoneValid && name.trim() !== "") || (company.on && !companyProblem(company));
   const plan = planPayments(total, draft, { tabAllowed });
+  // A tip is paid the way the bill is (the card machine for a card bill) unless the cashier picks another way.
+  const tipMode = defaultTipMode(plan.payments);
+  const tipAmount = tipPaise(tip);
+  const tipCash = tipAmount > 0 && (tip.mode ?? tipMode) === "cash" ? tipAmount : 0;
+  const changeAfterTip = Math.max(plan.changePaise - tipCash, 0);
   const method = draft.method;
   // WhatsApp needs a valid number: a ticked box simply does nothing without one.
   const wantWhatsapp = sendWhatsapp && phoneValid && settings.whatsappEnabled;
@@ -165,6 +185,8 @@ export function PayForm({
     if (blockedReason) return setError(blockedReason);
     if (phoneTyped && !phoneValid) return setError("Enter a valid 10-digit mobile number, or leave it blank");
     if (wantEmail && !EMAIL_PATTERN.test(email.trim())) return setError("Enter a valid email address to send the bill to");
+    const companyError = companyProblem(company);
+    if (companyError) return setError(companyError);
     if (!plan.ok) return setError(plan.error);
     setError(null);
 
@@ -178,8 +200,10 @@ export function PayForm({
       notify: { whatsapp: wantWhatsapp, email: wantEmail },
       whatsapp_opt_in: wantWhatsapp,
       marketing_opt_in: wantOffers,
+      company: companyInput(company),
+      tip: tips ? tipInput(tip, tipMode) : null,
     };
-    const change = plan.changePaise;
+    const change = changeAfterTip;
     run(() => settleOrderBillAction(input), {
       silentError: true,
       onSuccess: (result) => onPaid(result, change),
@@ -202,6 +226,7 @@ export function PayForm({
           : method === "credit"
             ? `Put ${formatINR(total)} on tab`
             : `Take ${formatINR(total)}`;
+  const tipNote = tipAmount > 0 && !nothingToPay ? ` + ${formatINR(tipAmount)} tip` : "";
 
   return (
     <form
@@ -260,6 +285,17 @@ export function PayForm({
               />
             </div>
           </div>
+
+          {companyBill ? (
+            <CompanyBillFields
+              value={company}
+              onChange={(next) => {
+                setCompany(next);
+                setError(null);
+              }}
+              sellerState={sellerState}
+            />
+          ) : null}
 
           <div className="mt-2 grid">
             {settings.whatsappEnabled ? (
@@ -453,9 +489,11 @@ export function PayForm({
                       </div>
                     ) : null}
                     <div className="flex items-baseline justify-between gap-3 rounded-lg bg-muted/60 px-3 py-2.5" aria-live="polite">
-                      <span className="text-sm text-muted-foreground">{plan.shortPaise > 0 ? "Short by" : "Change to give back"}</span>
+                      <span className="text-sm text-muted-foreground">
+                        {plan.shortPaise > 0 ? "Short by" : tipCash > 0 ? "Change to give back (after the tip)" : "Change to give back"}
+                      </span>
                       <span className={cn("tabular text-2xl font-bold", plan.shortPaise > 0 && "text-destructive")}>
-                        {formatINR(plan.shortPaise > 0 ? plan.shortPaise : plan.changePaise)}
+                        {formatINR(plan.shortPaise > 0 ? plan.shortPaise : changeAfterTip)}
                       </span>
                     </div>
                   </div>
@@ -500,10 +538,24 @@ export function PayForm({
                   />
                 ) : null}
 
+                {tips ? (
+                  <TipFields
+                    value={tip}
+                    onChange={(next) => {
+                      setTip(next);
+                      setError(null);
+                    }}
+                    billPaise={total}
+                    billMode={tipMode}
+                    billPartOnMode={(mode) => plan.payments.find((p) => p.mode === mode)?.amount_paise ?? 0}
+                    changePaise={tipCash > 0 ? 0 : plan.changePaise}
+                  />
+                ) : null}
+
                 {method === "credit" ? (
                   tabAllowed ? (
                     <p className="rounded-lg bg-muted/60 px-3 py-2.5 text-sm">
-                      <span className="tabular font-semibold">{formatINR(total)}</span> goes on {name.trim()}&apos;s tab. Collect it later from the bill in
+                      <span className="tabular font-semibold">{formatINR(total)}</span> goes on {company.on && company.name.trim() ? company.name.trim() : name.trim()}&apos;s tab. Collect it later from the bill in
                       Sales.
                     </p>
                   ) : (
@@ -543,7 +595,7 @@ export function PayForm({
         ) : null}
         <Button type="submit" variant="brand" size="lg" className="h-14 w-full text-base" disabled={pending || !online || !!blockedReason} aria-busy={pending}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-          {pending ? "Saving the bill…" : payLabel}
+          {pending ? "Saving the bill…" : `${payLabel}${tipNote}`}
         </Button>
       </div>
     </form>

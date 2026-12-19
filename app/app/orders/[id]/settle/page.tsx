@@ -6,6 +6,8 @@ import type { PaidInvoiceView, SettleOrder } from "@/components/settle/types";
 import { requirePage } from "@/lib/auth/context";
 import { loadOrder } from "@/lib/restaurant/queries";
 import { loadFoodTypes, loadGuest, loadPaidInvoices } from "@/lib/settle/load";
+import { loadTableBillExtras, withSplitColumns } from "@/lib/table-bills/load";
+import { outletSellerState } from "@/lib/table-bills/settle-extras";
 import { uuid } from "@/lib/validation/common";
 
 export const metadata: Metadata = {
@@ -27,10 +29,11 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
   if (!outlet) notFound();
 
   const billable = items.filter((i) => i.status !== "void");
-  const [foodTypes, paidInvoices, guest] = await Promise.all([
+  const [foodTypes, paidInvoices, guest, extras] = await Promise.all([
     loadFoodTypes(ctx, billable.map((i) => i.product_id)),
     loadPaidInvoices(ctx, bills.map((b) => b.invoice_id)),
     loadGuest(ctx, order.customer_id),
+    loadTableBillExtras(ctx, order.id),
   ]);
 
   const settleOrder: SettleOrder = {
@@ -63,7 +66,9 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
   return (
     <SettleScreen
       order={settleOrder}
-      items={billable}
+      items={withSplitColumns(billable, extras)}
+      billDiscounts={extras.billDiscounts}
+      sellerState={outletSellerState(ctx, order.outlet_id)}
       links={bills.map((b) => ({ bill_no: b.bill_no, invoice_id: b.invoice_id }))}
       invoices={invoices}
       foodTypes={foodTypes}

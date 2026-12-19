@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { GstScheme } from "@/lib/gst";
-import type { OrderItemRow, OrderRow } from "@/lib/restaurant/types";
+import type { OrderDiscount, OrderItemRow, OrderRow } from "@/lib/restaurant/types";
 import type { SettleGuestRecord } from "@/lib/settle/load";
 import type { BillLink } from "@/lib/settle/split";
 import type { FoodType, PrintFormat } from "@/lib/types/db";
@@ -27,7 +27,8 @@ export type SettleOrder = Pick<
   area_name: string | null;
 };
 
-export type SettleItem = OrderItemRow;
+/** An order line with its split columns (a part cut from another line, "shared by N"). */
+export type SettleItem = OrderItemRow & { split_from?: string | null; share_parts?: number | null };
 
 export interface SettleSettings {
   businessName: string;
@@ -76,4 +77,8 @@ export interface SettleScreenProps {
    * reward is given before the Pay button on a phone. Renders nothing when empty.
    */
   rewards?: ReactNode;
+  /** Discounts of single split bills, by bill number (order_bills.discount). */
+  billDiscounts?: Record<number, OrderDiscount>;
+  /** The outlet's state code (for a company bill from another state). */
+  sellerState?: string | null;
 }

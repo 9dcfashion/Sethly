@@ -13,6 +13,7 @@ import { formatRate, lineGross, summariseByRate, type RateSummaryRow } from "@/l
 import { Decimal } from "@/lib/money";
 import type { OrderBill } from "@/lib/restaurant/bill";
 import { itemDisplayName } from "@/lib/restaurant/labels";
+import { withShareLabel } from "@/lib/table-bills/share-label";
 import type { ItemModifier, OrderDiscount } from "@/lib/restaurant/types";
 
 export interface BillBreakdown {
@@ -76,6 +77,8 @@ export interface DisplayItem {
   note?: string | null;
   is_comp: boolean;
   comp_reason?: string | null;
+  /** One of N shares of a dish: "(shared by N)". */
+  share_parts?: number | null;
 }
 
 export interface DisplayAddon {
@@ -139,7 +142,7 @@ export function billDisplayLines(bill: OrderBill, items: readonly DisplayItem[])
     lines.push({
       itemId: item.id,
       productId: item.product_id,
-      name: itemDisplayName(item),
+      name: withShareLabel(itemDisplayName(item), free ? null : item.share_parts),
       quantity,
       unitPricePaise: item.unit_price_paise,
       grossPaise: free ? 0 : dishGross,
