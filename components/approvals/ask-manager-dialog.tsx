@@ -171,6 +171,8 @@ function ApprovalForm({
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
+        // The dialog is portalled, but React events still bubble to the form that opened it.
+        e.stopPropagation();
         void submit();
       }}
     >
