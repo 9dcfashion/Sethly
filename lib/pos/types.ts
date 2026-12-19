@@ -7,6 +7,7 @@ import type { DocumentType, GstScheme } from "@/lib/gst/config";
 import type { PaymentMode, PrintFormat } from "@/lib/types/db";
 import type { SaleInput } from "@/lib/validation/sales";
 import type { TradePaymentDetails } from "@/lib/trade/sale-schema";
+import type { PosTrade } from "@/lib/trade/pos";
 
 /** Everything billing needs to know about a product, online or offline. */
 export interface CatalogProduct {
@@ -126,8 +127,8 @@ export interface PosSettings {
   units: Array<{ code: string; name: string; allow_decimal: boolean }>;
   /** Preset "quick item" buttons (Settings → Quick billing items), in display order. */
   quickItems: QuickItem[];
-  /** Specialist trade tools turned on (businesses.trade_tools): extra ways to pay, serials. Optional for offline shells. */
-  tradeTools?: string[];
+  /** Specialist trades (lib/trade): tools turned on, finance companies, gold rates. Absent offline and when none is on. */
+  trade?: PosTrade;
 }
 
 /**

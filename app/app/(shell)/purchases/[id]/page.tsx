@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { PurchaseSerials } from "@/components/trade/purchase-serials";
+import { hasTool, tradeToolsOf } from "@/lib/trade/tools";
 import { notFound } from "next/navigation";
 import { Barcode, Pencil } from "lucide-react";
 import { navModeOf, sellsGoods } from "@/components/app/nav";
@@ -191,6 +193,8 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
       {bill.status === "cancelled" && bill.cancel_reason ? (
         <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">Reason for cancelling: {bill.cancel_reason}</p>
       ) : null}
+      {/* Specialist trades: scan the serials of the pieces on this bill. */}
+      {isPosted && hasTool(tradeToolsOf(ctx.business), "serials") ? <PurchaseSerials ctx={ctx} billId={bill.id} /> : null}
 
       <div className="grid gap-5">
         <section className="rounded-xl border bg-card p-4">

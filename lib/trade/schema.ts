@@ -129,3 +129,9 @@ export const sellUsedSchema = z.object({
   mode: moneyMode,
   reference: text(100),
 });
+
+export const productSerialsSchema = z.object({
+  product_id: uuid,
+  track_serials: z.boolean(),
+  warranty_months: z.coerce.number().int().min(0).max(120).nullish(),
+});

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { requirePage } from "@/lib/auth/context";
 import { buildPosContext } from "@/lib/pos/cart";
 import { loadPosCatalog } from "@/lib/pos/load";
+import { loadPosTrade } from "@/lib/trade/pos-load";
 import { POS_SHELL_HEADER } from "@/lib/offline/protocol";
 import type { SellerSnapshot } from "@/lib/offline/receipt";
 import type { CatalogProduct, PosSettings, QuickItem } from "@/lib/pos/types";
@@ -27,7 +28,7 @@ export default async function PosPage() {
 
   // The offline shell (the service worker asks for it with a header) carries no products: the till then runs from its saved catalog.
   const shell = (await headers()).get(POS_SHELL_HEADER) === "1";
-  const [seriesResult, catalog, ratesResult, unitsResult, quickResult] = await Promise.all([
+  const [seriesResult, catalog, ratesResult, unitsResult, quickResult, trade] = await Promise.all([
     ctx.supabase
       .from("invoice_series")
       .select("id")
@@ -49,6 +50,8 @@ export default async function PosPage() {
       .eq("is_active", true)
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true }),
+    // Specialist trades: tools on, finance companies, gold rates (nothing is loaded when no tool is on).
+    shell ? Promise.resolve(undefined) : loadPosTrade(ctx),
   ]);
   if (seriesResult.error) throw new Error(`Could not check the bill number series: ${seriesResult.error.message}`);
 
@@ -131,6 +134,7 @@ export default async function PosPage() {
     gstRates: ((ratesResult.data ?? []) as Array<{ rate: number }>).map((r) => Number(r.rate)),
     units,
     quickItems,
+    ...(trade ? { trade } : {}),
   };
 
   const b = ctx.business;

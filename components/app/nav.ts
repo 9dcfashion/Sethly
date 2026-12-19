@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  Barcode,
   BarChart3,
   Boxes,
   Building2,
@@ -78,6 +79,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/app/preorders", label: "Pre-orders", hint: "Custom orders, bookings and advances", icon: CakeSlice, perms: ["sales.create", "orders.take", "kitchen.use"], group: "Sell", tint: "rose" },
   { href: "/app/day-close", label: "Day close", hint: "Count cash and close the day", icon: CalendarCheck, perms: ["day.close"], group: "Sell", tint: "violet", only: "restaurant" },
   { href: "/app/shipments", label: "Shipments", hint: "Courier parcels and tracking", icon: Truck, perms: ["shipments.view"], group: "Sell", tint: "sky", only: "shop" },
+  { href: "/app/trade", label: "Serials & vouchers", hint: "IMEI lookup, swaps, old items, gift vouchers, finance dues", icon: Barcode, perms: ["sales.create", "products.manage"], group: "Sell", tint: "teal", only: "shop" },
   // Stock
   { href: "/app/menu", label: "Menu", hint: "Dishes, sizes, add-ons, sold out", icon: UtensilsCrossed, perms: ["menu.manage", "products.view"], group: "Stock", tint: "teal", only: "restaurant" },
   { href: "/app/products", label: "Products", hint: "What you sell, with prices", icon: Package, perms: ["products.view"], group: "Stock", tint: "teal" },
