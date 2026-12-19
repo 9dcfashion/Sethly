@@ -46,6 +46,8 @@ export async function payVendorAction(
           mode: data.mode,
           paid_on: data.paid_on,
           reference: data.reference,
+          // The counter it was paid from: a cash payment comes out of that drawer (Day close).
+          outlet_id: ctx.outlet?.id ?? null,
         },
       }),
     ) as { id: string; settled: Array<{ bill_id: string; vendor_invoice_number: string | null; amount_paise: number }> };

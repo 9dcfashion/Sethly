@@ -260,7 +260,8 @@ describe("the month's GST pack, end to end", () => {
     await addMember(db, biz, manager, role);
     const d = await rpc<GstReturnData>(manager, "gst_return_data", { p_business_id: biz.id, p_period: today });
     expect(d.purchases).toBeNull();
-    expect(data.purchases).toMatchObject({ bills: 0, itc_flag_present: false });
+    // purchase_bill_items.itc_eligible exists (stock feature): blocked credit can be reversed in 4(B)(1).
+    expect(data.purchases).toMatchObject({ bills: 0, itc_flag_present: true });
   });
 });
 

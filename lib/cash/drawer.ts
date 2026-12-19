@@ -55,12 +55,14 @@ export const SOURCE_LABELS: Record<string, string> = {
   refund_voucher: "Advance refunds in cash",
   store_credit_refund: "Store credit paid out",
   cash_tip: "Tips in cash",
+  supplier_payment: "Paid to suppliers",
 };
 
 /** Where a drawer line opens: its bill, khata receipt or advance voucher. */
 export function entryHref(entry: { source: string; ref_id: string; invoice_id: string | null }): string | null {
   if (entry.source === "khata_receipt") return `/app/khata/receipts/${entry.ref_id}`;
   if (entry.source === "advance_receipt" || entry.source === "refund_voucher") return `/app/preorders/vouchers/${entry.ref_id}/print`;
+  if (entry.source === "supplier_payment") return "/app/vendors/dues";
   return entry.invoice_id ? `/app/sales/${entry.invoice_id}` : null;
 }
 

@@ -17,6 +17,12 @@ export const AUDIT_GROUPS = [
   { value: "device", label: "POS devices" },
   { value: "business", label: "Business" },
   { value: "gst", label: "GST returns" },
+  { value: "khata", label: "Khata" },
+  { value: "advance", label: "Pre-orders and advances" },
+  { value: "approval", label: "Manager approvals" },
+  { value: "shift", label: "Cash shifts" },
+  { value: "cash", label: "Cash drawer" },
+  { value: "payment", label: "Payment fixes" },
 ] as const;
 
 export const STAFF_AUDIT_GROUPS = ["member", "role"] as const;
@@ -84,6 +90,39 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "gst.period_locked": "GST month locked",
   "gst.period_unlocked": "GST month unlocked",
   "gst.settings_changed": "E-invoice setting changed",
+  // Khata
+  "khata.payment_received": "Khata payment received",
+  "khata.opening_balance": "Khata opening balance set",
+  "khata.adjustment": "Khata corrected",
+  "khata.credit_limit": "Khata credit limit changed",
+  "khata.block_over_limit": "Bills over the khata limit refused / allowed",
+  "khata.link_turned_off": "Khata statement link turned off",
+  "khata.bill_cancelled_money_returned": "Bill cancelled: its khata payment went back to the account",
+  // Table bills
+  "order.split": "Bill split",
+  "order.bill_discount": "Discount on one split bill",
+  "sale.tip_recorded": "Tip recorded",
+  // Pre-orders, bookings and advances
+  "advance.order_created": "Pre-order or booking taken",
+  "advance.order_changed": "Pre-order or booking changed",
+  "advance.received": "Advance received",
+  "advance.refunded": "Advance given back",
+  "advance.order_cancelled": "Pre-order or booking cancelled",
+  "advance.booking_seated": "Booking seated",
+  // Manager approvals, reprints
+  "approval.pin_set": "Approval PIN set",
+  "approval.pin_locked": "Approval PIN locked after wrong tries",
+  "approval.pin_wrong": "Wrong approval PIN",
+  "approval.granted": "Manager approved",
+  "sale.reprinted": "Bill reprinted",
+  // Cash drawer
+  "shift.opened": "Shift opened",
+  "shift.closed": "Shift closed",
+  "cash.paid_out": "Cash paid out",
+  "cash.pickup": "Cash taken out",
+  "cash.cash_in": "Cash put in",
+  "cash.voided": "Cash entry taken back",
+  "payment.mode_corrected": "Payment mode fixed",
 };
 
 export const ENTITY_LABELS: Readonly<Record<string, string>> = {
@@ -116,6 +155,13 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   loyalty_rewards: "Reward",
   gst_period_locks: "GST month",
   business_gst_settings: "GST settings",
+  customer_receipts: "Khata receipt",
+  khata_entries: "Khata entry",
+  advance_orders: "Pre-order or booking",
+  advance_vouchers: "Advance voucher",
+  manager_approvals: "Manager approval",
+  cash_shifts: "Cash shift",
+  cash_movements: "Cash entry",
 };
 
 function humanise(text: string): string {

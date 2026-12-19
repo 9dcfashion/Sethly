@@ -1,24 +1,31 @@
 import "server-only";
 import type { ServerClient } from "@/lib/supabase/server";
 import type { ReturnPeriod } from "./period";
-import type { GstReturnData } from "./types";
+import type { GstReturnData, SupplierCreditNotes } from "./types";
 
 export type GstLoadResult = { ok: true; data: GstReturnData } | { ok: false; forbidden: boolean; message: string };
 
-/** One round trip: everything the month's pack needs (see gst_return_data). */
+/**
+ * Everything the month's pack needs (see gst_return_data), with the suppliers' credit
+ * notes for goods returned (gst_supplier_credit_notes) read at the same time.
+ */
 export async function loadGstReturn(
   supabase: ServerClient,
   businessId: string,
   period: ReturnPeriod,
   gstin: string | null,
 ): Promise<GstLoadResult> {
-  const { data, error } = await supabase.rpc("gst_return_data", {
-    p_business_id: businessId,
-    p_period: period.from,
-    p_gstin: gstin,
-  });
+  const args = { p_business_id: businessId, p_period: period.from, p_gstin: gstin };
+  const [{ data, error }, returns] = await Promise.all([
+    supabase.rpc("gst_return_data", args),
+    supabase.rpc("gst_supplier_credit_notes", args),
+  ]);
   if (error) return { ok: false, forbidden: error.code === "42501", message: error.message };
-  return { ok: true, data: data as GstReturnData };
+  const pack = data as GstReturnData;
+  if (pack.purchases && !returns.error && returns.data) {
+    pack.purchases = { ...pack.purchases, supplier_credit_notes: returns.data as SupplierCreditNotes };
+  }
+  return { ok: true, data: pack };
 }
 
 export interface GstSettings {

@@ -618,3 +618,88 @@ describe("a booking's advance on a split table, and GSTR-1 11A / 11B / 13", () =
     await expectError(rpc(cafeOwner, "gst_advances_for_period", { p_business_id: cafe.id, p_gstin: null, p_from: today, p_to: today }), /permission denied/);
   });
 });
+
+// ── 7. Stock joins: suppliers paid in cash from the counter; returns in GSTR-3B ──
+
+describe("suppliers paid in cash come out of the drawer; goods returned lower the ITC", () => {
+  let vendor: string;
+  let billId: string;
+  let milk: string, cola: string;
+
+  function line(productId: string, qty: number, taxable: number, rate: number, itc: boolean) {
+    const half = Math.round((taxable * rate) / 200);
+    return {
+      product_id: productId, description: "Item", hsn_code: "0401", quantity: String(qty), unit_code: "PCS",
+      rate_paise: Math.round(taxable / qty), price_includes_tax: false, discount_paise: 0, taxable_paise: taxable,
+      gst_rate: rate, cess_rate: 0, cgst_paise: half, sgst_paise: half, igst_paise: 0, cess_paise: 0,
+      total_paise: taxable + 2 * half, itc_eligible: itc,
+    };
+  }
+
+  beforeAll(async () => {
+    vendor = randomUUID();
+    await db.query(`insert into public.vendors (id, business_id, name) values ($1, $2, 'Gokul Dairy')`, [vendor, cafe.id]);
+    milk = await createProduct(db, cafe, { name: "Milk 1L", gst_rate: 5, sale_price_paise: 60_00 });
+    cola = await createProduct(db, cafe, { name: "Cola crate", gst_rate: 18, sale_price_paise: 50_00 });
+    const items = [line(milk, 20, 1000_00, 5, true), line(cola, 10, 400_00, 18, false)];
+    const sum = (k: "taxable_paise" | "cgst_paise" | "sgst_paise" | "total_paise") => items.reduce((a, i) => a + i[k], 0);
+    billId = await asService(db, (s) => s.rpc<string>("save_purchase_bill", {
+      p_actor: cafeOwner,
+      p: JSON.stringify({
+        id: null, business_id: cafe.id, outlet_id: cafe.outletId, vendor_id: vendor, vendor_invoice_number: "GD-101",
+        vendor_invoice_date: today, place_of_supply_state: "27", is_inter_state: false,
+        subtotal_paise: sum("taxable_paise"), discount_paise: 0, taxable_paise: sum("taxable_paise"),
+        cgst_paise: sum("cgst_paise"), sgst_paise: sum("sgst_paise"), igst_paise: 0, cess_paise: 0, round_off_paise: 0,
+        total_paise: sum("total_paise"), attachment_paths: [], notes: null, items,
+      }),
+    }));
+    await rpc(cafeOwner, "post_purchase_bill", { p_bill_id: billId });
+  });
+
+  it("counts a cash 'Pay supplier' as money out of the counter's drawer once, and drops it when removed", async () => {
+    const before = parts(await drawerDay(cafeOwner, cafe));
+    const cash = await rpc<Row>(cafeOwner, "pay_vendor", { p: JSON.stringify({ client_uuid: randomUUID(), vendor_id: vendor, amount_paise: 300_00, mode: "cash" }) });
+    await rpc<Row>(cafeOwner, "pay_vendor", { p: JSON.stringify({ client_uuid: randomUUID(), vendor_id: vendor, amount_paise: 200_00, mode: "upi", outlet_id: cafe.outletId }) });
+    // One outlet: the payment knows its counter without being told.
+    expect((await db.query<Row>(`select outlet_id from public.supplier_payments where id = $1`, [cash.id])).rows[0].outlet_id).toBe(cafe.outletId);
+
+    const day = await drawerDay(cafeOwner, cafe);
+    expect(parts(day).supplier_payment).toBe(-300_00);
+    expect(Number(day.drawer.expected_paise)).toBe(Object.values(before).reduce((a, b) => a + b, 0) + Number(day.drawer.float_paise) - 300_00);
+    const entry = (day.entries as Row[]).find((e) => e.source === "supplier_payment")!;
+    expect(entry.label).toBe("Gokul Dairy");
+
+    await rpc(cafeOwner, "delete_supplier_payment", { p_id: cash.id });
+    expect(parts(await drawerDay(cafeOwner, cafe)).supplier_payment).toBeUndefined();
+
+    // A counter of another business cannot be named.
+    await expectError(rpc(cafeOwner, "pay_vendor", { p: JSON.stringify({ client_uuid: randomUUID(), vendor_id: vendor, amount_paise: 100, mode: "cash", outlet_id: other.outletId }) }), /Not allowed/);
+  });
+
+  it("puts blocked credit in 4(B)(1) and takes a supplier's credit note for returned goods off the month's ITC", async () => {
+    const pack = await rpc<Row>(cafeOwner, "gst_return_data", { p_business_id: cafe.id, p_period: today, p_gstin: null });
+    expect(pack.purchases.itc_flag_present).toBe(true);
+    expect(Number(pack.purchases.itc.cgst_paise)).toBe(25_00 + 36_00);
+    expect(Number(pack.purchases.ineligible.cgst_paise)).toBe(36_00);
+
+    const items = (await db.query<Row>(`select id, product_id from public.purchase_bill_items where purchase_bill_id = $1 order by line_no`, [billId])).rows;
+    const ret = await rpc<Row>(cafeOwner, "post_purchase_return", { p: JSON.stringify({
+      client_uuid: randomUUID(), purchase_bill_id: billId, reason: "Leaking",
+      items: [{ purchase_bill_item_id: items[0].id, quantity: "4" }, { purchase_bill_item_id: items[1].id, quantity: "5" }],
+    }) });
+    const credit = (p: string) => rpc<Row>(cafeOwner, "gst_supplier_credit_notes", { p_business_id: cafe.id, p_period: p, p_gstin: null });
+    let cn = await credit(today);
+    expect(cn).toMatchObject({ count: 0, waiting_count: 1 });
+    const returnTax = (await db.query<Row>(`select cgst_paise from public.purchase_return_items where return_id = $1 order by line_no`, [ret.id])).rows.map((r) => Number(r.cgst_paise));
+    expect(Number(cn.waiting_tax_paise)).toBe(2 * (returnTax[0] + returnTax[1]));
+
+    await rpc(cafeOwner, "match_purchase_return", { p_return_id: ret.id, p_credit_note_no: "GD-CN-9", p_credit_note_date: today });
+    cn = await credit(today);
+    expect(cn).toMatchObject({ count: 1, waiting_count: 0 });
+    expect(Number(cn.credit_notes.cgst_paise)).toBe(returnTax[0] + returnTax[1]);
+    expect(Number(cn.credit_notes_ineligible.cgst_paise)).toBe(returnTax[1]);
+
+    // Not for other businesses; a role without purchases gets none.
+    await expectError(rpc(outsider, "gst_supplier_credit_notes", { p_business_id: cafe.id, p_period: today, p_gstin: null }), /not allowed/i);
+  });
+});

@@ -13,12 +13,20 @@
 --   advance_receipt  + advance taken in cash on a pre-order or booking (receipt voucher).
 --   refund_voucher   − advance given back in cash (refund voucher).
 --   cash_tip         + a tip a guest left in cash (bill_tips), not part of the bill.
+--   supplier_payment − a supplier paid in cash from this counter ("Pay supplier",
+--                      supplier_payments with its outlet; the bill payments it writes
+--                      are not counted again). A payment removed by mistake drops out.
 --   Exchanges: cash given back is already a cash refund on the credit note
 --   (refund_mode 'cash'); store credit kept or used is not cash.
 --
 -- Payments by an advance ('advance') or a credit note ('store_credit') are not
 -- money received that day: they are left out of the money by mode (drawer_modes,
 -- the Day close payments) and listed apart as "settled without money".
+
+-- Which counter a supplier was paid from (pay_vendor fills it, 20261219120400).
+alter table public.supplier_payments
+  add column if not exists outlet_id uuid references public.outlets (id) on delete restrict;
+create index if not exists supplier_payments_outlet_idx on public.supplier_payments (outlet_id, paid_on);
 
 create or replace function public.drawer_cash_entries(p_outlet_id uuid, p_from timestamptz, p_to timestamptz)
 returns table (source text, ref_id uuid, invoice_id uuid, label text, amount_paise bigint, happened_at timestamptz,
@@ -117,7 +125,17 @@ begin
   join public.sales_invoices i on i.id = t.invoice_id
   where t.outlet_id = p_outlet_id and t.mode = 'cash' and t.tip_date between v_from_date and v_to_date
     and t.created_at >= p_from and t.created_at < p_to
-  -- 9. ── Other features: add `union all` branches here (same columns, signed) ──
+  union all
+  -- 9. Suppliers paid in cash from this counter.
+  select 'supplier_payment'::text, sp.id, null::uuid, coalesce(v.name, 'Supplier')::text, -sp.amount_paise,
+         public.drawer_payment_time(sp.created_at, sp.paid_on), sp.created_by
+  from public.supplier_payments sp
+  left join public.vendors v on v.id = sp.vendor_id
+  where sp.outlet_id = p_outlet_id and sp.mode = 'cash' and sp.removed_at is null
+    and sp.paid_on between v_from_date and v_to_date
+    and public.drawer_payment_time(sp.created_at, sp.paid_on) >= p_from
+    and public.drawer_payment_time(sp.created_at, sp.paid_on) < p_to
+  -- 10. ── Other features: add `union all` branches here (same columns, signed) ──
   ;
 end;
 $$;
@@ -147,7 +165,7 @@ as $$
       select jsonb_agg(jsonb_build_object('source', s.source, 'amount_paise', s.amount, 'count', s.n)
                        order by coalesce(array_position(array['cash_sale', 'cash_collection', 'khata_receipt', 'advance_receipt',
                                                               'cash_tip', 'cash_refund', 'refund_voucher', 'bill_cancelled',
-                                                              'mode_fix', 'paid_out', 'pickup', 'cash_in'], s.source), 50), s.source)
+                                                              'mode_fix', 'paid_out', 'supplier_payment', 'pickup', 'cash_in'], s.source), 50), s.source)
       from s), '[]'::jsonb));
 $$;
 
