@@ -107,6 +107,7 @@ export function QuickBill({
   refreshing,
   onRefreshCatalog,
   onAddProduct,
+  onScanCode,
   onOpenManual,
   onOpenQuickItem,
   onOpenScanner,
@@ -132,6 +133,8 @@ export function QuickBill({
   onRefreshCatalog?: () => void;
   /** Adds one; shows the reason when it cannot (e.g. out of stock). Returns true when added. */
   onAddProduct: (product: CatalogProduct) => boolean;
+  /** Retail: a scale label or a box barcode, tried before the normal lookup. True = handled. */
+  onScanCode?: (code: string) => boolean;
   onOpenManual: (name: string) => void;
   onOpenQuickItem: (item: QuickItem) => void;
   onOpenScanner: () => void;
@@ -183,6 +186,7 @@ export function QuickBill({
   function onEnter(input: HTMLInputElement) {
     // A Bluetooth or USB scanner types the code and presses Enter, like on the desktop screen.
     if (!typed) return;
+    if (onScanCode?.(typed)) return type("");
     const scan = resolveScan(index, typed, 30);
     if (scan.kind === "add") {
       if (onAddProduct(scan.product)) {

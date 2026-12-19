@@ -177,6 +177,17 @@ export interface Product {
   menu_sort: number;
   /** Sold out for this IST date (YYYY-MM-DD); clears itself the next day. */
   sold_out_on: string | null;
+  // ── Retail extras (20261219100000_retail_extras.sql). Optional: older rows/selects lack them. ──
+  /** "apparel": 5 % up to ₹2,500 a piece after discounts, else 18 %. */
+  gst_slab?: "apparel" | null;
+  /** Weight of the usual container, taken off when weighing. */
+  tare_grams?: number | null;
+  /** Item code printed by the weighing scale. */
+  scale_code?: string | null;
+  /** A style (design) with sizes/colours; never billed itself (has_variants is also true). */
+  is_style?: boolean;
+  variant_size?: string | null;
+  variant_colour?: string | null;
   created_at: string;
   updated_at: string;
 }

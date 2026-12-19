@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -22,6 +22,8 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { computeInvoice } from "@/lib/gst/engine";
 import { formatINR, formatQty, rupeesToPaise } from "@/lib/money";
+import { isWeightUnit } from "@/lib/retail/scale";
+import { SLAB_LOW_RATE, slabRate } from "@/lib/retail/slab";
 import { useAction } from "@/lib/use-action";
 import { productSchema, type ProductFormInput } from "@/lib/validation/products";
 import { saveCategoryAction, saveProductAction } from "@/app/app/(shell)/products/actions";
@@ -91,12 +93,14 @@ function ToggleRow({
 
 /** "Customer pays ₹X, of which GST ₹Y", computed with the same engine as the bill. */
 function PriceHint({ control, chargeTax }: { control: Control<ProductFormInput>; chargeTax: boolean }) {
-  const [salePrice, includesTax, gstRate, cessRate] = useWatch({
+  const [salePrice, includesTax, gstRate, cessRate, gstSlab] = useWatch({
     control,
-    name: ["sale_price", "price_includes_tax", "gst_rate", "cess_rate"],
+    name: ["sale_price", "price_includes_tax", "gst_rate", "cess_rate", "gst_slab"],
   });
   const paise = rupeesToPaise(typeof salePrice === "number" ? salePrice : (salePrice ?? ""));
   if (paise === null || paise <= 0) return null;
+  // Clothing/footwear: the rate one piece at this price gets (a discount on the bill can lower it).
+  const slab = chargeTax && gstSlab === "apparel" ? slabRate({ netPaise: paise, quantity: 1, priceIncludesTax: !!includesTax }) : null;
 
   let text: string;
   try {
@@ -106,7 +110,7 @@ function PriceHint({ control, chargeTax }: { control: Control<ProductFormInput>;
           quantity: 1,
           unitPricePaise: paise,
           priceIncludesTax: !!includesTax,
-          gstRate: String(gstRate ?? "").trim() === "" ? 0 : gstRate,
+          gstRate: slab ? slab.rate : String(gstRate ?? "").trim() === "" ? 0 : gstRate,
           cessRate: String(cessRate ?? "").trim() === "" ? 0 : (cessRate ?? 0),
         },
       ],
@@ -119,6 +123,7 @@ function PriceHint({ control, chargeTax }: { control: Control<ProductFormInput>;
       text = `Customer pays ${formatINR(totals.totalPaise)}. No tax is added on bills.`;
     } else {
       text = `Customer pays ${formatINR(totals.totalPaise)}, of which GST ${formatINR(gst)}`;
+      if (slab) text += ` (${slab.rate}% at this price)`;
       if (totals.cessPaise > 0) text += ` and cess ${formatINR(totals.cessPaise)}`;
       text += ".";
     }
@@ -160,6 +165,14 @@ export function ProductForm({
   });
   const { errors } = form.formState;
   const trackInventory = useWatch({ control: form.control, name: "track_inventory" });
+  // Retail extras: weighed items get a container weight and a scale code; clothing gets the ₹2,500 rule.
+  const unitCode = useWatch({ control: form.control, name: "unit_code" });
+  const gstSlab = useWatch({ control: form.control, name: "gst_slab" });
+  const weighed = isWeightUnit(String(unitCode ?? ""));
+  const showSlab = chargeTax || defaults.gst_slab === "apparel";
+  const slabOn = showSlab && gstSlab === "apparel";
+  // The rate chosen before the clothing rule was switched on, put back if it is switched off again.
+  const rateBeforeSlab = useRef<ProductFormInput["gst_rate"] | null>(null);
 
   function submit(values: ProductFormInput) {
     if (photoBusy) {
@@ -289,6 +302,49 @@ export function ProductForm({
                 ))}
               </NativeSelect>
             </Field>
+            {weighed ? (
+              <>
+                <Field
+                  label="Scale item code"
+                  htmlFor="scale_code"
+                  error={errors.scale_code?.message}
+                  hint="The PLU number set on your weighing scale, e.g. 123"
+                >
+                  <Input
+                    id="scale_code"
+                    inputMode="numeric"
+                    maxLength={10}
+                    autoComplete="off"
+                    className="tabular"
+                    aria-invalid={!!errors.scale_code}
+                    {...form.register("scale_code", {
+                      // The scale shows 00123; the code is 123.
+                      onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
+                        const value = e.target.value.replace(/\s/g, "");
+                        if (/^0+\d/.test(value)) form.setValue("scale_code", value.replace(/^0+/, ""), { shouldDirty: true });
+                      },
+                    })}
+                  />
+                </Field>
+                <Field
+                  label="Container weight (grams)"
+                  htmlFor="tare_grams"
+                  error={errors.tare_grams?.message}
+                  hint="Taken off when weighing, e.g. the 80 g sweet box"
+                >
+                  <Input
+                    id="tare_grams"
+                    inputMode="numeric"
+                    maxLength={6}
+                    autoComplete="off"
+                    placeholder="None"
+                    className="tabular"
+                    aria-invalid={!!errors.tare_grams}
+                    {...form.register("tare_grams")}
+                  />
+                </Field>
+              </>
+            ) : null}
           </Section>
 
           <Section
@@ -299,6 +355,37 @@ export function ProductForm({
                 : "Your business does not charge GST on bills right now. You can still save the HSN and GST rate so they are ready if you register later."
             }
           >
+            {showSlab ? (
+              <>
+                <Controller
+                  control={form.control}
+                  name="gst_slab"
+                  render={({ field }) => (
+                    <ToggleRow
+                      id="gst_slab"
+                      label="Clothing or footwear (₹2,500 rule)"
+                      hint="5% when one piece sells for ₹2,500 or less before GST, after any discount or offer; 18% above. Decided on each bill."
+                      checked={field.value === "apparel"}
+                      onChange={(on) => {
+                        if (on) {
+                          // 5% is stored as the default; each bill picks 5% or 18%.
+                          rateBeforeSlab.current = form.getValues("gst_rate");
+                          form.setValue("gst_rate", String(SLAB_LOW_RATE), { shouldDirty: true });
+                          form.clearErrors("gst_rate");
+                        } else if (rateBeforeSlab.current !== null) {
+                          form.setValue("gst_rate", rateBeforeSlab.current, { shouldDirty: true });
+                        }
+                        field.onChange(on ? "apparel" : null);
+                      }}
+                      disabled={!canManage}
+                    />
+                  )}
+                />
+                <p className="-mt-2 text-xs text-muted-foreground sm:col-span-2">
+                  Fabric or an unstitched saree: leave this off and choose 5%.
+                </p>
+              </>
+            ) : null}
             <Field label="HSN code" htmlFor="hsn_code" error={errors.hsn_code?.message} hint="4, 6 or 8 digits">
               <Input
                 id="hsn_code"
@@ -309,16 +396,22 @@ export function ProductForm({
                 {...form.register("hsn_code")}
               />
             </Field>
-            <Field label="GST rate" htmlFor="gst_rate" required error={errors.gst_rate ? "Select a GST rate" : null}>
-              <NativeSelect id="gst_rate" aria-invalid={!!errors.gst_rate} {...form.register("gst_rate")}>
-                <option value="">Select GST rate</option>
-                {gstRates.map((r) => (
-                  <option key={r.rate} value={String(r.rate)}>
-                    {r.label}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
+            {slabOn ? (
+              <Field label="GST rate">
+                <p className="flex min-h-10 items-center rounded-lg bg-muted px-3 text-sm">5% or 18%, picked on each bill</p>
+              </Field>
+            ) : (
+              <Field label="GST rate" htmlFor="gst_rate" required error={errors.gst_rate ? "Select a GST rate" : null}>
+                <NativeSelect id="gst_rate" aria-invalid={!!errors.gst_rate} {...form.register("gst_rate")}>
+                  <option value="">Select GST rate</option>
+                  {gstRates.map((r) => (
+                    <option key={r.rate} value={String(r.rate)}>
+                      {r.label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
             <Field
               label="Cess rate (%)"
               htmlFor="cess_rate"

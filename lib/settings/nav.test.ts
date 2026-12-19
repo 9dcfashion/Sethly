@@ -17,7 +17,7 @@ describe("settings tabs", () => {
     expect(hrefs(settingsNavItems({ restaurant: true }))).toContain(RESTAURANT);
     expect(hrefs(settingsNavItems({ restaurant: false }))).not.toContain(RESTAURANT);
     expect(hrefs(settingsNavItems({ restaurant: false, activeHref: RESTAURANT }))).toContain(RESTAURANT);
-    expect(settingsNavItems({ restaurant: false })).toHaveLength(12);
+    expect(settingsNavItems({ restaurant: false })).toHaveLength(13);
   });
 
   it("matches the restaurant page and its sub-pages", () => {

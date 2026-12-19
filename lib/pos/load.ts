@@ -1,6 +1,7 @@
 import "server-only";
 import type { AppContext } from "@/lib/auth/context";
 import { itemDisplayName } from "@/lib/restaurant/labels";
+import { loadPacks } from "@/lib/retail/queries";
 import type { CatalogProduct } from "./types";
 
 /**
@@ -28,6 +29,15 @@ interface ProductRow {
   mrp_paise: number | null;
   /** Set on a size of a dish ("Large"); null for everything else. */
   variant_label: string | null;
+  // Retail extras (lib/retail).
+  category_id: string | null;
+  gst_slab: "apparel" | null;
+  tare_grams: number | null;
+  scale_code: string | null;
+  variant_of: string | null;
+  variant_size: string | null;
+  variant_colour: string | null;
+  is_style: boolean;
 }
 
 async function loadProducts(ctx: AppContext): Promise<ProductRow[]> {
@@ -35,11 +45,12 @@ async function loadProducts(ctx: AppContext): Promise<ProductRow[]> {
   for (let page = 0; page < MAX_PAGES; page++) {
     const { data, error } = await ctx.supabase
       .from("products")
-      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label")
+      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label, category_id, gst_slab, tare_grams, scale_code, variant_of, variant_size, variant_colour, is_style")
       .eq("business_id", ctx.business.id)
       .eq("is_active", true)
       // A dish with sizes is only a menu card; each size is sold as its own product.
-      .eq("has_variants", false)
+      // A style (clothing sizes/colours) comes along: it opens the size grid in billing.
+      .or("has_variants.eq.false,is_style.eq.true")
       .order("name", { ascending: true })
       .order("id", { ascending: true })
       .range(page * PAGE, page * PAGE + PAGE - 1);
@@ -72,11 +83,13 @@ async function loadStock(ctx: AppContext, outletId: string): Promise<Map<string,
 export async function loadPosCatalog(ctx: AppContext, outletId: string): Promise<CatalogProduct[]> {
   if (!ctx.can("products.view")) return [];
   const showStock = ctx.can("inventory.view");
-  const [unitsResult, products, stock] = await Promise.all([
+  const [unitsResult, products, stock, packs] = await Promise.all([
     ctx.supabase.from("units").select("code, allow_decimal"),
     loadProducts(ctx),
     showStock ? loadStock(ctx, outletId) : Promise.resolve(new Map<string, number>()),
+    loadPacks(ctx.supabase, ctx.business.id),
   ]);
+  const styles = new Set(products.filter((p) => p.is_style).map((p) => p.id));
   const decimalUnits = new Set(
     ((unitsResult.data ?? []) as Array<{ code: string; allow_decimal: boolean }>).filter((u) => u.allow_decimal).map((u) => u.code),
   );
@@ -98,5 +111,17 @@ export async function loadPosCatalog(ctx: AppContext, outletId: string): Promise
     stock: showStock && p.track_inventory ? (stock.get(p.id) ?? 0) : null,
     image_path: p.image_path,
     mrp_paise: p.mrp_paise === null ? null : Number(p.mrp_paise),
+    // Retail extras: offers by category, the clothing slab, box sizes, weighing, sizes/colours.
+    category_id: p.category_id,
+    gst_slab: p.gst_slab,
+    packs: packs.get(p.id),
+    tare_grams: p.tare_grams,
+    scale_code: p.scale_code,
+    is_style: p.is_style,
+    style_id: p.variant_of && styles.has(p.variant_of) ? p.variant_of : null,
+    variant_size: p.variant_size,
+    variant_colour: p.variant_colour,
+    // A size of a style is picked from the style's grid (or scanned), not listed on its own.
+    search_hidden: !!p.variant_of && styles.has(p.variant_of),
   }));
 }

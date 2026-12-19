@@ -11,6 +11,7 @@ import { Decimal, formatINR, formatQty, paiseToRupees, rupeesToPaise } from "@/l
 import { exceedsStock, isDiscountSet, lineDiscountPaise, lineGrossPaise, type CartSummary } from "@/lib/pos/cart";
 import type { CartIssue, CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { cn } from "@/lib/utils";
+import { OfferStrip, RetailLineInfo } from "@/components/retail/line-retail-info";
 import { DiscountKindToggle, discountInputValue, parseDiscountInput } from "./cart-lines";
 import { CommitInput } from "./commit-input";
 import { useKeyboardInset } from "./use-quick-bill";
@@ -61,6 +62,8 @@ function LineCard({ line, ctx, handlers }: { line: CartLine; ctx: PosContext; ha
               {overridden ? <StatusBadge tone="blue" label={`Price changed from ${formatINR(line.listPricePaise)}`} /> : null}
             </div>
           ) : null}
+          {/* Retail: offer, clothing-slab rate, container weight. */}
+          <RetailLineInfo line={line} canDiscount={ctx.canDiscount} onSetDiscount={(d) => handlers.onSetDiscount(key, d)} className="text-sm" />
         </div>
         <button
           type="button"
@@ -327,6 +330,8 @@ export function BillSheet({
               ))}
             </ul>
           )}
+
+          {!empty ? <OfferStrip cart={cart} className="px-1" /> : null}
 
           {!empty ? (
             <div className="grid gap-2">

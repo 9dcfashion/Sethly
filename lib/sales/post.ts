@@ -19,6 +19,7 @@ import {
   UNREGISTERED_RECIPIENT_DETAILS_THRESHOLD_PAISE,
   type InvoiceTotals,
 } from "@/lib/gst";
+import { verifyRetailSale } from "@/lib/retail/verify";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { InvoiceSource } from "@/lib/types/db";
 import type { SaleData } from "@/lib/validation/sales";
@@ -184,21 +185,39 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     };
   }
 
+  // Retail (lib/retail): offers re-worked here (only those count outside the discount limit),
+  // clothing-slab rates, no style billed. An offline bill is already printed: flagged, not refused.
+  const retail = await verifyRetailSale({ businessId: business.id, outletId: outlet.id, data, chargeTax: taxed });
+  const retailWarnings: PostWarning[] = [];
+  if (retail.problems.length > 0) {
+    if (!offline) return { ok: false, code: "invalid", message: retail.problems[0] };
+    retailWarnings.push(...retail.problems.map((message) => ({ code: "retail_check", message })));
+  }
+
   // A friendly early check; the database enforces the same limit authoritatively.
-  // Discounts given by the owner's timed clearance rules do not count against the cashier's limit.
+  // Neither offers (the shop's own prices, re-worked above) nor the owner's timed clearance
+  // rules count against the cashier's limit: the same figure post_sales_invoice checks.
+  // On a line with an offer, clearance is the % of what the offer left.
   const clearancePaise =
     !offline && totals.discountPaise > 0 && !data.approval_id
       ? clearanceAllowancePaise(
-          data.lines.map((l, i) => ({ productId: l.product_id, grossPaise: computedLines[i].grossPaise, lineDiscountPaise: l.discount_paise })),
+          data.lines.map((l, i) => {
+            const offer = Math.min(l.offer_discount_paise ?? 0, l.discount_paise);
+            return { productId: l.product_id, grossPaise: computedLines[i].grossPaise - offer, lineDiscountPaise: l.discount_paise - offer };
+          }),
           await loadClearanceRules(ctx, data.outlet_id),
           new Date(),
         )
       : 0;
+  const limitedPaise = totals.discountPaise - retail.offerTotalPaise - clearancePaise;
   // With a manager's approval (data.approval_id) the database checks the approved percent.
-  if (!offline && totals.discountPaise - clearancePaise > 0 && !data.approval_id) {
+  if (!offline && limitedPaise > 0 && !data.approval_id) {
     const limit = ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) : 0;
-    const given = discountPercent(totals.discountPaise - clearancePaise, totals.subtotalPaise);
+    const given = discountPercent(limitedPaise, totals.subtotalPaise);
     if (given > limit) {
+      if (retail.offersChanged) {
+        return { ok: false, code: "totals_mismatch", message: "The offers have changed since this screen was opened. Refresh the catalog and try again." };
+      }
       return {
         ok: false,
         code: "discount_over_limit",
@@ -242,7 +261,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     const manualLines = data.lines.filter((l) => !l.product_id);
     const [productsResult, ratesResult, unitsResult] = await Promise.all([
       productIds.length && taxed
-        ? admin.from("products").select("id, name, gst_rate, cess_rate").eq("business_id", business.id).in("id", productIds)
+        ? admin.from("products").select("id, name, gst_rate, cess_rate, gst_slab").eq("business_id", business.id).in("id", productIds)
         : Promise.resolve({ data: [], error: null }),
       manualLines.length && taxed ? admin.from("gst_rates").select("rate, is_active") : Promise.resolve({ data: [], error: null }),
       manualLines.length ? admin.from("units").select("code") : Promise.resolve({ data: [], error: null }),
@@ -252,7 +271,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
       return { ok: false, code: "server_error", message: "Could not save the bill. Please try again." };
     }
     const products = new Map(
-      ((productsResult.data ?? []) as Array<{ id: string; name: string; gst_rate: number; cess_rate: number }>).map((p) => [p.id, p]),
+      ((productsResult.data ?? []) as Array<{ id: string; name: string; gst_rate: number; cess_rate: number; gst_slab?: string | null }>).map((p) => [p.id, p]),
     );
     const activeRates = new Set(((ratesResult.data ?? []) as Array<{ rate: number; is_active: boolean }>).filter((r) => r.is_active).map((r) => Number(r.rate)));
     const units = new Set(((unitsResult.data ?? []) as Array<{ code: string }>).map((u) => u.code));
@@ -267,7 +286,8 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
       } else if (line.product_id) {
         const p = products.get(line.product_id);
         // An unknown product is reported by the database with a clearer message.
-        if (p && (Number(p.gst_rate) !== Number(line.gst_rate) || Number(p.cess_rate) !== Number(line.cess_rate))) {
+        // A clothing-slab item's rate is decided per piece and checked by verifyRetailSale; its cess still must match.
+        if (p && ((!p.gst_slab && Number(p.gst_rate) !== Number(line.gst_rate)) || Number(p.cess_rate) !== Number(line.cess_rate))) {
           problem = `The GST rate of "${p.name}" has changed. Refresh the catalog and try again.`;
         }
       } else if (!activeRates.has(Number(line.gst_rate))) {
@@ -360,8 +380,10 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
         igst_paise: c.igstPaise,
         cess_paise: c.cessPaise,
         total_paise: c.totalPaise,
+        offer_discount_paise: Math.min(retail.offerPaise[i] ?? 0, c.discountPaise),
       };
     }),
+    offers: retail.offers,
     payments: data.payments.map((p) => ({ mode: p.mode, amount_paise: p.amount_paise, reference: p.reference })),
     notify: data.notify,
     whatsapp_opt_in: data.whatsapp_opt_in,
@@ -385,7 +407,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
   }
 
   const r = result as { invoice_id: string; invoice_number: string; public_token: string; duplicate: boolean; warnings: PostWarning[] };
-  const warnings = [...(r.warnings ?? []), ...(r.duplicate ? [] : taxWarnings)];
+  const warnings = [...(r.warnings ?? []), ...(r.duplicate ? [] : [...taxWarnings, ...retailWarnings])];
   if (needsRecipientDetails && !r.duplicate) {
     warnings.push({
       code: "recipient_details_missing",

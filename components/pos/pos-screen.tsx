@@ -54,6 +54,11 @@ import type {
   SubmitSaleResult,
 } from "@/lib/pos/types";
 import { newClientUuid } from "@/lib/pos/uuid";
+import { addPack, addWeighed, isWeighed, resolveRetailScan } from "@/lib/retail/cart-ops";
+import { applyRetailPricing } from "@/lib/retail/pricing";
+import { OfferStrip } from "@/components/retail/line-retail-info";
+import { VariantGridDialog } from "@/components/retail/variant-grid-dialog";
+import { WeighDialog } from "@/components/retail/weigh-dialog";
 import { BillSheet, type BillSheetHandlers } from "./bill-sheet";
 import { BillSummary } from "./bill-summary";
 import { CameraScanner, type ScanOutcome } from "./camera-scanner";
@@ -136,6 +141,10 @@ export function PosScreen({
   const [posted, setPosted] = useState<PostedBill | null>(null);
   const [parkedCount, setParkedCount] = useState(0);
   const [manualName, setManualName] = useState("");
+  // Retail: weigh a loose item (with its container), or pick a size of a style.
+  const [weighing, setWeighing] = useState<CatalogProduct | null>(null);
+  const [styleGrid, setStyleGrid] = useState<CatalogProduct | null>(null);
+  const offersShown = useRef<{ uuid: string; names: Set<string> }>({ uuid: "", names: new Set() });
 
   // ── Derived state ─────────────────────────────────────────────────────────
   const index = buildCatalogIndex(catalog);
@@ -143,7 +152,8 @@ export function PosScreen({
   const soldOf = (productId: string) => soldQty[productId] ?? 0;
   const stockOf = (p: CatalogProduct) => (p.stock === null ? null : new Decimal(p.stock).minus(soldOf(p.id)).toNumber());
   // Lines always follow the latest catalog: a refresh updates prices, tax rates and stock in place.
-  const cart = syncCartWithCatalog(rawCart, (id) => index.byId.get(id), soldOf);
+  // Then offers, full boxes first and the clothing slab, re-worked on every change (lib/retail).
+  const cart = applyRetailPricing(syncCartWithCatalog(rawCart, (id) => index.byId.get(id), soldOf), ctx);
   const summary = computeCart(cart, ctx);
   const issues = cartIssues(cart, ctx, summary);
   const total = summary.totals.totalPaise;
@@ -184,6 +194,15 @@ export function PosScreen({
   // ── Cart actions ──────────────────────────────────────────────────────────
   /** Add one of a product. Returns why it could not be added, or null. */
   function tryAddProduct(product: CatalogProduct): string | null {
+    // A style opens its size grid; a kg/gram item asks for the weight (and the container).
+    if (product.is_style) {
+      setStyleGrid(product);
+      return null;
+    }
+    if (isWeighed(product)) {
+      setWeighing(product);
+      return null;
+    }
     const result = addProduct(cart, { ...product, stock: stockOf(product) }, ctx);
     if (!result.ok) return result.error;
     setRawCart(result.cart);
@@ -198,8 +217,45 @@ export function PosScreen({
     return error === null;
   }
 
+  /** Lines added outside addProduct: select and show the product's own line. */
+  function showLine(key: string) {
+    setSelectedKey(key);
+    requestAnimationFrame(() => document.getElementById(lineElementId(key))?.scrollIntoView({ block: "nearest" }));
+  }
+
+  /** Retail scans: a weighing-scale label or a box barcode. Null = not one of those. */
+  function retailScan(code: string): { ok: boolean; message: string } | null {
+    const scan = resolveRetailScan(code, catalog, ctx);
+    if (scan.kind === "none") return null;
+    if (scan.kind === "error") return { ok: false, message: scan.message };
+    const product = { ...scan.product, stock: stockOf(scan.product) };
+    const result = scan.kind === "pack" ? addPack(cart, product, scan.pack, ctx) : addWeighed(cart, product, scan.quantity, ctx);
+    if (!result.ok) return { ok: false, message: result.error };
+    setRawCart(result.cart);
+    showLine(scan.kind === "pack" ? `${product.id}:${scan.pack.unitCode}` : product.id);
+    if (scan.kind === "scale" && scan.warning) toast.warning(scan.warning);
+    return { ok: true, message: `${scan.product.name} added to the bill.` };
+  }
+
+  function onScanCode(code: string): boolean {
+    const outcome = retailScan(code);
+    if (!outcome) return false;
+    if (!outcome.ok) toast.error(outcome.message);
+    return true;
+  }
+
+  function addWeighedItem(product: CatalogProduct, quantity: string, tareKg: string): string | null {
+    const result = addWeighed(cart, { ...product, stock: stockOf(product) }, quantity, ctx, tareKg);
+    if (!result.ok) return result.error;
+    setRawCart(result.cart);
+    showLine(product.id);
+    return null;
+  }
+
   /** A code read by the phone camera: same rules as a scanner (barcode, then SKU), never a guess. */
   function addScanned(code: string): ScanOutcome {
+    const retail = retailScan(code);
+    if (retail) return retail;
     const product = matchScannedCode(index, code);
     if (!product) return { ok: false, message: `No item has the code ${code}. Try again, or close this and search by name.` };
     const error = tryAddProduct(product);
@@ -377,7 +433,8 @@ export function PosScreen({
 
     const qty = { ...soldQty };
     for (const line of billCart.lines) {
-      if (line.trackInventory && line.productId) qty[line.productId] = new Decimal(qty[line.productId] ?? 0).plus(line.quantity).toNumber();
+      // A box of 12 takes 12 of the product's own unit.
+      if (line.trackInventory && line.productId) qty[line.productId] = new Decimal(qty[line.productId] ?? 0).plus(new Decimal(line.quantity).times(line.unitFactor ?? 1)).toNumber();
     }
     setSold({ version: catalogVersion, qty });
     setPosted({
@@ -442,6 +499,20 @@ export function PosScreen({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
+
+  // Tell the cashier when an offer switches on or off as the cart changes (e.g. "Sugar for ₹1" after an item comes out).
+  const offerNames = [...new Set((cart.offerApplications ?? []).map((a) => a.name))].sort();
+  const offerKey = `${cart.clientUuid}|${offerNames.join("|")}`;
+  useEffect(() => {
+    const [uuid, ...names] = offerKey.split("|");
+    const now = new Set(names.filter(Boolean));
+    const before = offersShown.current;
+    if (before.uuid === uuid) {
+      for (const name of now) if (!before.names.has(name)) toast.success(`Offer on: ${name}`);
+      for (const name of before.names) if (!now.has(name)) toast(`Offer off: ${name}`, { description: "The bill no longer qualifies." });
+    }
+    offersShown.current = { uuid, names: now };
+  }, [offerKey]);
 
   const parkedStore = services.parkedStore;
   useEffect(() => {
@@ -514,7 +585,9 @@ export function PosScreen({
             }}
             onAdjustSelected={adjustSelected}
             onAddManual={openManual}
+            onScanCode={onScanCode}
           />
+          <OfferStrip cart={cart} className="mt-2" />
           {settings.quickItems.length > 0 ? (
             <div className="mt-2 flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Quick items">
               <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground">
@@ -578,7 +651,8 @@ export function PosScreen({
       {/* Phones and small tablets: tap tiles to add, sticky bill bar with Pay. */}
       <QuickBill
         index={index}
-        catalog={catalog}
+        // Sizes of a style are picked from the style's grid, not shown as tiles.
+        catalog={catalog.filter((p) => !p.search_hidden)}
         cart={cart}
         summary={summary}
         issues={issues}
@@ -593,6 +667,7 @@ export function PosScreen({
         refreshing={refreshing}
         onRefreshCatalog={onRefreshCatalog}
         onAddProduct={addToCart}
+        onScanCode={onScanCode}
         onOpenManual={openManual}
         onOpenQuickItem={setQuickItem}
         onOpenScanner={() => setScanOpen(true)}
@@ -643,6 +718,22 @@ export function PosScreen({
         }
       />
       <CameraScanner open={scanOpen} onOpenChange={setScanOpen} onDetected={addScanned} />
+      <WeighDialog
+        product={weighing}
+        variant={isDesktop ? "dialog" : "sheet"}
+        onOpenChange={(open) => !open && setWeighing(null)}
+        onClosed={afterDialog}
+        onAdd={addWeighedItem}
+      />
+      <VariantGridDialog
+        style={styleGrid}
+        catalog={catalog}
+        variant={isDesktop ? "dialog" : "sheet"}
+        stockOf={stockOf}
+        onPick={addToCart}
+        onOpenChange={(open) => !open && setStyleGrid(null)}
+        onClosed={afterDialog}
+      />
       <QuickItemDialog
         item={quickItem}
         variant={isDesktop ? "dialog" : "sheet"}

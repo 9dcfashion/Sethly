@@ -13,6 +13,8 @@ export const AUDIT_GROUPS = [
   { value: "campaign", label: "WhatsApp offers" },
   { value: "customer", label: "Customers" },
   { value: "loyalty", label: "Rewards" },
+  { value: "offer", label: "Offers" },
+  { value: "product", label: "Products" },
   { value: "series", label: "Invoice series" },
   { value: "device", label: "POS devices" },
   { value: "business", label: "Business" },
@@ -133,6 +135,13 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "cash.cash_in": "Cash put in",
   "cash.voided": "Cash entry taken back",
   "payment.mode_corrected": "Payment mode fixed",
+  "offer.added": "Offer added",
+  "offer.changed": "Offer changed",
+  "offer.removed": "Offer deleted",
+  "product.pack_size_added": "Box or pack size added",
+  "product.pack_size_changed": "Box or pack size changed",
+  "product.pack_size_removed": "Box or pack size removed",
+  "business.shop_extras_saved": "Shop extras settings changed",
 };
 
 export const ENTITY_LABELS: Readonly<Record<string, string>> = {
@@ -175,6 +184,9 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   manager_approvals: "Manager approval",
   cash_shifts: "Cash shift",
   cash_movements: "Cash entry",
+  offers: "Offer",
+  product_units: "Box or pack size",
+  retail_settings: "Shop extras settings",
 };
 
 function humanise(text: string): string {

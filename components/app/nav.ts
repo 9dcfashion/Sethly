@@ -22,6 +22,7 @@ import {
   ShoppingBag,
   Smartphone,
   Star,
+  Tag,
   Trash2,
   Truck,
   Users,
@@ -84,6 +85,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Stock
   { href: "/app/menu", label: "Menu", hint: "Dishes, sizes, add-ons, sold out", icon: UtensilsCrossed, perms: ["menu.manage", "products.view"], group: "Stock", tint: "teal", only: "restaurant" },
   { href: "/app/products", label: "Products", hint: "What you sell, with prices", icon: Package, perms: ["products.view"], group: "Stock", tint: "teal" },
+  { href: "/app/offers", label: "Offers", hint: "Buy 2 get 1, combos, % off", icon: Tag, perms: ["products.manage"], group: "Stock", tint: "rose", only: "shop" },
   { href: "/app/inventory", label: "Stock", hint: "How much is on the shelf", icon: Boxes, perms: ["inventory.view"], group: "Stock", tint: "violet" },
   { href: "/app/purchases", label: "Purchases", hint: "Bills from your suppliers", icon: ShoppingBag, perms: ["purchases.view"], group: "Stock", tint: "orange" },
   { href: "/app/transfers", label: "Transfers", hint: "Move stock between outlets", icon: ArrowLeftRight, perms: ["inventory.view"], group: "Stock", tint: "sky", multiOutlet: true },

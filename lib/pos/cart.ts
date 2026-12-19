@@ -26,6 +26,8 @@ import {
 } from "@/lib/gst";
 import { clearanceFor, type ClearanceMatch } from "@/lib/clearance/rules";
 import { Decimal } from "@/lib/money";
+import { applyRetailPricing } from "@/lib/retail/pricing";
+import { offerPayload, syncRetailLine } from "@/lib/retail/catalog";
 import type { SaleInput } from "@/lib/validation/sales";
 import type {
   CartCustomer,
@@ -152,7 +154,7 @@ function stockError(line: CartLine, ctx: PosContext): string | null {
     : `"${line.name}" is out of stock`;
 }
 
-function lineFromProduct(product: CatalogProduct, quantity: string, clearance: ClearanceMatch | null = null): CartLine {
+export function lineFromProduct(product: CatalogProduct, quantity: string, clearance: ClearanceMatch | null = null): CartLine {
   return {
     key: product.id,
     productId: product.id,
@@ -174,15 +176,27 @@ function lineFromProduct(product: CatalogProduct, quantity: string, clearance: C
     // A timed clearance rule (e.g. 50 % off after 8:30 pm) puts its discount on the line by itself.
     discount: clearance ? { kind: "percent", percent: clearance.percent } : NO_DISCOUNT,
     ...(clearance ? { clearance: { percent: clearance.percent, label: clearance.label } } : {}),
+    // Retail extras (lib/retail): offers by category, the clothing slab, box/pack sizes.
+    categoryId: product.category_id ?? null,
+    styleId: product.style_id ?? null,
+    gstSlab: product.gst_slab ?? null,
+    baseGstRate: Number(product.gst_rate) || 0,
+    packs: product.packs,
+    ownStock: product.stock,
   };
 }
 
-/** The part of the line discounts that clearance rules gave: it does not count against the cashier's limit. */
+/**
+ * The part of the line discounts that clearance rules gave: it does not count against the
+ * cashier's limit. On a line that also has an offer, clearance is the % of what the offer left.
+ */
 function clearanceDiscountPaise(lines: readonly CartLine[], lineDiscountsPaise: readonly number[]): number {
-  return lines.reduce(
-    (sum, l, i) => (l.clearance ? sum + Math.min(lineDiscountsPaise[i] ?? 0, percentOf(lineGrossPaise(l), l.clearance.percent)) : sum),
-    0,
-  );
+  return lines.reduce((sum, l, i) => {
+    if (!l.clearance) return sum;
+    const gross = lineGrossPaise(l);
+    const offer = Math.min(Math.max(l.offerDiscountPaise ?? 0, 0), gross);
+    return sum + Math.min(Math.max((lineDiscountsPaise[i] ?? 0) - offer, 0), percentOf(gross - offer, l.clearance.percent));
+  }, 0);
 }
 
 /**
@@ -193,7 +207,8 @@ export function addProduct(cart: CartState, product: CatalogProduct, ctx: PosCon
   const parsed = parseQuantity(quantity, product.allow_decimal);
   if (!parsed.ok) return fail(parsed.error);
 
-  const existing = cart.lines.find((l) => l.productId === product.id);
+  // The product's own line (a box line or a weighed line of the same product has another key).
+  const existing = cart.lines.find((l) => l.key === product.id);
   if (existing) {
     const next = parseQuantity(new Decimal(existing.quantity).plus(parsed.quantity).toFixed(), existing.allowDecimal);
     if (!next.ok) return fail(next.error);
@@ -338,8 +353,11 @@ export function lineGrossPaise(line: Pick<CartLine, "quantity" | "unitPricePaise
   return lineGross(line.quantity, line.unitPricePaise);
 }
 
-export function lineDiscountPaise(line: Pick<CartLine, "quantity" | "unitPricePaise" | "discount">): number {
-  return resolveDiscount(line.discount, lineGrossPaise(line));
+/** Offer share (worked out by lib/retail/pricing) plus the cashier's discount on what is left. */
+export function lineDiscountPaise(line: Pick<CartLine, "quantity" | "unitPricePaise" | "discount" | "offerDiscountPaise">): number {
+  const gross = lineGrossPaise(line);
+  const offer = Math.min(Math.max(line.offerDiscountPaise ?? 0, 0), gross);
+  return offer + resolveDiscount(line.discount, gross - offer);
 }
 
 /** The discount this cart may carry: the role's limit, or more with a manager's approval. */
@@ -353,7 +371,8 @@ export function discountLimitFor(cart: Pick<CartState, "discountApproval">, ctx:
 
 /** The bill's total discount (in % of the bill) if this bill discount were applied. */
 export function proposedDiscountPercent(cart: CartState, discount: Discount, ctx: PosContext): number {
-  return computeCart({ ...cart, billDiscount: discount }, ctx).discountPercent;
+  // The figure the limit and a manager's approval are compared with (offers and clearance left out).
+  return computeCart({ ...cart, billDiscount: discount }, ctx).limitDiscountPercent;
 }
 
 function discountLimitError(cart: CartState, ctx: PosContext): string | null {
@@ -373,7 +392,7 @@ export function setLineDiscount(cart: CartState, key: string, discount: Discount
   if (!line) return fail("That item is no longer on the bill");
   const shape = checkDiscountShape(discount);
   if (shape) return fail(shape);
-  if (discount.kind === "amount" && discount.paise > lineGrossPaise(line)) {
+  if (discount.kind === "amount" && discount.paise > lineGrossPaise(line) - Math.min(line.offerDiscountPaise ?? 0, lineGrossPaise(line))) {
     return fail("Discount cannot be more than the line amount");
   }
   const next = replaceLine(cart, { ...line, discount });
@@ -482,9 +501,14 @@ export interface CartSummary {
   /** False for composition and unregistered businesses: no tax rows on the bill. */
   chargeTax: boolean;
   documentType: DocumentType;
-  /** Total discount as a percentage of the subtotal. */
+  /** Discount as a percentage of the subtotal, offers left out (offers are the shop's own prices). */
   discountPercent: number;
-  /** The discount the role limit applies to: everything except what clearance rules gave. */
+  /** Discount given by offers (part of totals.discountPaise). */
+  offerDiscountPaise?: number;
+  /**
+   * The discount the role limit (or a manager's approval) applies to: everything except
+   * what offers and clearance rules gave. post_sales_invoice checks the same figure.
+   */
   limitDiscountPaise: number;
   limitDiscountPercent: number;
   rateSummary: RateSummaryRow[];
@@ -492,7 +516,9 @@ export interface CartSummary {
 }
 
 /** Live totals for the cart, with the same engine and inputs the server uses to re-check the bill. */
-export function computeCart(cart: CartState, ctx: PosContext): CartSummary {
+export function computeCart(cartIn: CartState, ctx: PosContext): CartSummary {
+  // Offers, full boxes first and the clothing slab (lib/retail). Idempotent: a priced cart comes back unchanged.
+  const cart = applyRetailPricing(cartIn, ctx);
   const chargeTax = chargesTax(ctx.gstScheme);
   const pos = resolvePlaceOfSupply({
     sellerState: ctx.sellerStateCode,
@@ -523,6 +549,10 @@ export function computeCart(cart: CartState, ctx: PosContext): CartSummary {
     roundOff: ctx.roundOff,
   });
 
+  const offerDiscountPaise = cart.lines.reduce((sum, l, i) => sum + Math.min(l.offerDiscountPaise ?? 0, lineDiscountsPaise[i]), 0);
+  // What the cashier's limit applies to: neither offers nor clearance prices count.
+  const limitDiscountPaise = Math.max(totals.discountPaise - offerDiscountPaise - clearanceDiscountPaise(cart.lines, lineDiscountsPaise), 0);
+
   return {
     totals,
     lineDiscountsPaise,
@@ -535,16 +565,18 @@ export function computeCart(cart: CartState, ctx: PosContext): CartSummary {
       lineGstRates: totals.lines.map((l) => l.gstRate),
       bosForExemptOnly: ctx.bosForExemptOnly,
     }),
-    discountPercent: discountPercent(totals.discountPaise, totals.subtotalPaise),
-    limitDiscountPaise: Math.max(totals.discountPaise - clearanceDiscountPaise(cart.lines, lineDiscountsPaise), 0),
-    limitDiscountPercent: discountPercent(Math.max(totals.discountPaise - clearanceDiscountPaise(cart.lines, lineDiscountsPaise), 0), totals.subtotalPaise),
+    discountPercent: discountPercent(totals.discountPaise - offerDiscountPaise, totals.subtotalPaise),
+    offerDiscountPaise,
+    limitDiscountPaise,
+    limitDiscountPercent: discountPercent(limitDiscountPaise, totals.subtotalPaise),
     rateSummary: chargeTax ? summariseByRate(totals.lines) : [],
     itemCount: cart.lines.length,
   };
 }
 
 /** Everything that would stop this bill from being posted. Empty array = ready to pay. */
-export function cartIssues(cart: CartState, ctx: PosContext, summary: CartSummary = computeCart(cart, ctx)): CartIssue[] {
+export function cartIssues(cartIn: CartState, ctx: PosContext, summary: CartSummary = computeCart(cartIn, ctx)): CartIssue[] {
+  const cart = applyRetailPricing(cartIn, ctx);
   const issues: CartIssue[] = [];
   if (cart.lines.length === 0) issues.push({ code: "empty", message: "Add at least one item" });
 
@@ -619,6 +651,8 @@ export function syncCartWithCatalog(
       stock,
       mrpPaise: p.mrp_paise ?? null,
     };
+    // Retail fields; a box line keeps its box price and unit (lib/retail/catalog).
+    syncRetailLine(next, line, p, stock);
     const same = (Object.keys(next) as Array<keyof CartLine>).every((k) => next[k] === line[k]);
     if (same) return line;
     changed = true;
@@ -682,7 +716,9 @@ export type BuildSaleResult =
  * Turn the cart into the exact payload the server accepts (saleInputSchema),
  * including the totals from the shared engine that the server will re-check.
  */
-export function buildSaleInput(cart: CartState, ctx: PosContext, payments: PaymentEntry[], options: BuildSaleOptions = {}): BuildSaleResult {
+export function buildSaleInput(cartIn: CartState, ctx: PosContext, payments: PaymentEntry[], options: BuildSaleOptions = {}): BuildSaleResult {
+  // The bill as priced on screen: box lines, offer shares and slab rates (lib/retail).
+  const cart = applyRetailPricing(cartIn, ctx);
   let summary: CartSummary;
   try {
     summary = computeCart(cart, ctx);
@@ -741,7 +777,9 @@ export function buildSaleInput(cart: CartState, ctx: PosContext, payments: Payme
       discount_paise: summary.lineDiscountsPaise[i],
       gst_rate: l.gstRate,
       cess_rate: l.cessRate,
+      offer_discount_paise: Math.min(l.offerDiscountPaise ?? 0, summary.lineDiscountsPaise[i]),
     })),
+    offers: offerPayload(cart),
     bill_discount_paise: summary.billDiscountPaise,
     payments: payments
       .filter((p) => p.amountPaise > 0)

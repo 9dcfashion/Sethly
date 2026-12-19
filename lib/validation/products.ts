@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { isWeightUnit } from "@/lib/retail/scale";
+import { SLAB_LOW_RATE } from "@/lib/retail/slab";
 import {
   hsnOptional,
   percentRequired,
@@ -24,6 +26,45 @@ const percentOrZero = z
   .nullish()
   .transform((v) => (v === null || v === undefined || String(v).trim() === "" ? 0 : v))
   .pipe(percentRequired);
+
+/** Clothing/footwear ₹2,500 slab ("apparel"). Blank or missing = an ordinary item. */
+const gstSlabOptional = z
+  .union([z.literal("apparel"), z.literal(""), z.null()])
+  .optional()
+  .transform((v): "apparel" | null => (v === "apparel" ? "apparel" : null));
+
+/** Weight of the usual container in whole grams. Blank or 0 = none. */
+const tareGramsOptional = z
+  .union([z.string(), z.number()])
+  .nullish()
+  .transform((v, ctx) => {
+    const s = v === null || v === undefined ? "" : String(v).trim();
+    if (s === "") return null;
+    if (!/^\d+$/.test(s) || Number(s) > 100000) {
+      ctx.addIssue({ code: "custom", message: "Enter the container weight in whole grams, e.g. 80" });
+      return z.NEVER;
+    }
+    return Number(s) === 0 ? null : Number(s);
+  });
+
+/** The item (PLU) number set on the weighing scale: digits, leading zeros dropped. Blank = none. */
+const scaleCodeOptional = z
+  .union([z.string(), z.number()])
+  .nullish()
+  .transform((v, ctx) => {
+    const s = v === null || v === undefined ? "" : String(v).replace(/\s/g, "");
+    if (s === "") return null;
+    if (!/^\d+$/.test(s)) {
+      ctx.addIssue({ code: "custom", message: "Use digits only, e.g. 123" });
+      return z.NEVER;
+    }
+    const code = s.replace(/^0+/, "");
+    if (code === "" || code.length > 6) {
+      ctx.addIssue({ code: "custom", message: "Enter the item code from 1 to 999999" });
+      return z.NEVER;
+    }
+    return code;
+  });
 
 export const openingStockEntrySchema = z.object({
   outlet_id: uuid,
@@ -66,12 +107,25 @@ export const productSchema = z.object({
     .transform((v) => (v ? v : null)),
   /** Create only: one entry per outlet. */
   opening_stock: z.array(openingStockEntrySchema).max(200).optional(),
+  /** Retail: "apparel" = the clothing/footwear ₹2,500 rule decides 5 % or 18 % on each bill. */
+  gst_slab: gstSlabOptional,
+  /** Retail, weight units only: container weight taken off when weighing. */
+  tare_grams: tareGramsOptional,
+  /** Retail, weight units only: item code printed by the weighing scale. */
+  scale_code: scaleCodeOptional,
 }).superRefine((v, ctx) => {
   // MRP is the most a shop may charge, tax included.
   if (v.mrp !== null && v.mrp < v.sale_price) {
     ctx.addIssue({ code: "custom", path: ["mrp"], message: "MRP cannot be less than the selling price" });
   }
-});
+}).transform((v) => ({
+  ...v,
+  // The slab decides the rate on each bill; 5 % is stored so reports have a sane default.
+  gst_rate: v.gst_slab ? SLAB_LOW_RATE : v.gst_rate,
+  // Only items sold by weight have a container or a scale code.
+  tare_grams: isWeightUnit(v.unit_code) ? v.tare_grams : null,
+  scale_code: isWeightUnit(v.unit_code) ? v.scale_code : null,
+}));
 
 export type ProductFormInput = z.input<typeof productSchema>;
 export type ProductData = z.output<typeof productSchema>;

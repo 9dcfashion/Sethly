@@ -9,6 +9,7 @@ import { exceedsStock, lineDiscountPaise, lineGrossPaise } from "@/lib/pos/cart"
 import type { CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { unitShort } from "@/lib/recipes/units";
 import { cn } from "@/lib/utils";
+import { RetailLineInfo } from "@/components/retail/line-retail-info";
 import { CommitInput } from "./commit-input";
 
 export const lineElementId = (key: string) => `pos-line-${key}`;
@@ -169,6 +170,8 @@ function Line({
             ) : null}
             {overridden ? <StatusBadge tone="blue" label={`Price changed from ${formatINR(line.listPricePaise)}`} /> : null}
           </div>
+          {/* Retail: offer, clothing-slab rate, container weight. */}
+          <RetailLineInfo line={line} canDiscount={ctx.canDiscount} onSetDiscount={(d) => handlers.onSetDiscount(key, d)} />
         </div>
         <button
           type="button"

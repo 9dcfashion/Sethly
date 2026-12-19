@@ -24,6 +24,7 @@ export function ProductSearch({
   onMoveToCart,
   onAdjustSelected,
   onAddManual,
+  onScanCode,
 }: {
   index: CatalogIndex;
   inputRef: React.RefObject<HTMLInputElement | null>;
@@ -37,6 +38,8 @@ export function ProductSearch({
   onAdjustSelected: (delta: number) => void;
   /** Bill something that is not in the product list, prefilled with what was typed. */
   onAddManual: (name: string) => void;
+  /** Retail: a scale label or a box barcode, tried before the normal lookup. True = handled. */
+  onScanCode?: (code: string) => boolean;
 }) {
   const [query, setQuery] = useState("");
   /** -1 until the cashier presses an arrow key or Enter opens the list. */
@@ -61,6 +64,11 @@ export function ProductSearch({
   function onEnter() {
     if (!query.trim()) return;
     if (open && highlight >= 0 && results[highlight]) return add(results[highlight]);
+    if (onScanCode?.(query.trim())) {
+      reset();
+      inputRef.current?.focus();
+      return;
+    }
     const scan = resolveScan(index, query, MAX_RESULTS);
     if (scan.kind === "add") return add(scan.product);
     if (scan.kind === "choose") {
