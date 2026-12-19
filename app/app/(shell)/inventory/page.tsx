@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Boxes, Plus, Store } from "lucide-react";
+import { Boxes, CalendarClock, ChefHat, ClipboardCheck, Plus, Store } from "lucide-react";
 import { AdjustStockDialog } from "@/components/inventory/adjust-stock-dialog";
 import { OutletFilter } from "@/components/inventory/outlet-filter";
 import { ProductThumb } from "@/components/products/product-thumb";
@@ -161,9 +161,28 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         actions={
           canAdjust || canAddProduct ? (
             <>
+              {canAdjust ? (
+                <Button asChild>
+                  <Link href={`/app/inventory/count${outlet.id !== ctx.outlet?.id ? `?outlet=${outlet.id}` : ""}`}>
+                    <ClipboardCheck aria-hidden /> Count stock
+                  </Link>
+                </Button>
+              ) : null}
+              {canAdjust ? (
+                <Button variant="outline" asChild>
+                  <Link href="/app/inventory/production">
+                    <ChefHat aria-hidden /> Made today
+                  </Link>
+                </Button>
+              ) : null}
+              <Button variant="outline" asChild>
+                <Link href="/app/inventory/expiry">
+                  <CalendarClock aria-hidden /> Expiry
+                </Link>
+              </Button>
               {canAdjust ? <AdjustStockDialog outlets={outletOptions} defaultOutletId={outlet.id} /> : null}
               {canAddProduct ? (
-                <Button asChild>
+                <Button variant="outline" asChild>
                   <Link href="/app/products/new">
                     <Plus aria-hidden /> Add product
                   </Link>

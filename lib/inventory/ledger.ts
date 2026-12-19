@@ -17,6 +17,10 @@ export const MOVEMENT_LABELS: Record<MovementType, string> = {
   wastage: "Wastage",
   transfer_out: "Transfer out",
   transfer_in: "Transfer in",
+  production: "Made here",
+  production_use: "Used in production",
+  purchase_return: "Returned to supplier",
+  staff_meal: "Staff meal",
 };
 
 export function movementLabel(type: string): string {
@@ -33,7 +37,12 @@ export const ADJUSTMENT_REASON_LABELS: Record<AdjustmentReason, string> = {
   other: "Other",
 };
 
-const REASON_LABELS: Readonly<Record<string, string>> = { ...WASTAGE_REASON_LABELS, ...ADJUSTMENT_REASON_LABELS };
+const REASON_LABELS: Readonly<Record<string, string>> = {
+  ...WASTAGE_REASON_LABELS,
+  ...ADJUSTMENT_REASON_LABELS,
+  staff_meal: "Staff meal",
+  returned: "Returned to supplier",
+};
 
 /** The reason of a stock adjustment or a wastage entry, for display. Anything else is shown as written. */
 export function reasonLabel(reason: string | null | undefined): string {
@@ -157,6 +166,12 @@ export function movementSource(
       return { href: `/app/purchases/${movement.source_id}`, label: "Purchase bill" };
     case "stock_transfers":
       return { href: `/app/transfers/${movement.source_id}`, label: "Transfer" };
+    case "stock_counts":
+      return { href: `/app/inventory/count/${movement.source_id}`, label: "Stock count" };
+    case "production_entries":
+      return { href: `/app/inventory/production/${movement.source_id}`, label: "Production" };
+    case "purchase_returns":
+      return { href: `/app/purchases/returns/${movement.source_id}`, label: "Debit note" };
     case "credit_notes": {
       const invoiceId = creditNoteInvoices[movement.source_id];
       return invoiceId ? { href: `/app/sales/${invoiceId}`, label: "Credit note" } : null;

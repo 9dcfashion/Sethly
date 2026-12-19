@@ -58,6 +58,10 @@ const MOVEMENT_LABELS = {
   wastage: "Wastage",
   transfer_out: "Transfer out",
   transfer_in: "Transfer in",
+  production: "Made here",
+  production_use: "Used in production",
+  purchase_return: "Returned to supplier",
+  staff_meal: "Staff meal",
 } as const satisfies Record<MovementType, string>;
 
 const SHIPMENT_STATUS_LABELS = {

@@ -232,7 +232,12 @@ export type MovementType =
   | "consumption_reversal"
   | "wastage"
   | "transfer_out"
-  | "transfer_in";
+  | "transfer_in"
+  // stock operations: production (made here / ingredients used), debit notes to suppliers, staff meals
+  | "production"
+  | "production_use"
+  | "purchase_return"
+  | "staff_meal";
 
 export interface StockMovement {
   id: string;
