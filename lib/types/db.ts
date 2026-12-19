@@ -413,6 +413,8 @@ export interface SalesInvoiceItem {
   igst_paise: number;
   cess_paise: number;
   total_paise: number;
+  /** Printed MRP per unit when the bill was made (null: no MRP). Optional: older loaders do not select it. */
+  mrp_paise?: number | null;
 }
 
 export interface SalesPayment {

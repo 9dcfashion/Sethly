@@ -71,6 +71,7 @@ export type InvoiceItemRow = Pick<
   | "igst_paise"
   | "cess_paise"
   | "total_paise"
+  | "mrp_paise"
 >;
 
 export type InvoicePaymentRow = Pick<

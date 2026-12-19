@@ -1,0 +1,186 @@
+/**
+ * The building blocks returned by the `gst_return_data` database function
+ * (supabase/migrations/20261219080100_gst_return_data.sql). Money is integer
+ * paise. Every GSTR-1 table, the portal JSON and the GSTR-3B summary are built
+ * from these by pure functions in this folder.
+ */
+
+export interface RateRow {
+  gst_rate: number | string;
+  taxable_paise: number;
+  igst_paise: number;
+  cgst_paise: number;
+  sgst_paise: number;
+  cess_paise: number;
+}
+
+/** A B2B or B2C-large bill with its rate-wise totals (every rate, nil included). */
+export interface BigInvoice {
+  id: string;
+  section: "b2b" | "b2cl";
+  invoice_number: string;
+  /** YYYY-MM-DD */
+  invoice_date: string;
+  document_type: string;
+  customer_gstin: string | null;
+  customer_name: string | null;
+  place_of_supply_state: string;
+  is_inter_state: boolean;
+  reverse_charge: boolean;
+  /** Invoice value as printed (tax and round-off included). */
+  total_paise: number;
+  rates: RateRow[];
+}
+
+/** B2C-small totals for one place of supply, inter/intra and rate. */
+export interface SmallRow extends RateRow {
+  place_of_supply_state: string;
+  is_inter_state: boolean;
+  invoice_count: number;
+}
+
+export interface NoteRow {
+  id: string;
+  credit_note_number: string;
+  credit_note_date: string;
+  series_id: string;
+  reason: string;
+  total_paise: number;
+  taxable_paise: number;
+  igst_paise: number;
+  cgst_paise: number;
+  sgst_paise: number;
+  cess_paise: number;
+  invoice_id: string;
+  invoice_number: string;
+  invoice_date: string;
+  invoice_supply_type: string;
+  customer_gstin: string | null;
+  customer_name: string | null;
+  /** The original bill's place of supply (a credit note follows its bill). */
+  place_of_supply_state: string;
+  is_inter_state: boolean;
+  invoice_total_paise: number;
+  invoice_section: "b2b" | "b2cl" | "b2cs";
+  rates: RateRow[];
+}
+
+/** HSN/SAC totals of bills minus credit notes, before trimming the code to the business's digits. */
+export interface HsnSourceRow extends RateRow {
+  section: "b2b" | "b2c";
+  hsn_code: string;
+  unit_code: string;
+  quantity: number | string;
+  description: string | null;
+}
+
+export interface DocSourceRow {
+  kind: "invoice" | "credit_note";
+  series_id: string;
+  prefix: string;
+  device: boolean;
+  count: number;
+  cancelled_count: number;
+  min_seq: number | null;
+  max_seq: number | null;
+  /** Numbers that did not parse in their series' format (then from/to fall back to text order). */
+  unparsed_count: number;
+  first_number: string;
+  last_number: string;
+}
+
+export interface TaxAmounts {
+  igst_paise: number;
+  cgst_paise: number;
+  sgst_paise: number;
+  cess_paise: number;
+}
+
+export interface PurchaseSummary {
+  bills: number;
+  taxable_paise: number;
+  /** Tax on every posted purchase bill of the month (by the vendor's bill date). */
+  itc: TaxAmounts;
+  /** Part of `itc` on lines marked not eligible (Section 17(5) and the like). */
+  ineligible: TaxAmounts;
+  zero_tax_inter_paise: number;
+  zero_tax_intra_paise: number;
+  /** Bills with tax but no vendor GSTIN: tax that cannot be claimed as entered. */
+  tax_without_gstin_bills: number;
+  /** False until purchase lines carry an ITC-eligible flag: everything counts as eligible. */
+  itc_flag_present: boolean;
+}
+
+/** One row of the advances contract (Tables 11A / 11B). */
+export interface AdvanceRow extends TaxAmounts {
+  kind: "received" | "adjusted";
+  place_of_supply_state: string;
+  is_inter_state: boolean;
+  gst_rate: number | string;
+  advance_paise: number;
+}
+
+/** Receipt / refund voucher series for Table 13. */
+export interface AdvanceDocRow {
+  doc_num: number;
+  series: string;
+  first_number: string;
+  last_number: string;
+  total_count: number;
+  cancelled_count: number;
+}
+
+export interface PeriodSnapshot {
+  invoices: number;
+  cancelled: number;
+  taxable_paise: number;
+  tax_paise: number;
+  credit_notes: number;
+  credit_taxable_paise: number;
+  credit_tax_paise: number;
+}
+
+export interface LockInfo {
+  locked: boolean;
+  locked_at: string | null;
+  locked_by: string | null;
+  note: string | null;
+  last_snapshot: PeriodSnapshot | null;
+  last_locked_at: string | null;
+  unlocked_at: string | null;
+  unlock_reason: string | null;
+  current_snapshot: PeriodSnapshot;
+}
+
+export interface GstReturnData {
+  period: { from: string; to: string };
+  business: {
+    legal_name: string;
+    trade_name: string | null;
+    gst_scheme: "regular" | "composition" | "unregistered";
+    state_code: string;
+    hsn_digits: 4 | 6 | 8;
+    gstin: string | null;
+  };
+  gstin: string | null;
+  gstins: string[];
+  outlets_missing: number;
+  b2cl_threshold_paise: number;
+  counts: {
+    invoices: number;
+    cancelled: number;
+    credit_notes: number;
+    b2c_with_gstin: number;
+    lines_without_hsn: number;
+  };
+  big: BigInvoice[];
+  small: SmallRow[];
+  notes: NoteRow[];
+  hsn: HsnSourceRow[];
+  docs: DocSourceRow[];
+  purchases: PurchaseSummary | null;
+  advances: AdvanceRow[];
+  advance_docs: AdvanceDocRow[];
+  eco: unknown[];
+  lock: LockInfo;
+}

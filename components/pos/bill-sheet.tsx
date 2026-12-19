@@ -6,6 +6,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { formatMobile, formatRate } from "@/lib/gst";
+import { mrpSavingsPaise } from "@/lib/invoices/savings";
 import { Decimal, formatINR, formatQty, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { exceedsStock, isDiscountSet, lineDiscountPaise, lineGrossPaise, type CartSummary } from "@/lib/pos/cart";
 import type { CartIssue, CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
@@ -191,9 +192,12 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   );
 }
 
-function Totals({ summary, ctx }: { summary: CartSummary; ctx: PosContext }) {
+function Totals({ summary, ctx, lines }: { summary: CartSummary; ctx: PosContext; lines?: CartLine[] }) {
   const { totals } = summary;
   const tax = totals.cgstPaise + totals.sgstPaise + totals.igstPaise + totals.cessPaise;
+  const savedPaise = mrpSavingsPaise(
+    (lines ?? []).map((l, i) => ({ mrpPaise: l.mrpPaise, quantity: l.quantity, totalPaise: totals.lines[i]?.totalPaise ?? 0 })),
+  );
   return (
     <div className="grid gap-1 rounded-xl border bg-background p-3">
       <dl className="grid gap-1">
@@ -203,6 +207,7 @@ function Totals({ summary, ctx }: { summary: CartSummary; ctx: PosContext }) {
         {totals.roundOffPaise !== 0 ? <Row label="Round off" value={formatINR(totals.roundOffPaise)} /> : null}
         <Row label="Total" value={formatINR(totals.totalPaise)} strong />
       </dl>
+      {savedPaise > 0 ? <p className="tabular text-right text-sm font-medium text-emerald-700">Customer saves {formatINR(savedPaise)} on MRP</p> : null}
       {summary.chargeTax ? (
         <details className="text-sm text-muted-foreground">
           <summary className="flex h-10 cursor-pointer list-none items-center gap-1 font-medium text-primary [&::-webkit-details-marker]:hidden">
@@ -355,7 +360,7 @@ export function BillSheet({
                   <span className="shrink-0 text-sm text-primary">{isDiscountSet(cart.billDiscount) ? "Change" : "Add"}</span>
                 </button>
               ) : null}
-              <Totals summary={summary} ctx={ctx} />
+              <Totals summary={summary} ctx={ctx} lines={cart.lines} />
             </div>
           ) : null}
 

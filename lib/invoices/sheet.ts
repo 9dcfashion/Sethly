@@ -75,6 +75,8 @@ export interface InvoiceSheet {
   /** The bill total in words, in its own row (tax invoices, where the words above are the tax). */
   totalInWords: string | null;
   balanceDue: string | null;
+  /** "You saved Rs 40.00 on MRP", or null when nothing was sold below MRP. */
+  saved?: string | null;
   /** Numbered "1) ...", the composition declaration last. */
   terms: string[];
   signatoryFor: string;
@@ -184,7 +186,8 @@ function cellValue(key: SheetColumnKey, line: InvoiceViewLine, serial: number | 
     case "sr":
       return serial === null ? "" : String(serial);
     case "description":
-      return line.description;
+      // Sold below the printed MRP: the MRP goes with the item so the saving can be checked.
+      return line.mrpPaise ? `${line.description} (MRP ${pdfMoney(line.mrpPaise)})` : line.description;
     case "hsn":
       return line.hsn;
     case "qty":
@@ -328,6 +331,7 @@ export function buildInvoiceSheet(view: InvoiceView): InvoiceSheet {
     grandTotal: pdfMoney(t.totalPaise),
     totalInWords: view.showTax ? upper(view.amountInWords) : null,
     balanceDue: view.amountDuePaise > 0 ? pdfMoney(view.amountDuePaise) : null,
+    saved: view.savedPaise && view.savedPaise > 0 ? `You saved Rs ${pdfMoney(view.savedPaise)} on MRP` : null,
     terms,
     signatoryFor: view.signatoryFor,
     signatoryLabel: view.signatoryLabel,

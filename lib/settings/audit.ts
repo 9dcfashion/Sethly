@@ -16,6 +16,7 @@ export const AUDIT_GROUPS = [
   { value: "series", label: "Invoice series" },
   { value: "device", label: "POS devices" },
   { value: "business", label: "Business" },
+  { value: "gst", label: "GST returns" },
 ] as const;
 
 export const STAFF_AUDIT_GROUPS = ["member", "role"] as const;
@@ -48,6 +49,7 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "sale.photo_removed": "Photo removed from a bill",
   "sale.public_link_revoked": "Bill link turned off",
   "sale.public_link_restored": "Bill link turned back on",
+  "sale.transport_saved": "Ship-to / e-way bill details saved on a bill",
   "order.item_voided": "Item cancelled after the KOT",
   "order.item_comped": "Free dish given or taken back",
   "order.cancelled": "Order cancelled",
@@ -70,6 +72,9 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "loyalty.reward_removed": "Reward removed",
   "loyalty.redeemed": "Reward given on an order",
   "loyalty.points_adjusted": "Guest points adjusted",
+  "gst.period_locked": "GST month locked",
+  "gst.period_unlocked": "GST month unlocked",
+  "gst.settings_changed": "E-invoice setting changed",
 };
 
 export const ENTITY_LABELS: Readonly<Record<string, string>> = {
@@ -96,6 +101,8 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   campaigns: "WhatsApp offer",
   loyalty_programs: "Rewards settings",
   loyalty_rewards: "Reward",
+  gst_period_locks: "GST month",
+  business_gst_settings: "GST settings",
 };
 
 function humanise(text: string): string {
