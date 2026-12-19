@@ -118,7 +118,16 @@ export async function findGuestByPhone(ctx: Ctx, phone: string): Promise<SettleG
     .maybeSingle();
   // A failed lookup falls through to saving the guest, which the unique phone index keeps single.
   if (error) return null;
-  return (data as SettleGuestRecord | null) ?? null;
+  if (data) return data as SettleGuestRecord;
+  // Khata: a family member or office staff number linked to someone's account finds that account.
+  const linked = await ctx.supabase
+    .from("customer_linked_payers")
+    .select("customer_id")
+    .eq("business_id", ctx.business.id)
+    .eq("phone", phone)
+    .maybeSingle();
+  const linkedId = (linked.data as { customer_id: string } | null)?.customer_id ?? null;
+  return linkedId ? loadGuest(ctx, linkedId) : null;
 }
 
 export const SETTLE_GUEST_COLUMNS = GUEST_COLUMNS;

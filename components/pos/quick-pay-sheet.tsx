@@ -14,6 +14,7 @@ import { cashChips, shortINR } from "@/lib/pos/quick-bill";
 import type { CartState, PosCustomer, PosServices, PosSettings } from "@/lib/pos/types";
 import type { PaymentMode } from "@/lib/types/db";
 import { cn } from "@/lib/utils";
+import { KhataCreditNote } from "@/components/khata/khata-credit-note";
 import { UpiQr, errorHelp, type CustomerChoice, type PayError, type PaymentConfirmation } from "./payment-dialog";
 import { useKeyboardInset } from "./use-quick-bill";
 
@@ -111,7 +112,11 @@ function QuickPayForm({
       if (request !== latest.current) return; // the number changed meanwhile
       if (!result.ok) return setLookup({ digits, state: "error", match: null });
       const wanted = normaliseMobile(digits);
-      const found = result.data.find((c) => normaliseMobile(c.phone) === wanted) ?? null;
+      const found =
+        result.data.find((c) => normaliseMobile(c.phone) === wanted) ??
+        // A number linked to someone's khata (husband, office staff) finds that khata.
+        result.data.find((c) => !!wanted && !!c.linked_phones?.includes(wanted)) ??
+        null;
       setLookup({ digits, state: found ? "found" : "none", match: found });
     }, LOOKUP_DELAY_MS);
   }
@@ -353,6 +358,9 @@ function QuickPayForm({
                 <span className="font-semibold">{formatINR(total)}</span> will be added to what{" "}
                 <span className="font-semibold">{customer?.id ? customer.name : match?.name}</span> owes you.
               </p>
+            ) : null}
+            {hasRecord ? (
+              <KhataCreditNote customerId={customer?.id ?? match?.id} creditPaise={total} />
             ) : (
               <>
                 <p className="text-base">Credit needs a saved customer. Type their mobile number below to find them, or find them by name.</p>

@@ -14,6 +14,7 @@ import { cashSettlement, checkPayments, type BuildSaleOptions, type CartSummary 
 import type { CartState, PaymentEntry, PosCustomer, PosSettings } from "@/lib/pos/types";
 import type { PaymentMode } from "@/lib/types/db";
 import { cn } from "@/lib/utils";
+import { KhataCreditNote } from "@/components/khata/khata-credit-note";
 import { Kbd } from "./shortcut-legend";
 
 const MODES: Array<{ mode: PaymentMode; label: string; reference?: string }> = [
@@ -297,6 +298,7 @@ function PaymentForm({
             >
               {balanceText}
             </p>
+            {hasRecord && paiseOf("credit") > 0 ? <KhataCreditNote customerId={customer?.id} creditPaise={paiseOf("credit")} /> : null}
           </div>
 
           <div className="flex flex-row gap-3 md:w-40 md:flex-col">

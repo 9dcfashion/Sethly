@@ -562,8 +562,8 @@ describe("membership and role guards", () => {
     );
     const by = Object.fromEntries(rows.rows.map((r) => [r.system_key, r.perms]));
     expect(Object.keys(by).sort()).toEqual(["captain", "cashier", "dispatch", "kitchen", "manager", "owner"]);
-    expect(by.owner).toHaveLength(35);
-    expect(by.manager).toHaveLength(33);
+    expect(by.owner).toHaveLength(36);
+    expect(by.manager).toHaveLength(34);
     expect(by.manager).not.toContain("staff.manage");
     expect(by.manager).not.toContain("settings.manage");
     expect(by.cashier).toEqual([

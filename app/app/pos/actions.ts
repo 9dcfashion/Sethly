@@ -7,6 +7,7 @@ import { runAction, unwrap, ActionError, type ActionResult } from "@/lib/actions
 import { loadContext, type AppContext } from "@/lib/auth/context";
 import { normalisePrefix, validateGstin, validateSeriesPrefix } from "@/lib/gst";
 import { ilikeTerm } from "@/lib/list";
+import { linkedPayersByDigits } from "@/lib/khata/queries";
 import { processDueNotifications } from "@/lib/notifications/process";
 import { postInvoice, type PostResult } from "@/lib/sales/post";
 import { loadPosCatalog } from "@/lib/pos/load";
@@ -101,7 +102,19 @@ export async function searchCustomersAction(query: string): Promise<ActionResult
         .order("name", { ascending: true })
         .limit(8),
     ) as CustomerRow[] | null;
-    return (rows ?? []).map(toPosCustomer);
+    const found = (rows ?? []).map(toPosCustomer);
+    // Khata: a number linked to someone's account (husband, office staff) finds that account too.
+    if (digits.length >= 3) {
+      const payers = await linkedPayersByDigits(ctx, digits);
+      const phonesOf = (id: string) => payers.filter((p) => p.customer_id === id).map((p) => p.phone);
+      for (const c of found) if (phonesOf(c.id).length) c.linked_phones = phonesOf(c.id);
+      const missing = [...new Set(payers.map((p) => p.customer_id))].filter((id) => !found.some((c) => c.id === id)).slice(0, Math.max(0, 8 - found.length));
+      if (missing.length) {
+        const { data: linked } = await ctx.supabase.from("customers").select(CUSTOMER_COLUMNS).eq("business_id", ctx.business.id).in("id", missing);
+        for (const row of (linked ?? []) as CustomerRow[]) found.push({ ...toPosCustomer(row), linked_phones: phonesOf(row.id) });
+      }
+    }
+    return found;
   });
 }
 

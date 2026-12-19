@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ReceiptText } from "lucide-react";
+import { KhataActions } from "@/components/khata/khata-actions";
+import { KhataCards, PeriodFilter, StatementView } from "@/components/khata/khata-panel";
 import { CustomerForm } from "@/components/parties/customer-form";
 import { PartyTabs } from "@/components/parties/party-tabs";
 import { StatCard } from "@/components/parties/stat-card";
@@ -11,8 +13,10 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePage } from "@/lib/auth/context";
-import { formatDate } from "@/lib/dates";
+import { formatDate, istDateString } from "@/lib/dates";
 import { formatMobile } from "@/lib/gst";
+import { resolvePeriod } from "@/lib/khata/logic";
+import { loadKhataSummary, loadLinkedPayers, loadStatement } from "@/lib/khata/queries";
 import { PAGE_SIZE, pageParam, pageRange, param, type SearchParams } from "@/lib/list";
 import { formatINR } from "@/lib/money";
 import type { Customer } from "@/lib/types/db";
@@ -42,7 +46,9 @@ export default async function CustomerPage({
   const { id } = await params;
   if (!uuid.safeParse(id).success) notFound();
   const sp = await searchParams;
-  const tab = param(sp, "tab") === "details" ? "details" : "bills";
+  const tabParam = param(sp, "tab");
+  // The khata (running account) is the first thing a shop wants to see for a customer.
+  const tab = tabParam === "details" ? "details" : tabParam === "bills" ? "bills" : "khata";
   const page = pageParam(sp);
   const [from, to] = pageRange(page);
 
@@ -55,8 +61,10 @@ export default async function CustomerPage({
   if (!customerRow) notFound();
   const customer = customerRow as Customer;
 
-  const [totals, history] = await Promise.all([
-    loadCustomerTotals(ctx, customer.id),
+  const today = istDateString();
+  const period = resolvePeriod(param(sp, "p"), today, { from: param(sp, "from"), to: param(sp, "to") });
+  const [totals, history, summary, statement, payers] = await Promise.all([
+    tab === "khata" ? null : loadCustomerTotals(ctx, customer.id),
     tab === "bills"
       ? ctx.supabase
           .from("sales_invoices")
@@ -67,6 +75,9 @@ export default async function CustomerPage({
           .order("created_at", { ascending: false })
           .range(from, to)
       : null,
+    tab === "khata" ? loadKhataSummary(ctx, customer.id) : null,
+    tab === "khata" ? loadStatement(ctx, customer.id, period.from, period.to) : null,
+    tab === "khata" ? loadLinkedPayers(ctx, customer.id) : [],
   ]);
   const invoices = (history?.data ?? []) as InvoiceRow[];
   const invoiceTotal = history?.count ?? 0;
@@ -77,30 +88,54 @@ export default async function CustomerPage({
     <>
       <PageHeader title={customer.name} description={subtitle || undefined} backHref="/app/customers" />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
-        <StatCard
-          label="Total spent"
-          value={formatINR(totals.spentPaise)}
-          hint={totals.truncated ? "Based on the first 20,000 bills" : "Across posted bills"}
-        />
-        <StatCard label="Bills" value={totals.truncated ? `${totals.billCount.toLocaleString("en-IN")}+` : totals.billCount.toLocaleString("en-IN")} />
-        <StatCard
-          label="Outstanding due"
-          value={formatINR(totals.duePaise)}
-          tone={totals.duePaise > 0 ? "warning" : "default"}
-          hint={totals.duePaise > 0 ? "Still to be collected" : "Nothing to collect"}
-        />
-      </div>
+      {totals ? (
+        <div className="mb-5 grid gap-3 sm:grid-cols-3">
+          <StatCard
+            label="Total spent"
+            value={formatINR(totals.spentPaise)}
+            hint={totals.truncated ? "Based on the first 20,000 bills" : "Across posted bills"}
+          />
+          <StatCard label="Bills" value={totals.truncated ? `${totals.billCount.toLocaleString("en-IN")}+` : totals.billCount.toLocaleString("en-IN")} />
+          <StatCard
+            label="Outstanding due"
+            value={formatINR(totals.duePaise)}
+            tone={totals.duePaise > 0 ? "warning" : "default"}
+            hint={totals.duePaise > 0 ? "Still to be collected" : "Nothing to collect"}
+          />
+        </div>
+      ) : null}
 
       <PartyTabs
         active={tab}
         tabs={[
-          { key: "bills", label: "Purchase history", href: base },
+          { key: "khata", label: "Khata", href: base },
+          { key: "bills", label: "Purchase history", href: `${base}?tab=bills` },
           { key: "details", label: "Details", href: `${base}?tab=details` },
         ]}
       />
 
-      {tab === "details" ? (
+      {tab === "khata" ? (
+        summary && statement ? (
+          <>
+            <KhataCards summary={summary} today={today} />
+            <div className="mb-4">
+              <KhataActions
+                customer={{ id: customer.id, name: customer.name, phone: customer.phone }}
+                summary={summary}
+                payers={payers}
+                period={{ from: period.from, to: period.to, openingPaise: Number(statement.opening_paise), closingPaise: Number(statement.closing_paise) }}
+                outletId={ctx.outlet?.id ?? null}
+                shop={{ name: ctx.business.trade_name || ctx.business.legal_name, upiId: ctx.business.upi_id }}
+                can={{ receive: ctx.can("sales.create"), manageKhata: ctx.can("khata.manage"), manageCustomer: ctx.can("customers.manage") }}
+              />
+            </div>
+            <PeriodFilter base={base} active={period.key} from={period.from} to={period.to} />
+            <StatementView statement={statement} />
+          </>
+        ) : (
+          <EmptyState icon={ReceiptText} title="The khata could not be loaded" description="Please refresh the page to try again." />
+        )
+      ) : tab === "details" ? (
         <CustomerForm
           key={customer.id}
           customer={customer}

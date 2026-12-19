@@ -186,6 +186,8 @@ export interface PosCustomer {
   pincode: string | null;
   state_code: string | null;
   whatsapp_opt_in: boolean;
+  /** Khata: other numbers that buy on this account (set by the customer search when one of them matched). */
+  linked_phones?: string[];
 }
 
 export interface NewCustomerInput {

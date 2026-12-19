@@ -34,6 +34,7 @@ import { defaultTipMode } from "@/lib/table-bills/tips";
 import { useAction } from "@/lib/use-action";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { cn } from "@/lib/utils";
+import { KhataCreditNote } from "@/components/khata/khata-credit-note";
 import type { SettlePerms, SettleSettings } from "./types";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -557,10 +558,13 @@ export function PayForm({
                   />
                 ) : null}
 
+                {tabAllowed && (method === "credit" ? total : method === "split" ? amountOf("credit") : 0) > 0 ? (
+                  <KhataCreditNote phone={phone} creditPaise={method === "credit" ? total : amountOf("credit")} />
+                ) : null}
                 {method === "credit" ? (
                   tabAllowed ? (
                     <p className="rounded-lg bg-muted/60 px-3 py-2.5 text-sm">
-                      <span className="tabular font-semibold">{formatINR(total)}</span> goes on {company.on && company.name.trim() ? company.name.trim() : name.trim()}&apos;s tab. Collect it later from the bill in
+                      <span className="tabular font-semibold">{formatINR(total)}</span> goes on {company.on && company.name.trim() ? company.name.trim() : name.trim()}&apos;s tab (khata). Collect it later from their khata in Customers or from the bill in
                       Sales.
                     </p>
                   ) : (
