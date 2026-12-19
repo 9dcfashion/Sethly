@@ -477,11 +477,20 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         description={ownOnly ? "Bills you have made." : "Every bill made at your outlets."}
         actions={
           ctx.can("sales.create") ? (
-            <Button asChild>
-              <Link href="/app/pos">
-                <ScanBarcode aria-hidden /> New bill
-              </Link>
-            </Button>
+            <>
+              {ctx.can(["sales.exchange", "sales.credit_note"]) ? (
+                <Button variant="outline" asChild>
+                  <Link href="/app/pos/exchange">
+                    <Undo2 aria-hidden /> Return / exchange
+                  </Link>
+                </Button>
+              ) : null}
+              <Button asChild>
+                <Link href="/app/pos">
+                  <ScanBarcode aria-hidden /> New bill
+                </Link>
+              </Button>
+            </>
           ) : undefined
         }
       />

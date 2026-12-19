@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { ReturnWindowForm } from "@/components/exchange/return-window-form";
 import { InvoicePrefsForm } from "@/components/settings/invoice-prefs-form";
 import { SettingsSection } from "@/components/settings/section";
 import { requirePage } from "@/lib/auth/context";
+import { returnWindowOf } from "@/lib/exchange/math";
 import { loadPreviewBusiness } from "@/lib/settings/preview";
 
 export const metadata = { title: "Invoice settings" };
@@ -43,6 +45,13 @@ export default async function InvoiceSettingsPage() {
         brandColor={b.brand_color}
         chargesTax={b.gst_scheme === "regular"}
       />
+      <div className="mt-6">
+        <ReturnWindowForm
+          enabled={returnWindowOf(b) !== null}
+          days={b.return_window_days ?? 7}
+          defaultText={b.business_type === "restaurant" ? "Restaurants have no limit unless you set one." : "Shops start with 7 days."}
+        />
+      </div>
     </SettingsSection>
   );
 }

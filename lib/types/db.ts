@@ -70,6 +70,10 @@ export interface Business {
   business_type: BusinessType;
   /** 14-digit FSSAI licence number. Printed on every bill of a restaurant outlet. */
   fssai_number: string | null;
+  /** Days a return is accepted for (20261219030100_exchange.sql). Optional until that migration has run. */
+  return_window_days?: number;
+  /** Null: on for shops and "both", off for restaurants. */
+  return_window_on?: boolean | null;
   created_at: string;
 }
 
@@ -335,8 +339,9 @@ export interface InvoiceSeries {
   is_active: boolean;
 }
 
-/** advance: an advance taken earlier on a receipt voucher (pre-orders, bookings), used on this bill. */
-export type PaymentMode = "cash" | "upi" | "card" | "bank_transfer" | "credit" | "advance";
+/** advance: an advance taken earlier on a receipt voucher (pre-orders, bookings), used on this bill.
+ * store_credit: a credit note (return/exchange) spent on this bill. */
+export type PaymentMode = "cash" | "upi" | "card" | "bank_transfer" | "credit" | "advance" | "store_credit";
 export type InvoiceSource = "pos_online" | "pos_offline" | "back_office";
 
 export interface SalesInvoice {

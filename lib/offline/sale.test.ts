@@ -160,6 +160,15 @@ describe("a registered device, offline", () => {
     expect(t.repo.queue.size).toBe(0);
   });
 
+  it("never queues a bill paid with a credit note (its balance is checked on the server)", async () => {
+    const t = setup({ online: false });
+    const sale = fixtureSale(1);
+    sale.payments = [{ mode: "store_credit", amount_paise: 236_00, reference: "ACN/2627/00001" }];
+    const result = await submitSale(t.deps, sale);
+    expect(result).toMatchObject({ ok: false, code: "offline_unavailable" });
+    expect(t.repo.queue.size).toBe(0);
+  });
+
   it("treats a deactivated device as not registered", async () => {
     const t = setup({ online: false });
     t.repo.devices.set(OUTLET_ID, fixtureDevice({ revoked: true }));

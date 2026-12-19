@@ -43,8 +43,8 @@ function ctxFor(role: string, kind: "shop" | "restaurant" | null) {
 const hrefs = (items: Array<{ href: string }>) => items.map((i) => i.href);
 
 describe("permissions", () => {
-  it("has the 36 keys of the permissions table, with no duplicates", () => {
-    expect(PERMISSIONS).toHaveLength(36);
+  it("has the 38 keys of the permissions table, with no duplicates", () => {
+    expect(PERMISSIONS).toHaveLength(38);
     expect(new Set(PERMISSIONS).size).toBe(PERMISSIONS.length);
     for (const key of ["orders.take", "orders.void", "kitchen.use", "menu.manage", "tables.manage", "day.close", "guests.message", "loyalty.manage", "feedback.view"]) {
       expect(PERMISSIONS).toContain(key);

@@ -160,6 +160,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
             recordPayment: ctx.can("sales.create") && (ctx.can("sales.view_all") || invoice.created_by === ctx.user.id),
             cancel: ctx.can("sales.cancel"),
             creditNote: ctx.can("sales.credit_note"),
+            exchange: ctx.can("sales.create") && ctx.can(["sales.exchange", "sales.credit_note"]),
             shipment: ctx.can("shipments.create"),
             managePublicLink: ctx.can("settings.manage"),
           }}

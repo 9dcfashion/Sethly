@@ -440,7 +440,7 @@ export function PayForm({
                           {hint && amountOf(mode) > 0 ? (
                             <Input
                               aria-label={`${SETTLE_MODE_LABELS[mode]}: ${hint}`}
-                              placeholder={`${hint} (optional)`}
+                              placeholder={mode === "store_credit" ? hint : `${hint} (optional)`}
                               maxLength={100}
                               className="ml-[5rem] h-10 w-auto"
                               value={draft.references[mode]}

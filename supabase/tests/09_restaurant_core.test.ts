@@ -270,7 +270,7 @@ describe("system roles", () => {
     await addMember(db, legacy, cook, custom.kitchen);
     const before = await rolePerms(legacy.id);
     expect(before.captain).toBeUndefined();
-    expect(before.owner).toHaveLength(27);
+    expect(before.owner).toHaveLength(29); // 26 + khata.manage + the two exchange keys of later migrations
 
     await db.exec(backfill);
     await db.exec(backfill);
@@ -278,8 +278,8 @@ describe("system roles", () => {
     const fresh = await rolePerms(biz.id);
     const after = await rolePerms(legacy.id);
     expect(after).toEqual(fresh);
-    expect(after.owner).toHaveLength(36);
-    expect(after.manager).toHaveLength(34);
+    expect(after.owner).toHaveLength(38);
+    expect(after.manager).toHaveLength(36);
 
     const names = await db.query<{ id: string; name: string; is_system: boolean }>(
       `select id, name, is_system from public.roles where business_id = $1 order by name`,

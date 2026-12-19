@@ -13,7 +13,7 @@ const blankToNull = (max: number) =>
     .transform((v) => (v ? v : null));
 
 /** "advance" must name a receipt voucher with that much advance left (the database checks it). */
-export const PAYMENT_MODES = ["cash", "upi", "card", "bank_transfer", "credit", "advance"] as const;
+export const PAYMENT_MODES = ["cash", "upi", "card", "bank_transfer", "credit", "advance", "store_credit"] as const;
 
 export const saleLineSchema = z.object({
   /** Null for a free-text line that is not in the product master. */

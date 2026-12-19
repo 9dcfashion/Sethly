@@ -194,6 +194,7 @@ export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = {
   bank_transfer: "Bank transfer",
   credit: "Credit (to be paid)",
   advance: "Advance paid earlier",
+  store_credit: "Credit note",
 };
 
 function clean(value: string | null | undefined): string | null {
@@ -396,7 +397,8 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
   // ── Payments ──────────────────────────────────────────────────────────────
   const payments: InvoiceViewPayment[] = bundle.payments.map((p) => ({
     mode: p.mode,
-    label: PAYMENT_MODE_LABELS[p.mode] ?? p.mode,
+    // "Credit note ACN/2627/00004": the slip says which credit note paid (exchange / store credit).
+    label: p.mode === "store_credit" && clean(p.reference) ? `Credit note ${clean(p.reference)}` : (PAYMENT_MODE_LABELS[p.mode] ?? p.mode),
     amountPaise: p.amount_paise,
     reference: clean(p.reference),
     date: formatDate(p.received_on),
