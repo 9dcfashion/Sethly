@@ -79,6 +79,7 @@ export function OrdersBoard({
   can,
   reserved = {},
   top,
+  extraActions,
 }: {
   outlet: BoardOutlet;
   orders: ActiveOrder[];
@@ -91,6 +92,8 @@ export function OrdersBoard({
   reserved?: Record<string, string>;
   /** Shown under the buttons (today's bookings, components/advances/bookings-strip). */
   top?: React.ReactNode;
+  /** Swiggy / Zomato buttons and the delivery board link (components/channels). */
+  extraActions?: React.ReactNode;
 }) {
   const router = useAppRouter();
   const online = useOnline();
@@ -169,6 +172,7 @@ export function OrdersBoard({
           <NotebookPen className="size-4" aria-hidden />
           Order with details
         </Link>
+        {extraActions}
       </div>
 
       {top}

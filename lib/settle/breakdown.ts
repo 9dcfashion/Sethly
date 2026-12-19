@@ -36,6 +36,10 @@ export interface BillBreakdown {
   compValuePaise: number;
   /** Tax by GST rate (printed under the total). */
   rates: RateSummaryRow[];
+  /** Packing and delivery charges (lib/channels), before GST. */
+  chargesPaise: number;
+  /** App order (section 9(5)): value on which the app pays the GST, none charged here. */
+  operatorTaxedPaise: number;
 }
 
 export function billBreakdown(bill: OrderBill): BillBreakdown {
@@ -62,6 +66,8 @@ export function billBreakdown(bill: OrderBill): BillBreakdown {
     compCount: bill.compCount,
     compValuePaise: bill.compValuePaise,
     rates: summariseByRate(computed.lines).filter((r) => r.cgstPaise + r.sgstPaise + r.igstPaise + r.cessPaise > 0),
+    chargesPaise: bill.chargesPaise ?? 0,
+    operatorTaxedPaise: computed.lines.reduce((sum, line, i) => sum + (bill.operatorTaxed?.[i] ? line.taxablePaise : 0), 0),
   };
 }
 

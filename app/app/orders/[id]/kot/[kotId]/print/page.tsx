@@ -8,6 +8,7 @@ import { formatMobile } from "@/lib/gst";
 import { buildKotView } from "@/lib/orders/kot";
 import { loadFoodTypes, loadPersonName } from "@/lib/orders/queries";
 import { loadOrder, loadStations } from "@/lib/restaurant/queries";
+import { loadOrderChannelNames } from "@/lib/channels/queries";
 import { MarkKotPrinted } from "./mark-printed";
 
 export const metadata: Metadata = {
@@ -42,10 +43,11 @@ export default async function KotPrintPage({
   if (!detail || !kot) notFound();
   const items = detail.items.filter((i) => i.kot_id === kot.id);
 
-  const [stations, foodTypes, staffName] = await Promise.all([
+  const [stations, foodTypes, staffName, channel] = await Promise.all([
     loadStations(ctx, { includeInactive: true }),
     loadFoodTypes(ctx, items.map((i) => i.product_id)),
     loadPersonName(ctx, kot.created_by),
+    loadOrderChannelNames(ctx, detail.order),
   ]);
 
   const view = buildKotView({
@@ -57,6 +59,7 @@ export default async function KotPrintPage({
     foodTypes,
     staffName,
     formatPhone: formatMobile,
+    channel,
   });
 
   const requested = first(sp.format);

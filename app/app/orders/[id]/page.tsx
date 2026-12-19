@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { navModeOf } from "@/components/app/nav";
+import { OrderChannelBar } from "@/components/channels/order-channel-bar";
 import { OrderScreen } from "@/components/orders/order-screen";
+import { loadOrderOnline } from "@/lib/channels/order-bar";
 import { requirePage } from "@/lib/auth/context";
 import { loadShelfCatalog } from "@/lib/both/load";
 import { loadOrder, loadOrderMenu } from "@/lib/restaurant/queries";
@@ -23,10 +25,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   // A shop-and-café counter also sells shelf goods on the order (one bill, one payment).
   const both = navModeOf(ctx.business.business_type, orderOutlet.kind) === "both";
   const running = order.status === "open" || order.status === "billed" || order.status === "pending";
-  const [menu, shelf] = await Promise.all([
+  const [baseMenu, shelf] = await Promise.all([
     activeMenu && order.outlet_id === activeId ? activeMenu : loadOrderMenu(ctx, order.outlet_id),
     both && running ? loadShelfCatalog(ctx, order.outlet_id) : null,
   ]);
+  // App orders and own deliveries (lib/channels): app prices on the menu, and their strip.
+  const online = await loadOrderOnline(ctx, detail, baseMenu, orderOutlet.name, orderOutlet.kot_print_enabled);
+  const menu = online.menu;
 
   return (
     <OrderScreen
@@ -44,6 +49,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         askManager: ctx.can("orders.take") && !ctx.can("orders.void"),
       }}
       shelf={shelf ? { catalog: shelf, allowNegativeStock: ctx.business.allow_negative_stock } : null}
+      banner={online.bar ? <OrderChannelBar {...online.bar} /> : null}
     />
   );
 }

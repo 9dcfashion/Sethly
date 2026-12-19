@@ -1,6 +1,8 @@
 import { BookingsStrip } from "@/components/advances/bookings-strip";
+import { AppOrderButtons } from "@/components/channels/app-order-buttons";
 import { OrdersBoard } from "@/components/orders/orders-board";
 import { loadBoardBookings } from "@/lib/advances/queries";
+import { loadBrands, loadChannels } from "@/lib/channels/queries";
 import { requirePage, type AppContext } from "@/lib/auth/context";
 import { loadWaitingOrders } from "@/lib/orders/queries";
 import { loadActiveOrders, loadTables } from "@/lib/restaurant/queries";
@@ -34,11 +36,13 @@ export default async function OrdersPage() {
   const outlet = ctx.outlet;
   if (!outlet || outlet.kind !== "restaurant") return null;
 
-  const [orders, floor, guestUnsent, bookings] = await Promise.all([
+  const [orders, floor, guestUnsent, bookings, apps, brands] = await Promise.all([
     loadActiveOrders(ctx, outlet.id),
     loadTables(ctx, outlet.id),
     loadGuestUnsent(ctx, outlet.id),
     loadBoardBookings(ctx, outlet.id),
+    loadChannels(ctx),
+    loadBrands(ctx),
   ]);
   const waiting = await loadWaitingOrders(
     ctx,
@@ -71,6 +75,14 @@ export default async function OrdersPage() {
       can={{ settle: ctx.can("sales.create"), manageTables: ctx.can("tables.manage") }}
       reserved={bookings.reserved}
       top={<BookingsStrip bookings={bookings.bookings} canSeat={ctx.can("orders.take")} />}
+      extraActions={
+        <AppOrderButtons
+          outletId={outlet.id}
+          apps={apps.map((a) => ({ id: a.id, name: a.name }))}
+          brands={brands.map((b) => ({ id: b.id, name: b.name, color: b.color }))}
+          deliveries
+        />
+      }
     />
   );
 }

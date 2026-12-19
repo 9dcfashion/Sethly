@@ -43,7 +43,11 @@ const ORDER_COLUMNS =
   "id, business_id, outlet_id, order_date, order_no, order_type, channel, status, table_id, guests, customer_id, " +
   "customer_name, customer_phone, delivery_address, note, discount, service_charge_percent, captain_id, ready_at, " +
   "handed_over_at, billed_at, settled_at, payment_claimed_at, cancelled_at, cancelled_by, cancel_reason, public_token, " +
-  "client_uuid, created_by, created_at, updated_at";
+  "client_uuid, created_by, created_at, updated_at, " +
+  // Online orders and own delivery (lib/channels).
+  "sales_channel_id, channel_order_ref, tax_by_operator, brand_id, packing_charge_paise, delivery_charge_paise, " +
+  "expected_compensation_paise, written_off_paise, rider_id, collect_mode, pay_with_paise, dispatched_at, delivered_at, " +
+  "refused_at, rider_handover_id";
 
 const ITEM_COLUMNS =
   "id, order_id, business_id, outlet_id, product_id, name, variant_label, unit_price_paise, price_includes_tax, gst_rate, " +
@@ -106,6 +110,10 @@ function toOrder(row: Raw): OrderRow {
     guests: numOrNull(r.guests),
     discount: toDiscount(r.discount),
     service_charge_percent: num(r.service_charge_percent),
+    tax_by_operator: r.tax_by_operator === true,
+    packing_charge_paise: num(r.packing_charge_paise),
+    delivery_charge_paise: num(r.delivery_charge_paise),
+    pay_with_paise: numOrNull(r.pay_with_paise),
   };
 }
 
@@ -413,7 +421,8 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
     .select(
       "id, order_id, kot_id, name, variant_label, quantity, unit_code, modifiers, note, status, station_id, sent_at, ready_at, created_at, " +
         "kot:kots!kot_id(id, kot_no, created_at), " +
-        "order:orders!order_id(id, order_no, order_type, channel, status, table_id, customer_name, note)",
+        "order:orders!order_id(id, order_no, order_type, channel, status, table_id, customer_name, note, channel_order_ref, " +
+        "sales_channel:sales_channels!sales_channel_id(name), brand:brands!brand_id(name))",
     )
     .eq("business_id", ctx.business.id)
     .eq("outlet_id", outletId)
@@ -442,7 +451,12 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
     sent_at: string | null;
     ready_at: string | null;
     kot: { id: string; kot_no: number; created_at: string } | null;
-    order: Pick<OrderRow, "id" | "order_no" | "order_type" | "channel" | "status" | "table_id" | "customer_name" | "note"> | null;
+    order:
+      | (Pick<OrderRow, "id" | "order_no" | "order_type" | "channel" | "status" | "table_id" | "customer_name" | "note" | "channel_order_ref"> & {
+          sales_channel?: { name: string } | null;
+          brand?: { name: string } | null;
+        })
+      | null;
   }
 
   const tickets = new Map<string, KitchenTicket>();
@@ -464,6 +478,7 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
         age_minutes: Math.max(0, Math.floor((now - Date.parse(row.kot.created_at)) / 60_000)),
         items: [],
         all_ready: true,
+        channel_label: kitchenChannelLabel(row.order),
       };
       tickets.set(row.kot.id, ticket);
     }
@@ -483,6 +498,14 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
     if (row.status !== "ready") ticket.all_ready = false;
   }
   return [...tickets.values()].sort((a, b) => compareText(a.created_at, b.created_at) || a.kot_no - b.kot_no);
+}
+
+/** "Swiggy 456789 · Biryani Bros" for an app order's ticket; null otherwise. */
+function kitchenChannelLabel(order: { channel_order_ref?: string | null; sales_channel?: { name: string } | null; brand?: { name: string } | null }): string | null {
+  const app = order.sales_channel?.name;
+  const ref = order.channel_order_ref;
+  const parts = [app ? `${app}${ref ? ` ${ref.length > 8 ? ref.slice(-6) : ref}` : ""}` : null, order.brand?.name ?? null].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 // ── Order screen menu ────────────────────────────────────────────────────────

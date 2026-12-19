@@ -17,6 +17,7 @@ export const AUDIT_GROUPS = [
   { value: "device", label: "POS devices" },
   { value: "business", label: "Business" },
   { value: "gst", label: "GST returns" },
+  { value: "channel", label: "Online orders and payouts" },
 ] as const;
 
 export const STAFF_AUDIT_GROUPS = ["member", "role"] as const;
@@ -55,6 +56,15 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "order.cancelled": "Order cancelled",
   "order.merged": "Orders merged",
   "order.rejected": "Guest order rejected",
+  "order.channel_opened": "App order entered (Swiggy, Zomato…)",
+  "order.channel_changed": "Order moved to another app",
+  "order.channel_cancelled": "App order cancelled after it came in",
+  "order.refused_at_door": "Delivery refused at the door",
+  "day.rider_handover": "Rider handed over the money",
+  "menu.delivery_charge": "Delivery charge changed",
+  "channel.payout_saved": "App payout recorded",
+  "channel.payout_settled": "App payout marked settled",
+  "channel.payout_reopened": "App payout opened again",
   "day.closed": "Day closed",
   "purchase.posted": "Purchase bill posted",
   "purchase.cancelled": "Purchase bill cancelled",
@@ -116,6 +126,9 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   loyalty_rewards: "Reward",
   gst_period_locks: "GST month",
   business_gst_settings: "GST settings",
+  outlets: "Outlet",
+  channel_payouts: "App payout",
+  rider_handovers: "Rider hand-over",
 };
 
 function humanise(text: string): string {

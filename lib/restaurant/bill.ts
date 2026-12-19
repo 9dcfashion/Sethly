@@ -79,7 +79,7 @@ export interface OrderBillLine {
   cess_rate: number;
 }
 
-export type BillLineKind = "dish" | "addon" | "comp" | "service_charge";
+export type BillLineKind = "dish" | "addon" | "comp" | "service_charge" | "charge";
 
 /** Where each line came from (same index as `lines`). */
 export interface BillLineSource {
@@ -112,6 +112,16 @@ export interface OrderBillOptions {
    * discount is then shared between the other bills only.
    */
   billDiscounts?: Readonly<Record<number, OrderDiscount | null | undefined>> | null;
+  /**
+   * Section 9(5): an app order whose GST the app pays (`orders.tax_by_operator`). Every
+   * restaurant-service line (dishes, add-ons, free dishes, charges) is billed with no GST;
+   * packed shelf goods keep their own rate. See lib/channels/gst.ts.
+   */
+  taxByOperator?: boolean;
+  /** `orders.packing_charge_paise`: on the first bill with items (or the whole order), never discounted. */
+  packingChargePaise?: number | null;
+  /** `orders.delivery_charge_paise`: like the packing charge. */
+  deliveryChargePaise?: number | null;
 }
 
 export interface OrderBill {
@@ -132,7 +142,17 @@ export interface OrderBill {
   compValuePaise: Paise;
   /** Order items on this bill (rows, not quantity). */
   itemCount: number;
+  /** Packing and delivery charges on this bill, before GST. */
+  chargesPaise: Paise;
+  /** Same index as `lines`: GST on this line is paid by the app (section 9(5)), none is charged. */
+  operatorTaxed: boolean[];
 }
+
+/** Charge lines of an order, in print order (lib/invoices/view.ts prints them as charges). */
+export const ORDER_CHARGES = [
+  { key: "packingChargePaise", description: "Packing charge" },
+  { key: "deliveryChargePaise", description: "Delivery charge" },
+] as const;
 
 /** Void items are gone; pending items (a QR order not yet accepted) are not part of any bill. */
 export function isBillableItem(item: Pick<BillItem, "status">): boolean {
@@ -162,7 +182,8 @@ export function serviceChargeGstRateFor(items: readonly Pick<BillItem, "gst_rate
 
 /** Options for an order, from the order row and the business, with the same tax position the server uses. */
 export function orderBillOptions(
-  order: Pick<OrderRow, "discount" | "service_charge_percent">,
+  order: Pick<OrderRow, "discount" | "service_charge_percent"> &
+    Partial<Pick<OrderRow, "tax_by_operator" | "packing_charge_paise" | "delivery_charge_paise">>,
   business: { gst_scheme: GstScheme; round_off_enabled: boolean },
   extra: Partial<OrderBillOptions> = {},
 ): OrderBillOptions {
@@ -172,6 +193,10 @@ export function orderBillOptions(
     isInterState: false,
     discount: order.discount,
     serviceChargePercent: order.service_charge_percent,
+    // Online orders (lib/channels): app orders and own deliveries. Set only when they apply.
+    ...(order.tax_by_operator === true ? { taxByOperator: true } : {}),
+    ...(Number(order.packing_charge_paise) > 0 ? { packingChargePaise: Number(order.packing_charge_paise) } : {}),
+    ...(Number(order.delivery_charge_paise) > 0 ? { deliveryChargePaise: Number(order.delivery_charge_paise) } : {}),
     ...extra,
   };
 }
@@ -470,6 +495,45 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
     }
   }
 
+  // ── Packing / delivery charges: on the first bill with items, never discounted, taxed like the food ──
+  let chargesPaise = 0;
+  const foodItems = selected.filter((i) => !i.is_shelf);
+  const firstBill = billNumbers(billable)[0];
+  if (selected.length > 0 && (billNo === null || billNo === firstBill)) {
+    // A menu priced with GST inside gets its charges the same way (₹30 delivery is ₹30 to the guest).
+    const inclusive = foodItems.length > 0 && foodItems.every((i) => i.price_includes_tax);
+    for (const charge of ORDER_CHARGES) {
+      const paise = Math.max(Math.floor(toNumber(opts[charge.key])), 0);
+      if (paise <= 0) continue;
+      lines.push(
+        manualLine(
+          {
+            description: charge.description,
+            quantity: "1",
+            unitPricePaise: paise,
+            gstRate: serviceChargeGstRateFor(foodItems),
+            priceIncludesTax: inclusive,
+            hsnCode: SERVICE_CHARGE_SAC,
+            unitCode: MANUAL_LINE_UNIT,
+          },
+          chargeTax,
+        ),
+      );
+      sources.push({ kind: "charge", itemId: null });
+      chargesPaise += paise;
+    }
+  }
+
+  // ── Section 9(5): the app pays GST on restaurant service; packed shelf goods keep their own GST ──
+  const operatorTaxed = lines.map((line, i) => {
+    if (!opts.taxByOperator) return false;
+    const goods = line.product_id !== null && shelfIds.has(sources[i].itemId ?? "");
+    if (goods) return false;
+    line.gst_rate = 0;
+    line.cess_rate = 0;
+    return true;
+  });
+
   const computed = computeInvoice({
     lines: engineLines(lines),
     billDiscountPaise: 0,
@@ -500,5 +564,7 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
     compCount,
     compValuePaise,
     itemCount: selected.length,
+    chargesPaise,
+    operatorTaxed,
   };
 }

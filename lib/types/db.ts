@@ -389,6 +389,14 @@ export interface SalesInvoice {
   pos_override_reason: string | null;
   is_inter_state: boolean;
   reverse_charge: boolean;
+  // Online channel and section 9(5) (migration 20261219090000, lib/channels/gst.ts).
+  sales_channel_id?: string | null;
+  channel_name?: string | null;
+  channel_order_ref?: string | null;
+  tax_by_operator?: boolean;
+  operator_gstin?: string | null;
+  operator_name?: string | null;
+  brand_id?: string | null;
   subtotal_paise: number;
   discount_paise: number;
   taxable_paise: number;

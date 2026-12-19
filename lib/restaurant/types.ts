@@ -94,6 +94,28 @@ export interface OrderRow {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  // Online orders and own delivery (migrations 20261219090000 / 090100, lib/channels).
+  /** The app it came in on (Swiggy, Zomato…); null = the restaurant's own order. */
+  sales_channel_id?: string | null;
+  /** The app's order number, printed on the KOT. */
+  channel_order_ref?: string | null;
+  /** Section 9(5): the app pays the GST on the food of this order. */
+  tax_by_operator?: boolean;
+  /** Cloud kitchen: the brand the order came in on. */
+  brand_id?: string | null;
+  packing_charge_paise?: number;
+  delivery_charge_paise?: number;
+  expected_compensation_paise?: number | null;
+  written_off_paise?: number | null;
+  rider_id?: string | null;
+  /** How the money comes in for a delivery: cash, rider_upi, upi, card, prepaid. */
+  collect_mode?: string | null;
+  /** The note the guest pays with (the rider carries the change). */
+  pay_with_paise?: number | null;
+  dispatched_at?: string | null;
+  delivered_at?: string | null;
+  refused_at?: string | null;
+  rider_handover_id?: string | null;
 }
 
 export interface OrderItemRow {
@@ -420,4 +442,6 @@ export interface KitchenTicket {
   items: KitchenTicketItem[];
   /** Every item on the ticket is ready. */
   all_ready: boolean;
+  /** App order: "Swiggy 456789 · Biryani Bros" (lib/channels). */
+  channel_label?: string | null;
 }
