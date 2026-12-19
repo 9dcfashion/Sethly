@@ -5,7 +5,7 @@ import { PrintNow } from "@/components/cash/print-now";
 import { requireContext } from "@/lib/auth/context";
 import { DENOMINATIONS, PAYMENT_MODE_WORDS, sourceLabel, variance } from "@/lib/cash/drawer";
 import { loadClosedDrawer, loadDrawerDay } from "@/lib/cash/queries";
-import type { DrawerSummary, ModeTotal, ShiftReport } from "@/lib/cash/types";
+import type { DrawerModes, DrawerSummary, ShiftReport } from "@/lib/cash/types";
 import { istDateString } from "@/lib/dates";
 import { loadDayClose } from "@/lib/day-close/queries";
 import { formatDayLabel, resolveCloseDate } from "@/lib/day-close/summary";
@@ -41,11 +41,17 @@ function Drawer({ drawer }: { drawer: DrawerSummary }) {
   );
 }
 
-function Modes({ modes }: { modes: ModeTotal[] }) {
+/** Money in by mode; then what was paid with an advance or a credit note (no money came in for it). */
+function Modes({ sales }: { sales: Pick<DrawerModes, "modes" | "settled"> | undefined }) {
+  const settled = sales?.settled ?? [];
   return (
     <>
-      {modes.map((m) => (
+      {(sales?.modes ?? []).map((m) => (
         <Row key={m.mode} label={PAYMENT_MODE_WORDS[m.mode] ?? m.mode} value={formatINR(m.amount_paise)} />
+      ))}
+      {settled.length > 0 ? <p className="mt-1">Paid earlier (no money in today):</p> : null}
+      {settled.map((m) => (
+        <Row key={`settled-${m.mode}`} label={PAYMENT_MODE_WORDS[m.mode] ?? m.mode} value={formatINR(m.amount_paise)} />
       ))}
     </>
   );
@@ -72,7 +78,7 @@ function ShiftBlock({ s }: { s: ShiftReport }) {
         {time(s.opened_at)} to {time(s.closed_at)}
       </p>
       <Drawer drawer={s.drawer} />
-      <Modes modes={s.sales?.modes ?? []} />
+      <Modes sales={s.sales} />
       {s.counted_cash_paise !== null ? (
         <>
           <Row label="Counted" value={formatINR(s.counted_cash_paise)} />
@@ -127,7 +133,7 @@ export default async function CashReportPage({ searchParams }: { searchParams: P
           <>
             <section>
               <h2 className="font-bold">Money in by mode</h2>
-              <Modes modes={(z?.drawer_modes ?? day.modes).modes} />
+              <Modes sales={z?.drawer_modes ?? day.modes} />
               <Row label={`Bills (${(z?.drawer_modes ?? day.modes).bill_count})`} value={formatINR((z?.drawer_modes ?? day.modes).bills_paise)} />
               {(z?.drawer_modes ?? day.modes).credit_paise > 0 ? (
                 <Row label="On tab / khata" value={formatINR((z?.drawer_modes ?? day.modes).credit_paise)} />

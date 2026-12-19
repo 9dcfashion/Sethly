@@ -72,6 +72,19 @@ describe("statement rows in plain words", () => {
   });
 });
 
+describe("store credit on the khata", () => {
+  it("names the store credit a return made and a bill it paid", () => {
+    expect(
+      describeRow({ ...base, kind: "store_credit", ref: "SCN/2627/00004", against: "S/2627/00031", note: "Used on bill S/2627/00040", debit_paise: 400_00 }),
+    ).toEqual({ title: "Store credit SCN/2627/00004", detail: "From the return on bill S/2627/00031 · Used on bill S/2627/00040" });
+    expect(describeRow({ ...base, kind: "store_credit_used", ref: "SCN/2627/00004", against: "S/2627/00040", credit_paise: 400_00 })).toEqual({
+      title: "Paid with store credit on bill S/2627/00040",
+      detail: "SCN/2627/00004",
+    });
+    expect(modeWords("cash,store_credit")).toBe("Cash + Store credit");
+  });
+});
+
 describe("WhatsApp messages", () => {
   const receipt = {
     shop: "Patil Kirana",

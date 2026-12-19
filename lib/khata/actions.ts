@@ -239,6 +239,7 @@ export async function khataStatusAction(input: unknown): Promise<ActionResult<Kh
       limitPaise: summary.credit_limit_paise === null ? null : Number(summary.credit_limit_paise),
       blockOverLimit: summary.block_over_limit,
       canOverride: ctx.can("khata.manage"),
+      outletId: ctx.outlet?.id ?? null,
       shopName: ctx.business.trade_name || ctx.business.legal_name,
     };
   });

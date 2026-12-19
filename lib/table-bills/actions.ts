@@ -108,6 +108,31 @@ export async function setBillDiscountAction(input: unknown): Promise<ActionResul
   });
 }
 
+const setBillDiscountApprovedSchema = setBillDiscountSchema.extend({ approval_id: uuid });
+
+/**
+ * A discount on one split bill above my limit, approved on the spot by a manager's PIN
+ * (lib/approvals, kind discount for this order). Any cashier can then take that bill.
+ */
+export async function setBillDiscountApprovedAction(input: unknown): Promise<ActionResult<undefined>> {
+  return runAction(setBillDiscountApprovedSchema, input, { perm: ["orders.take"] }, async (data, ctx) => {
+    const { error } = await ctx.supabase.rpc("set_bill_discount_approved", {
+      p_order_id: data.order_id,
+      p_bill_no: data.bill_no,
+      p_discount: data.discount,
+      p_approval_id: data.approval_id,
+    });
+    if (error) {
+      if (error.hint === "approval_invalid" || error.hint === "approval_used" || error.hint === "approval_expired") {
+        throw new ActionError(error.message || "Ask the manager again.");
+      }
+      throw rpcError(error, "Could not save the discount. Please try again.");
+    }
+    refreshOrders();
+    return undefined;
+  });
+}
+
 // ── Saved companies ─────────────────────────────────────────────────────────
 
 const findCompaniesSchema = z.object({ query: z.string().trim().min(2).max(60) });

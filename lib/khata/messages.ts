@@ -7,7 +7,7 @@ import { formatDate } from "@/lib/dates";
 import { formatINR } from "@/lib/money";
 import { RECEIPT_MODE_LABELS, type ReceiptMode, type StatementRow } from "./types";
 
-const MODE_WORDS: Record<string, string> = { ...RECEIPT_MODE_LABELS, credit: "Khata" };
+const MODE_WORDS: Record<string, string> = { ...RECEIPT_MODE_LABELS, credit: "Khata", advance: "Advance paid earlier", store_credit: "Store credit" };
 
 /** "cash,upi" → "Cash + UPI". */
 export function modeWords(modes: string | null | undefined): string {
@@ -58,6 +58,16 @@ export function describeRow(row: StatementRow): RowWords {
         ]
           .filter(Boolean)
           .join(" · ") || null,
+      };
+    case "store_credit":
+      return {
+        title: `Store credit ${row.ref ?? ""}`.trim(),
+        detail: [row.against ? `From the return on bill ${row.against}` : null, row.note].filter(Boolean).join(" · ") || null,
+      };
+    case "store_credit_used":
+      return {
+        title: `Paid with store credit${row.against ? ` on bill ${row.against}` : ""}`,
+        detail: row.ref,
       };
     case "bill_payment":
       return {

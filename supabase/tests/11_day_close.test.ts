@@ -241,9 +241,9 @@ describe("day_close_summary: the day's numbers", () => {
     expect(s.cancelled_bills).toEqual({ count: 1, total_paise: 3000 });
 
     expect(s.payments.modes).toEqual([
-      { mode: "cash", bills_paise: 52000, collections_paise: 10000, total_paise: 62000, count: 5 },
-      { mode: "upi", bills_paise: 58000, collections_paise: 0, total_paise: 58000, count: 2 },
-      { mode: "card", bills_paise: 10000, collections_paise: 0, total_paise: 10000, count: 1 },
+      { mode: "cash", bills_paise: 52000, collections_paise: 10000, advances_paise: 0, total_paise: 62000, count: 5 },
+      { mode: "upi", bills_paise: 58000, collections_paise: 0, advances_paise: 0, total_paise: 58000, count: 2 },
+      { mode: "card", bills_paise: 10000, collections_paise: 0, advances_paise: 0, total_paise: 10000, count: 1 },
     ]);
     expect(s.payments).toMatchObject({ received_paise: 130000, bills_paise: 120000, collections_paise: 10000 });
     expect(s.tabs).toEqual({ count: 1, total_paise: 15000 });
@@ -251,7 +251,7 @@ describe("day_close_summary: the day's numbers", () => {
     const refund = (await db.query<{ r: string }>(`select sum(refund_paise)::text as r from public.credit_notes where invoice_id = $1`, [billA])).rows[0];
     expect(Number(refund.r)).toBe(3000);
     expect(s.cash).toEqual({
-      bills_paise: 52000, collections_paise: 10000, received_paise: 62000, refunds_paise: 3000, expected_paise: 59000,
+      bills_paise: 52000, collections_paise: 10000, advances_paise: 0, tips_paise: 0, received_paise: 62000, refunds_paise: 3000, expected_paise: 59000,
     });
   });
 

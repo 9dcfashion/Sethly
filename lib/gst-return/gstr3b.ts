@@ -7,9 +7,10 @@ import type { GstReturnData, PurchaseSummary, TaxAmounts } from "./types";
  *   plus advances received and minus advances adjusted (services only).
  * - 3.1(c) nil rated / exempt: Table 8 totals.
  * - 3.2 inter-state supplies to unregistered persons, by place of supply (B2CL + inter-state B2CS).
- * - 4 ITC from posted purchase bills (by the vendor's bill date). Ineligible ITC (where
- *   purchase lines carry the flag) is shown in 4(A)(5) and reversed in 4(B)(1), as the
- *   current 3B instructions say.
+ * - 4 ITC from posted purchase bills (by the vendor's bill date), less suppliers' credit
+ *   notes for goods returned (dated in the month, as GSTR-2B nets them). Ineligible ITC
+ *   (where purchase lines carry the flag) is shown in 4(A)(5) and reversed in 4(B)(1), as
+ *   the current 3B instructions say.
  * - 5 inward supplies with no GST (composition, nil, exempt, unregistered vendors).
  * Supplies the app does not record yet (exports, reverse charge, e-commerce u/s 9(5),
  * non-GST supplies) are 0 and say so.
@@ -106,14 +107,22 @@ export function buildGstr3b(data: GstReturnData, gstr1: Gstr1): Gstr3b {
 
   // 4: ITC.
   const p: PurchaseSummary | null = data.purchases;
-  const all = p ? fromAmounts(p.itc) : zeroTax();
-  const ineligible = p ? fromAmounts(p.ineligible) : zeroTax();
+  const returned = p?.supplier_credit_notes ?? null;
+  const all = minus(p ? fromAmounts(p.itc) : zeroTax(), returned ? fromAmounts(returned.credit_notes) : zeroTax());
+  const ineligible = minus(p ? fromAmounts(p.ineligible) : zeroTax(), returned ? fromAmounts(returned.credit_notes_ineligible) : zeroTax());
+  const returnNote = returned && returned.count > 0
+    ? ` Less ${returned.count === 1 ? "1 supplier credit note" : `${returned.count} supplier credit notes`} for goods returned.`
+    : "";
+  const waitingNote = returned && returned.waiting_count > 0
+    ? ` ${returned.waiting_count === 1 ? "1 return is" : `${returned.waiting_count} returns are`} still waiting for the supplier's credit note: that GST comes off when it arrives.`
+    : "";
   const available: Row3b[] = [
     row("4A1", "(1) Import of goods"),
     row("4A2", "(2) Import of services"),
     row("4A3", "(3) Inward supplies liable to reverse charge (other than 1 & 2)"),
     row("4A4", "(4) Inward supplies from ISD"),
-    row("4A5", "(5) All other ITC", all, p ? "From purchase bills dated in this month. Claim only what also shows in your GSTR-2B." : undefined),
+    row("4A5", "(5) All other ITC", all,
+      p ? `From purchase bills dated in this month.${returnNote} Claim only what also shows in your GSTR-2B.${waitingNote}` : undefined),
   ];
   const reversed: Row3b[] = [
     row("4B1", "(1) As per Rules 38, 42 & 43 of CGST Rules and section 17(5)", ineligible,

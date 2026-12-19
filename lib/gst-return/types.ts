@@ -109,6 +109,19 @@ export interface PurchaseSummary {
   tax_without_gstin_bills: number;
   /** False until purchase lines carry an ITC-eligible flag: everything counts as eligible. */
   itc_flag_present: boolean;
+  /** Suppliers' credit notes for goods returned, dated in the month (gst_supplier_credit_notes). */
+  supplier_credit_notes?: SupplierCreditNotes | null;
+}
+
+/** Goods returned to suppliers: their credit notes lower the month's ITC (as GSTR-2B shows them). */
+export interface SupplierCreditNotes {
+  count: number;
+  credit_notes: TaxAmounts;
+  /** Part of credit_notes on lines whose ITC was not claimable (already in 4(B)(1)). */
+  credit_notes_ineligible: TaxAmounts;
+  /** Returns made by the month's end that have no supplier credit note yet. */
+  waiting_count: number;
+  waiting_tax_paise: number;
 }
 
 /** One row of the advances contract (Tables 11A / 11B). */

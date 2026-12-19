@@ -71,7 +71,7 @@ import { OfflineBanner } from "./offline-banner";
 import { DetailsDialog, MergeDialog, MoveTableDialog, NoteDialog } from "./order-dialogs";
 import { OrderPanel, type PanelHandlers, type PanelState } from "./order-panel";
 import { cancelSlipUrl } from "@/components/both/cancel-slip-url";
-import { closePrintWindow, kotPrintUrl, openBlankPrintWindow, showInPrintWindow } from "./print-window";
+import { closePrintWindow, kotPrintUrl, openBlankPrintWindow, openPrintView, showInPrintWindow } from "./print-window";
 import { REASONS, ReasonDialog } from "./reason-dialog";
 import { useNow, useOnline } from "./use-live";
 import { callAction, useOrderAction } from "./use-order-action";
@@ -848,12 +848,15 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
             const sent = rd.kind === "cancel" ? items.some((i) => i.status !== "void" && i.status !== "new" && i.status !== "pending") : true;
             if (rd.kind === "void" || rd.kind === "comp" || sent) {
               const item = rd.kind === "void" || rd.kind === "comp" ? rd.item : null;
-              const label = item ? `${formatQty(item.quantity)} × ${itemDisplayName(item)}` : title;
+              // A part cancel ("1 of 2 cappuccinos") keeps the rest of the line.
+              const part = !!item && rd.kind === "void" && voidQty < item.quantity;
+              const qty = item ? (part ? voidQty : item.quantity) : 0;
+              const label = item ? `${formatQty(qty)} × ${itemDisplayName(item)}` : title;
               void approval
                 .request(rd.kind === "void" ? "void_item" : rd.kind === "comp" ? "comp_item" : "cancel_order", {
                   outletId: order.outlet_id,
                   reason,
-                  amountPaise: item ? Math.round(Number(item.quantity) * item.unit_price_paise) : null,
+                  amountPaise: item ? Math.round(Number(qty) * item.unit_price_paise) : null,
                   documentType: item ? "order_item" : "order",
                   documentId: item ? item.id : order.id,
                   documentLabel: `#${order.order_no} · ${label}`,
@@ -867,11 +870,24 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
                 .then((granted) => {
                   if (!granted) return;
                   if (item && rd.kind === "void") {
-                    act.run(() => voidOrderItemApprovedAction({ item_id: item.id, reason, approval_id: granted.id }), {
-                      success: `${itemDisplayName(item)} cancelled (approved by ${granted.approverName})`,
-                      context: "item",
-                      onSuccess: closeDialog,
-                    });
+                    act.run(
+                      () => voidOrderItemApprovedAction({ item_id: item.id, reason, approval_id: granted.id, quantity: part ? String(qty) : null }),
+                      {
+                        success: `${part ? `${formatQty(qty)} × ` : ""}${itemDisplayName(item)} cancelled (approved by ${granted.approverName}). The kitchen sees it.`,
+                        context: "item",
+                        onSuccess: (data) => {
+                          closeDialog();
+                          // After the PIN the browser no longer allows a popup: the slip is one tap away.
+                          if (kotPrint && item.kot_id) {
+                            const url = cancelSlipUrl(order.id, data.void_item_id);
+                            toast.message("Print the cancel slip for the kitchen?", {
+                              action: { label: "Print slip", onClick: () => openPrintView(url, (u) => router.push(u)) },
+                              duration: 10_000,
+                            });
+                          }
+                        },
+                      },
+                    );
                   } else if (item) {
                     act.run(() => compOrderItemApprovedAction({ item_id: item.id, comp: true, reason, approval_id: granted.id }), {
                       success: `${itemDisplayName(item)} is free (approved by ${granted.approverName})`,

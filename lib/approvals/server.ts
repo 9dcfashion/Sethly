@@ -28,13 +28,16 @@ export function approvalCoversDiscount(approval: Pick<OrderDiscountApproval, "pe
  * The manager's approval for a running order's discount, when there is one that still
  * covers it: any cashier may then take payment for that order's bills (the posting
  * goes through `post_sales_invoice_approved`). Read with the service role because the
- * cashier settling may not be the one who asked.
+ * cashier settling may not be the one who asked. `billDiscounts`: discounts of split
+ * bills (lib/table-bills) the approval must cover too.
  */
 export async function findOrderDiscountApproval(
   ctx: Pick<AppContext, "business">,
   order: { id: string; discount: OrderDiscount },
+  billDiscounts: ReadonlyArray<OrderDiscount | undefined> = [],
 ): Promise<OrderDiscountApproval | null> {
-  if (!order.discount) return null;
+  const wanted = [order.discount, ...billDiscounts].filter((d): d is NonNullable<OrderDiscount> => !!d);
+  if (wanted.length === 0) return null;
   let admin: ReturnType<typeof createAdminClient>;
   try {
     admin = createAdminClient();
@@ -59,7 +62,7 @@ export async function findOrderDiscountApproval(
       amountPaise: row.amount_paise === null ? null : Number(row.amount_paise),
       approverName: null,
     };
-    if (approvalCoversDiscount(approval, order.discount)) return approval;
+    if (wanted.every((d) => approvalCoversDiscount(approval, d))) return approval;
   }
   return null;
 }

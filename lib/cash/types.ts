@@ -31,6 +31,16 @@ export interface ModeTotal {
   amount_paise: number;
 }
 
+/** Money in by mode (`drawer_modes()`): bills, khata receipts and advances taken. */
+export interface DrawerModes {
+  modes: ModeTotal[];
+  /** Paid with an advance or a credit note: no money came in for these. Missing in older snapshots. */
+  settled?: ModeTotal[];
+  bill_count: number;
+  bills_paise: number;
+  credit_paise: number;
+}
+
 export interface ShiftReport {
   id: string;
   shift_no: number;
@@ -49,7 +59,7 @@ export interface ShiftReport {
   denominations: NoteCounts | null;
   generated_at: string;
   drawer: DrawerSummary;
-  sales: { modes: ModeTotal[]; bill_count: number; bills_paise: number; credit_paise: number };
+  sales: DrawerModes;
 }
 
 export interface CashMovement {
@@ -138,7 +148,7 @@ export interface DrawerDay {
   float: { float_paise: number; source: "shift" | "carried" | "none"; carried_paise: number | null };
   drawer: DrawerSummary;
   entries: DrawerEntry[];
-  modes: { modes: ModeTotal[]; bill_count: number; bills_paise: number; credit_paise: number };
+  modes: DrawerModes;
   open_shift: ShiftReport | null;
   shifts: ShiftReport[];
   movements: CashMovement[];

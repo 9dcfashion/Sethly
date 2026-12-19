@@ -209,6 +209,24 @@ describe("buildGstr3b", () => {
     expect(out.itc.net).toMatchObject({ cgstPaise: 1_500_00, sgstPaise: 1_500_00 });
   });
 
+  it("takes suppliers' credit notes for goods returned off the month's ITC, and says what is still waiting", () => {
+    const d = sampleReturnData();
+    const tax = (cgst: number) => ({ igst_paise: 0, cgst_paise: cgst, sgst_paise: cgst, cess_paise: 0 });
+    d.purchases = {
+      ...d.purchases!,
+      itc_flag_present: true,
+      ineligible: tax(500_00),
+      supplier_credit_notes: { count: 2, credit_notes: tax(300_00), credit_notes_ineligible: tax(100_00), waiting_count: 1, waiting_tax_paise: 76_20 },
+    };
+    const out = buildGstr3b(d, buildGstr1(d));
+    const a5 = out.itc.available.find((r) => r.key === "4A5")!;
+    expect(a5).toMatchObject({ igstPaise: 1_800_00, cgstPaise: 1_700_00, sgstPaise: 1_700_00 });
+    expect(a5.note).toMatch(/Less 2 supplier credit notes for goods returned/);
+    expect(a5.note).toMatch(/1 return is still waiting for the supplier's credit note/);
+    expect(out.itc.reversed[0]).toMatchObject({ cgstPaise: 400_00, sgstPaise: 400_00 });
+    expect(out.itc.net).toMatchObject({ igstPaise: 1_800_00, cgstPaise: 1_300_00, sgstPaise: 1_300_00 });
+  });
+
   it("hides ITC for a role that cannot see purchases", () => {
     const d = sampleReturnData({ purchases: null });
     expect(buildGstr3b(d, buildGstr1(d)).itc.hidden).toBe(true);

@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 function rowHref(row: StatementRow): string | null {
   if (row.kind === "bill") return `/app/sales/${row.id}`;
-  if (row.kind === "return") return `/app/sales/credit-notes/${row.id}`;
+  if (row.kind === "return" || row.kind === "store_credit") return `/app/sales/credit-notes/${row.id}`;
   if (row.kind === "receipt") return `/app/khata/receipts/${row.id}`;
   return null;
 }

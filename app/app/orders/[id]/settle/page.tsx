@@ -31,13 +31,15 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
   if (!outlet) notFound();
 
   const billable = items.filter((i) => i.status !== "void");
-  const [foodTypes, paidInvoices, guest, advance, extras, discountApproval] = await Promise.all([
+  const [foodTypes, paidInvoices, guest, advance, [extras, discountApproval]] = await Promise.all([
     loadFoodTypes(ctx, billable.map((i) => i.product_id)),
     loadPaidInvoices(ctx, bills.map((b) => b.invoice_id)),
     loadGuest(ctx, order.customer_id),
     loadOrderAdvance(ctx, order.id),
-    loadTableBillExtras(ctx, order.id),
-    findOrderDiscountApproval(ctx, order),
+    // A manager's approval must cover the order discount and every split bill's own discount.
+    loadTableBillExtras(ctx, order.id).then(
+      async (x) => [x, await findOrderDiscountApproval(ctx, order, Object.values(x.billDiscounts))] as const,
+    ),
   ]);
 
   const settleOrder: SettleOrder = {

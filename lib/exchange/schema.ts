@@ -24,6 +24,8 @@ export const exchangeInputSchema = z
     /** How money left over is given back; null = keep it as store credit. */
     refund_mode: z.enum(REFUND_MODES).nullable(),
     override_reason: optionalText(200),
+    /** A manager's PIN approval (kind return_override) for a bill past the return window. */
+    approval_id: uuidOptional,
     note: optionalText(300),
     sale: saleInputSchema.nullable(),
   })
