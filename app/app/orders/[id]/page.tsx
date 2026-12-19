@@ -30,7 +30,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     both && running ? loadShelfCatalog(ctx, order.outlet_id) : null,
   ]);
   // App orders and own deliveries (lib/channels): app prices on the menu, and their strip.
-  const online = await loadOrderOnline(ctx, detail, baseMenu, orderOutlet.name);
+  const online = await loadOrderOnline(ctx, detail, baseMenu, orderOutlet.name, orderOutlet.kot_print_enabled);
   const menu = online.menu;
 
   return (

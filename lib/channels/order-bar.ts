@@ -19,6 +19,7 @@ export async function loadOrderOnline(
   detail: OrderDetail,
   menu: OrderMenu,
   outletName: string,
+  kotPrint = false,
 ): Promise<{ menu: OrderMenu; bar: ChannelBarProps | null }> {
   const { order, items } = detail;
   const delivery = order.order_type === "delivery";
@@ -31,7 +32,8 @@ export async function loadOrderOnline(
   const app = order.sales_channel_id ? (apps.find((a) => a.id === order.sales_channel_id) ?? null) : null;
   const pricedMenu = app ? applyChannelPricing(menu, { markupPercent: app.price_markup_percent, prices }) : menu;
   const active = apps.filter((a) => a.is_active);
-  if (!app && !delivery && (order.order_type === "dine_in" || active.length === 0)) return { menu: pricedMenu, bar: null };
+  // "Came on an app?" only on a counter / takeaway order not yet sent to the kitchen.
+  if (!app && !delivery && (order.order_type === "dine_in" || active.length === 0 || detail.kots.length > 0)) return { menu: pricedMenu, bar: null };
 
   let totalPaise = 0;
   try {
@@ -73,6 +75,7 @@ export async function loadOrderOnline(
     unsentCount: items.filter((i) => i.status === "new").length,
     items: live.map((i) => ({ quantity: formatQty(i.quantity), name: itemDisplayName(i) })),
     can: { settle: ctx.can("sales.create"), void: ctx.can("orders.void") },
+    kotPrint,
   };
   return { menu: pricedMenu, bar };
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Bike, Check, Loader2, MessageCircle, PackageCheck, Pencil, Printer, Smartphone, XCircle } from "lucide-react";
+import { closePrintWindow, kotPrintUrl, openBlankPrintWindow, showInPrintWindow } from "@/components/orders/print-window";
 import { ReasonDialog } from "@/components/orders/reason-dialog";
 import { useOrderAction } from "@/components/orders/use-order-action";
 import { Field } from "@/components/shared/field";
@@ -66,6 +67,8 @@ export interface ChannelBarProps {
   unsentCount: number;
   items: Array<{ quantity: string; name: string }>;
   can: { settle: boolean; void: boolean };
+  /** The outlet prints KOTs from this device: closing an app order with new dishes prints their KOT. */
+  kotPrint: boolean;
 }
 
 const NOTES = [500_00, 1000_00, 2000_00];
@@ -101,7 +104,7 @@ function Strip({ children, tone = "saffron" }: { children: React.ReactNode; tone
 
 // ── App order ────────────────────────────────────────────────────────────────
 
-function AppOrderBar({ order, app, brand, totalPaise, singleBill, itemCount, unsentCount, can }: ChannelBarProps & { app: NonNullable<ChannelBarProps["app"]> }) {
+function AppOrderBar({ order, app, brand, totalPaise, singleBill, itemCount, unsentCount, can, kotPrint }: ChannelBarProps & { app: NonNullable<ChannelBarProps["app"]> }) {
   const router = useAppRouter();
   const act = useOrderAction();
   const [dialog, setDialog] = useState<"packing" | "cancel" | null>(null);
@@ -112,10 +115,17 @@ function AppOrderBar({ order, app, brand, totalPaise, singleBill, itemCount, uns
   const stage = deliveryStage(order);
 
   function closeOrder() {
+    // New dishes go to the kitchen with the payment: open the KOT window inside the tap so the browser allows it.
+    const win = kotPrint && unsentCount > 0 ? openBlankPrintWindow() : null;
     act.run(() => settleChannelOrderAction({ order_id: order.id, bill_no: 1, expected_total_paise: totalPaise }), {
       success: (r) => `Order #${order.order_no} closed: bill ${r.invoiceNumber}, paid on ${app.name}${r.kot ? `. KOT #${r.kot.no} sent` : ""}`,
       // Still cooking: "Picked up" on the delivery board when the app's rider takes it.
-      onSuccess: () => router.push("/app/orders"),
+      onSuccess: (r) => {
+        if (r.kot && win) showInPrintWindow(win, kotPrintUrl(order.id, r.kot.id), (url) => router.push(url));
+        else closePrintWindow(win);
+        router.push("/app/orders");
+      },
+      onError: () => closePrintWindow(win),
     });
   }
 

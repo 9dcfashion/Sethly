@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildKotView, type KotInput } from "@/lib/orders/kot";
 import { computeOrderBill, orderBillOptions, type BillItem } from "@/lib/restaurant/bill";
 import type { OrderMenu } from "@/lib/restaurant/types";
 import { invoiceOperatorNote, operatorTaxNote } from "./gst";
@@ -216,6 +217,31 @@ describe("payouts", () => {
       ["999", "not_ours", 0, 90_00],
     ]);
     expect(summariseMatch(rows)).toMatchObject({ matched: 2, differs: 1, missing: 1, notOurs: 1, oursPaise: 1000_00, compensationPaise: 150_00 });
+  });
+});
+
+describe("app order KOT", () => {
+  const input: KotInput = {
+    order: { order_no: 7, order_type: "delivery", guests: null, note: null, customer_name: "Rahul", customer_phone: null, delivery_address: null },
+    tableName: null,
+    kot: { kot_no: 3, created_at: "2026-12-19T15:00:00.000Z" },
+    items: [{ id: "i", name: "Chicken biryani", variant_label: null, quantity: 2, modifiers: [], note: null, status: "sent", station_id: null, product_id: "p", created_at: "2026-12-19T14:59:00.000Z" }],
+    stations: new Map(),
+    foodTypes: new Map(),
+    staffName: null,
+  };
+
+  it("is called out by the app and its number, with the brand under it", () => {
+    const view = buildKotView({ ...input, channel: { name: "Swiggy", ref: "123456789", brand: "Biryani Bros" } });
+    expect(view.heading).toBe("SWIGGY 456789");
+    expect(view.channelLine).toBe("Swiggy order 123456789 · Biryani Bros");
+    expect(buildKotView({ ...input, channel: { name: "Zomato", ref: "Z77", brand: null } }).heading).toBe("ZOMATO Z77");
+  });
+
+  it("an ordinary delivery keeps its heading", () => {
+    const view = buildKotView(input);
+    expect(view.heading).toBe("DELIVERY #7");
+    expect(view.channelLine).toBeNull();
   });
 });
 
