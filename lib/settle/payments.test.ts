@@ -30,7 +30,7 @@ describe("planPayments: one mode", () => {
   });
 
   it("keeps the card or UPI reference, trimmed; cash and tab never carry one", () => {
-    const card = { ...emptyDraft("card"), references: { cash: "x", upi: "", card: "  4242 ", credit: "y" } };
+    const card = { ...emptyDraft("card"), references: { cash: "x", upi: "", card: "  4242 ", credit: "y", store_credit: "" } };
     expect(planPayments(10000, card, TAB_OK).payments).toEqual([{ mode: "card", amount_paise: 10000, reference: "4242" }]);
     const cash = { ...card, method: "cash" as const };
     expect(planPayments(10000, cash, TAB_OK).payments[0].reference).toBeNull();
@@ -102,7 +102,7 @@ describe("planPayments: split across modes", () => {
   it("starts a split with the whole amount on the mode that was chosen", () => {
     const draft = startSplit(emptyDraft("upi"), 128450);
     expect(draft.method).toBe("split");
-    expect(draft.amounts).toEqual({ cash: "", upi: "1284.50", card: "", credit: "" });
+    expect(draft.amounts).toEqual({ cash: "", upi: "1284.50", card: "", credit: "", store_credit: "" });
     expect(startSplit(draft, 1)).toBe(draft);
   });
 
@@ -119,7 +119,7 @@ describe("planPayments: split across modes", () => {
 
   it("goes back to one mode, keeping the cash received", () => {
     const back = chooseMethod({ ...split({ upi: "1" }), tendered: "500" }, "cash", 41200);
-    expect(back).toMatchObject({ method: "cash", tendered: "500", amounts: { cash: "", upi: "", card: "", credit: "" } });
+    expect(back).toMatchObject({ method: "cash", tendered: "500", amounts: { cash: "", upi: "", card: "", credit: "", store_credit: "" } });
   });
 });
 
@@ -175,5 +175,20 @@ describe("the amount filled in on a split follows what is typed", () => {
   it("empties when the other modes cover the bill", () => {
     const over = typeSplitAmount(startSplit(emptyDraft("cash"), 50000), "upi", "500", 50000);
     expect(over.amounts.cash).toBe("");
+  });
+});
+
+describe("store credit (a credit note) on a split", () => {
+  it("needs the credit note number, then goes as its own payment line", () => {
+    const draft = typeSplitAmount(startSplit(emptyDraft("cash"), 50000), "store_credit", "300", 50000);
+    expect(draft.amounts).toMatchObject({ cash: "200", store_credit: "300" });
+    expect(planPayments(50000, draft, TAB_OK).error).toBe("Enter the credit note number");
+    const withCode = { ...draft, references: { ...draft.references, store_credit: " ACN/2627/00004 " } };
+    const plan = planPayments(50000, withCode, TAB_OK);
+    expect(plan.ok).toBe(true);
+    expect(plan.payments).toEqual([
+      { mode: "cash", amount_paise: 20000, reference: null },
+      { mode: "store_credit", amount_paise: 30000, reference: "ACN/2627/00004" },
+    ]);
   });
 });

@@ -35,6 +35,8 @@ export interface InvoiceActionsProps {
     recordPayment: boolean;
     cancel: boolean;
     creditNote: boolean;
+    /** One-screen return or exchange (sales.exchange or sales.credit_note, plus sales.create). */
+    exchange?: boolean;
     shipment: boolean;
     managePublicLink: boolean;
   };
@@ -273,7 +275,13 @@ export function InvoiceActions(props: InvoiceActionsProps) {
           </Link>
         </Button>
       ) : null}
-      {!cancelled && can.creditNote ? (
+      {!cancelled && can.exchange ? (
+        <Button variant="outline" asChild>
+          <Link href={`/app/pos/exchange?bill=${invoiceId}`}>
+            <Undo2 aria-hidden /> Return / exchange
+          </Link>
+        </Button>
+      ) : !cancelled && can.creditNote ? (
         <Button variant="outline" asChild>
           <Link href={`/app/sales/${invoiceId}/credit-note`}>
             <Undo2 aria-hidden /> Issue credit note

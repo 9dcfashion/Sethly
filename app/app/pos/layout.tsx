@@ -1,4 +1,6 @@
-import { Store, UserRound } from "lucide-react";
+import Link from "next/link";
+import { Store, Undo2, UserRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { PosStatus } from "@/components/pos/offline-status";
 import { PosBackLink } from "@/components/pos/pos-back-link";
 import { PosOutletSwitcher } from "@/components/pos/pos-outlet-switcher";
@@ -28,6 +30,14 @@ export default async function PosLayout({ children }: { children: React.ReactNod
           )}
         </div>
         <div className="ml-auto flex min-w-0 items-center gap-2">
+          {ctx.can(["sales.exchange", "sales.credit_note"]) ? (
+            <Button variant="outline" size="xs" asChild>
+              <Link href="/app/pos/exchange" title="Take back items, or swap them for others, on one screen">
+                <Undo2 aria-hidden /> <span className="hidden sm:inline">Return / exchange</span>
+                <span className="sm:hidden">Return</span>
+              </Link>
+            </Button>
+          ) : null}
           <PosStatus businessId={ctx.business.id} outletId={ctx.outlet?.id ?? null} canDiscard={ctx.can("sales.cancel")} />
           <span className="hidden min-w-0 items-center gap-1.5 text-sm text-muted-foreground lg:flex">
             <UserRound className="size-4 shrink-0" aria-hidden />

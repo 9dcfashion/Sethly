@@ -12,7 +12,7 @@ const blankToNull = (max: number) =>
     .nullish()
     .transform((v) => (v ? v : null));
 
-export const PAYMENT_MODES = ["cash", "upi", "card", "bank_transfer", "credit"] as const;
+export const PAYMENT_MODES = ["cash", "upi", "card", "bank_transfer", "credit", "store_credit"] as const;
 
 export const saleLineSchema = z.object({
   /** Null for a free-text line that is not in the product master. */

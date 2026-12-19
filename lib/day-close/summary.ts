@@ -21,6 +21,8 @@ export const PAYMENT_MODE_NAMES: Readonly<Record<string, string>> = {
   upi: "UPI",
   card: "Card",
   bank_transfer: "Bank transfer",
+  // Paid with a credit note's balance: no money came in that day.
+  store_credit: "Credit note (no money in)",
 };
 
 export function paymentModeName(mode: string): string {

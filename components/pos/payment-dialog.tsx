@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { toDataURL } from "qrcode";
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
+import { StoreCreditTender } from "@/components/exchange/store-credit-tender";
+import { useOnline } from "@/components/settle/use-online";
 import { MoneyInput } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -23,6 +25,9 @@ const MODES: Array<{ mode: PaymentMode; label: string; reference?: string }> = [
   { mode: "bank_transfer", label: "Bank transfer", reference: "Transfer reference" },
   { mode: "credit", label: "Credit (pay later)" },
 ];
+
+/** The row list plus "Credit note" (store credit), which has its own row below them. */
+const ALL_MODES: Array<{ mode: PaymentMode; label: string }> = [...MODES, { mode: "store_credit", label: "Credit note" }];
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -46,7 +51,7 @@ export interface PayError {
   message: string;
 }
 
-const blank = (): Record<PaymentMode, string> => ({ cash: "", upi: "", card: "", bank_transfer: "", credit: "" });
+const blank = (): Record<PaymentMode, string> => ({ cash: "", upi: "", card: "", bank_transfer: "", credit: "", store_credit: "" });
 
 export function errorHelp(code: string): { hint: string; refresh?: boolean } {
   switch (code) {
@@ -136,8 +141,10 @@ function PaymentForm({
   const [sendWhatsapp, setSendWhatsapp] = useState(false);
   const [consent, setConsent] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const online = useOnline();
+  const [showCreditNote, setShowCreditNote] = useState(false);
 
-  const parsed = MODES.map(({ mode }) => {
+  const parsed = ALL_MODES.map(({ mode }) => {
     const text = amounts[mode].trim();
     const paise = text === "" ? 0 : rupeesToPaise(text);
     return { mode, paise, valid: paise !== null && paise >= 0 };
@@ -177,9 +184,22 @@ function PaymentForm({
     setFormError(null);
   }
 
+  /** Put store credit on the bill; cash filled in for the cashier shrinks to what is left. */
+  function putStoreCredit(code: string, amountPaise: number) {
+    const next = { ...amounts, store_credit: paiseToRupees(amountPaise) };
+    if (cashAuto) {
+      const others = ALL_MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), 0);
+      next.cash = total - others > 0 ? paiseToRupees(total - others) : "";
+    }
+    setAmounts(next);
+    setReferences({ ...references, store_credit: code });
+    setFormError(null);
+  }
+
   function submit() {
     if (posting) return;
     if (invalidAmount) return setFormError("Enter valid payment amounts");
+    if (paiseOf("store_credit") > 0 && !references.store_credit.trim()) return setFormError("Enter the credit note number");
     if (!check.ok) return setFormError(check.error);
     if (cashPaise > 0 && tenderedInvalid) return setFormError("Enter a valid cash amount received");
     if (cashPaise > 0 && settlement.shortPaise > 0) return setFormError(`Cash received is short by ${formatINR(settlement.shortPaise)}`);
@@ -251,7 +271,7 @@ function PaymentForm({
                       const next = { ...amounts, [mode]: e.target.value };
                       if (mode === "cash") setCashAuto(false);
                       else if (cashAuto) {
-                        const others = MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), 0);
+                        const others = ALL_MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), 0);
                         next.cash = total - others > 0 ? paiseToRupees(total - others) : "";
                       }
                       setAmounts(next);
@@ -291,6 +311,57 @@ function PaymentForm({
                 </div>
               );
             })}
+            {showCreditNote || paiseOf("store_credit") > 0 ? (
+              <div className="grid grid-cols-[6.5rem_minmax(0,1fr)_auto] items-start gap-2 sm:grid-cols-[7.5rem_8rem_minmax(0,1fr)_auto]">
+                <label htmlFor="pos-pay-store_credit" className="pt-2 text-sm font-medium">
+                  Credit note
+                </label>
+                <MoneyInput
+                  id="pos-pay-store_credit"
+                  disabled={!online}
+                  placeholder="0.00"
+                  value={amounts.store_credit}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => {
+                    const next = { ...amounts, store_credit: e.target.value };
+                    if (cashAuto) {
+                      const others = ALL_MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), 0);
+                      next.cash = total - others > 0 ? paiseToRupees(total - others) : "";
+                    }
+                    setAmounts(next);
+                    setFormError(null);
+                  }}
+                  className="h-9 text-right"
+                />
+                <div className="col-span-3 col-start-1 row-start-2 sm:col-span-1 sm:col-start-3 sm:row-start-1">
+                  <StoreCreditTender
+                    code={references.store_credit}
+                    onCode={(code) => setReferences({ ...references, store_credit: code })}
+                    onUse={putStoreCredit}
+                    customerId={customer?.id || null}
+                    phone={customer?.phone || null}
+                    online={online}
+                    stillToPayPaise={balanceFor("store_credit") + paiseOf("store_credit")}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tabIndex={-1}
+                  disabled={!online || balanceFor("store_credit") <= 0}
+                  onClick={() => addBalance("store_credit")}
+                  aria-label="Put the remaining amount on the credit note"
+                  className="col-start-3 row-start-1 sm:col-start-4"
+                >
+                  Balance
+                </Button>
+              </div>
+            ) : (
+              <Button type="button" variant="link" size="sm" className="justify-self-start px-0" onClick={() => setShowCreditNote(true)}>
+                Pay with a credit note (store credit)
+              </Button>
+            )}
             <p
               className={cn("tabular h-5 text-right text-sm font-medium", check.remainingPaise === 0 ? "text-emerald-700" : "text-destructive")}
               aria-live="polite"

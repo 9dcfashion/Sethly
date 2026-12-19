@@ -270,7 +270,7 @@ describe("system roles", () => {
     await addMember(db, legacy, cook, custom.kitchen);
     const before = await rolePerms(legacy.id);
     expect(before.captain).toBeUndefined();
-    expect(before.owner).toHaveLength(26);
+    expect(before.owner).toHaveLength(28); // 26 + the two exchange keys of a later migration
 
     await db.exec(backfill);
     await db.exec(backfill);
@@ -278,8 +278,8 @@ describe("system roles", () => {
     const fresh = await rolePerms(biz.id);
     const after = await rolePerms(legacy.id);
     expect(after).toEqual(fresh);
-    expect(after.owner).toHaveLength(35);
-    expect(after.manager).toHaveLength(33);
+    expect(after.owner).toHaveLength(37);
+    expect(after.manager).toHaveLength(35);
 
     const names = await db.query<{ id: string; name: string; is_system: boolean }>(
       `select id, name, is_system from public.roles where business_id = $1 order by name`,

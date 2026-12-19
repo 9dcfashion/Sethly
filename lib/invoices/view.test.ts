@@ -225,6 +225,20 @@ describe("buildInvoiceView", () => {
     expect(view.paidPaise).toBe(136000);
     expect(view.payments[0]).toMatchObject({ label: "UPI", reference: "UTR123", date: "12/11/2026" });
   });
+
+  it("names the credit note that paid part of an exchange bill, and counts it as paid", () => {
+    const view = buildInvoiceView(
+      fixtureBundle({
+        items: [fixtureItem(1, "intra")],
+        payments: [
+          { id: "p1", mode: "store_credit", amount_paise: 103900, reference: "ACN/2627/00001", is_collection: false, received_on: "2026-11-12" },
+          { id: "p2", mode: "upi", amount_paise: 196000, reference: null, is_collection: false, received_on: "2026-11-12" },
+        ],
+      }),
+    );
+    expect(view.payments.map((p) => p.label)).toEqual(["Credit note ACN/2627/00001", "UPI"]);
+    expect(view.paidPaise).toBe(299900);
+  });
 });
 
 const sheetOf = (options: FixtureOptions = {}) => buildInvoiceSheet(buildInvoiceView(fixtureBundle(options)));

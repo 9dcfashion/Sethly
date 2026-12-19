@@ -66,6 +66,10 @@ export async function submitSale(deps: SaleDeps, input: SaleInput): Promise<Subm
   });
 
   const queue = async (): Promise<SubmitSaleResult> => {
+    // Store credit is checked against its balance on the server; a queued bill could find it spent.
+    if (input.payments?.some((p) => p.mode === "store_credit")) {
+      return blocked("Paying with a credit note needs internet. Try again, or take the payment another way.");
+    }
     let saved: { row: QueueRow; created: boolean };
     try {
       saved = await repo.enqueueBill(outletId, input.client_uuid, date, (issue) => {

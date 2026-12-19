@@ -8,7 +8,7 @@ import { formatDate } from "@/lib/dates";
 import { amountInWords, displayHsn, formatMobile, formatRate, stateLabel } from "@/lib/gst";
 import { formatINR, formatQty } from "@/lib/money";
 import type { CreditNote, CreditNoteItem, SalesInvoice } from "@/lib/types/db";
-import { PAYMENT_MODE_LABELS } from "../../labels";
+import { CreditNoteSettlement } from "@/components/exchange/credit-note-settlement";
 import { PrintButton } from "./print-button";
 
 export const metadata = { title: "Credit note" };
@@ -177,17 +177,15 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
           <div className="grid content-start gap-3">
             <div>
               <h2 className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">How the customer gets the value back</h2>
-              <dl className="grid gap-1">
-                {note.adjusted_against_due_paise > 0 ? (
-                  <Line label="Set against the amount due on the bill" value={formatINR(note.adjusted_against_due_paise)} />
-                ) : null}
-                <Line
-                  label={note.refund_paise > 0 && note.refund_mode ? `Refunded by ${(PAYMENT_MODE_LABELS[note.refund_mode as keyof typeof PAYMENT_MODE_LABELS] ?? note.refund_mode).toLowerCase()}` : "Refunded"}
-                  value={formatINR(note.refund_paise)}
-                />
-              </dl>
+              <CreditNoteSettlement supabase={ctx.supabase} note={note} />
             </div>
-            <p className="text-muted-foreground">{note.restock ? "The returned items were put back into stock." : "The returned items were not put back into stock."}</p>
+            <p className="text-muted-foreground">
+              {note.restock && items.some((i) => (i as CreditNoteItem & { restocked?: boolean | null }).restocked === false)
+                ? "Items that can be sold again were put back into stock; damaged ones were not."
+                : note.restock
+                  ? "The returned items were put back into stock."
+                  : "The returned items were not put back into stock."}
+            </p>
             <p>{amountInWords(note.total_paise)}</p>
           </div>
           <dl className="grid content-start gap-1">

@@ -6,8 +6,11 @@
  */
 import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
 
-/** Payment modes on the settle screen. `credit` is shown as "Tab" (the guest pays later). */
-export const SETTLE_MODES = ["cash", "upi", "card", "credit"] as const;
+/**
+ * Payment modes on the settle screen. `credit` is shown as "Tab" (the guest pays later).
+ * `store_credit` (a credit note's balance) is offered under Split, with the credit note number.
+ */
+export const SETTLE_MODES = ["cash", "upi", "card", "credit", "store_credit"] as const;
 export type SettleMode = (typeof SETTLE_MODES)[number];
 
 /** One mode for the whole bill, or several (split across modes). */
@@ -18,12 +21,14 @@ export const SETTLE_MODE_LABELS: Record<SettleMode, string> = {
   upi: "UPI",
   card: "Card",
   credit: "Tab",
+  store_credit: "Credit note",
 };
 
 /** What the optional reference field asks for, per mode. */
 export const REFERENCE_HINTS: Partial<Record<SettleMode, string>> = {
   upi: "UPI reference",
   card: "Last 4 digits or slip number",
+  store_credit: "Credit note number",
 };
 
 /** saleInputSchema allows at most 10 payment lines and 100 characters of reference. */
@@ -51,7 +56,7 @@ export interface PaymentDraft {
   auto?: SettleMode | null;
 }
 
-const blank = (): Record<SettleMode, string> => ({ cash: "", upi: "", card: "", credit: "" });
+const blank = (): Record<SettleMode, string> => ({ cash: "", upi: "", card: "", credit: "", store_credit: "" });
 
 export function emptyDraft(method: PayMethod = "cash"): PaymentDraft {
   return { method, amounts: blank(), references: blank(), tendered: "" };
@@ -176,6 +181,9 @@ export function planPayments(totalPaise: number, draft: PaymentDraft, opts: { ta
   if (remainingPaise < 0) return result({ ...base, error: `${formatINR(-remainingPaise)} more than the bill` });
   if (payments.some((p) => p.mode === "credit") && !opts.tabAllowed) {
     return result({ ...base, error: "Enter the guest's name and mobile number to put this on a tab" });
+  }
+  if (payments.some((p) => p.mode === "store_credit" && !p.reference)) {
+    return result({ ...base, error: "Enter the credit note number" });
   }
   if (cashPaise > 0 && !tenderedValid) return result({ ...base, error: "Enter the cash received" });
   if (shortPaise > 0) return result({ ...base, error: `Cash received is short by ${formatINR(shortPaise)}` });

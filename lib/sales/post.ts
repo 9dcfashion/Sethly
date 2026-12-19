@@ -68,6 +68,16 @@ const HINT_CODES: Record<string, PostErrorCode> = {
   series_missing: "series_missing",
 };
 
+/**
+ * Post the bill through another RPC that takes the same payload plus extra keys
+ * and calls post_sales_invoice itself in the same transaction (the one-screen
+ * exchange: `post_exchange` with `exchange: {...}`).
+ */
+export interface PostInvoiceOptions {
+  rpc?: "post_exchange";
+  extra?: Record<string, unknown>;
+}
+
 export function hashDeviceKey(key: string): string {
   return createHash("sha256").update(key).digest("hex");
 }
@@ -90,7 +100,7 @@ function safeEqualHex(a: string, b: string): boolean {
  *
  * `data` must already be parsed with saleInputSchema.
  */
-export async function postInvoice(ctx: AppContext, data: SaleData, source: InvoiceSource): Promise<PostResult> {
+export async function postInvoice(ctx: AppContext, data: SaleData, source: InvoiceSource, opts: PostInvoiceOptions = {}): Promise<PostResult> {
   if (!ctx.can("sales.create")) {
     return { ok: false, code: "forbidden", message: "You are not allowed to create bills" };
   }
@@ -331,7 +341,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     whatsapp_opt_in: data.whatsapp_opt_in,
   };
 
-  const { data: result, error } = await admin.rpc("post_sales_invoice", { p_actor: ctx.user.id, p: payload });
+  const { data: result, error } = await admin.rpc(opts.rpc ?? "post_sales_invoice", { p_actor: ctx.user.id, p: { ...payload, ...opts.extra } });
   if (error) {
     const code = HINT_CODES[error.hint ?? ""] ?? (error.code === "42501" ? "forbidden" : error.code === "P0001" ? "invalid" : "server_error");
     if (code === "server_error") {

@@ -11,6 +11,9 @@ export const PERMISSIONS = [
   "sales.credit_note",
   "sales.discount",
   "sales.price_override",
+  // Returns and exchanges (20261219030100_exchange.sql)
+  "sales.exchange",
+  "sales.return_override",
   "products.view",
   "products.manage",
   "products.view_cost",
