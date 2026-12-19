@@ -98,6 +98,11 @@ export function istDateLabel(at: string | number | Date): string {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
+/** Today's and tomorrow's IST dates ("YYYY-MM-DD"), for the date chips. */
+export function todayAndTomorrow(now: number = Date.now()): { today: string; tomorrow: string } {
+  return { today: istDay(now), tomorrow: istDay(now + DAY_MS) };
+}
+
 /** "Today, 7:00 pm", "Tomorrow, 10:30 am", "Yesterday, 6:00 pm", "Sat 20 Dec, 7:00 pm". */
 export function dueLabel(dueAt: string, now: number = Date.now()): string {
   const day = istDay(dueAt);

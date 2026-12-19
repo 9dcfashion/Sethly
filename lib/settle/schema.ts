@@ -28,6 +28,8 @@ export const settleOrderBillSchema = z
     /** The total the cashier saw. When the order changed since, nothing is charged. */
     expected_total_paise: paise,
     payments: z.array(settlePaymentSchema).max(10, "Too many payments on one bill"),
+    /** Advance of the booking this order came from, used on this bill (lib/advances). The server checks it. */
+    advance_paise: paise.default(0),
     customer: z
       .object({ name: optionalText(100), phone: mobileOptional })
       .default({ name: null, phone: null }),
@@ -41,7 +43,7 @@ export const settleOrderBillSchema = z
     marketing_opt_in: z.boolean().default(false),
   })
   .superRefine((v, ctx) => {
-    const sum = v.payments.reduce((s, p) => s + p.amount_paise, 0);
+    const sum = v.payments.reduce((s, p) => s + p.amount_paise, 0) + v.advance_paise;
     if (sum !== v.expected_total_paise) {
       ctx.addIssue({ code: "custom", path: ["payments"], message: "The payments must add up to the bill total" });
     }

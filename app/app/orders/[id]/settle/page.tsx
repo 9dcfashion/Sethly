@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { RewardsPanel } from "@/components/loyalty/rewards-panel";
 import { SettleScreen } from "@/components/settle/settle-screen";
 import type { PaidInvoiceView, SettleOrder } from "@/components/settle/types";
+import { loadOrderAdvance } from "@/lib/advances/queries";
 import { requirePage } from "@/lib/auth/context";
 import { loadOrder } from "@/lib/restaurant/queries";
 import { loadFoodTypes, loadGuest, loadPaidInvoices } from "@/lib/settle/load";
@@ -27,10 +28,11 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
   if (!outlet) notFound();
 
   const billable = items.filter((i) => i.status !== "void");
-  const [foodTypes, paidInvoices, guest] = await Promise.all([
+  const [foodTypes, paidInvoices, guest, advance] = await Promise.all([
     loadFoodTypes(ctx, billable.map((i) => i.product_id)),
     loadPaidInvoices(ctx, bills.map((b) => b.invoice_id)),
     loadGuest(ctx, order.customer_id),
+    loadOrderAdvance(ctx, order.id),
   ]);
 
   const settleOrder: SettleOrder = {
@@ -68,6 +70,7 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
       invoices={invoices}
       foodTypes={foodTypes}
       guest={guest}
+      advance={advance ? { voucherNumber: advance.voucherNumber, availablePaise: advance.availablePaise, bookingNo: advance.bookingNo } : null}
       settings={{
         businessName: business.trade_name || business.legal_name,
         upiId: business.upi_id,

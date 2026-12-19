@@ -10,6 +10,7 @@ import { billNumbers, computeOrderBill, isBillableItem, orderBillOptions, type O
 import { itemDisplayName } from "@/lib/restaurant/labels";
 import { loadOrder } from "@/lib/restaurant/queries";
 import type { OrderDetail, OrderItemRow } from "@/lib/restaurant/types";
+import { loadOrderAdvance } from "@/lib/advances/queries";
 import { postInvoice } from "@/lib/sales/post";
 import { saleInputSchema } from "@/lib/validation/sales";
 import { SETTLE_GUEST_COLUMNS, findGuestByPhone, loadGuest, loadPaidInvoices, type SettleGuestRecord } from "./load";
@@ -229,6 +230,18 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
     whatsappOptIn: data.whatsapp_opt_in,
     notes: orderNotes(order, detail.table?.name),
   });
+  // A booking's advance (lib/advances) is the bill's first payment, by its receipt number.
+  if (data.advance_paise > 0 && !linkedBefore) {
+    const advance = await loadOrderAdvance(ctx, order.id);
+    let reference = advance?.voucherNumber ?? null;
+    if (!advance || advance.availablePaise < data.advance_paise || data.advance_paise > bill.totals.totalPaise) {
+      // A retry of a bill already posted (its advance is used): postInvoice hands that bill back.
+      const { data: earlier } = await ctx.supabase.from("sales_invoices").select("id").eq("client_uuid", String(key.data)).maybeSingle();
+      if (!earlier) throw new ActionError("The advance on this booking has changed. Reload the page and take the payment again.");
+      reference = null;
+    }
+    input.payments = [{ mode: "advance", amount_paise: data.advance_paise, reference }, ...(input.payments ?? [])];
+  }
   const parsed = saleInputSchema.safeParse(input);
   if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? "Please check the bill");
 

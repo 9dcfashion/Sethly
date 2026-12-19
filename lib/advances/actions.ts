@@ -3,12 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { ActionError, describeDbError, runAction, type ActionResult } from "@/lib/actions";
 import type { AppContext } from "@/lib/auth/context";
-import { chargesTax, GstEngineError } from "@/lib/gst";
+import { chargesTax, GstEngineError, normaliseMobile } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
 import { sendSoon } from "@/lib/notifications/send-soon";
 import { postInvoice } from "@/lib/sales/post";
 import { saleInputSchema } from "@/lib/validation/sales";
 import { ilikeTerm } from "@/lib/list";
+import { z } from "zod";
 import { billLines, buildBillSale, checkBalance, planBill, type BillLine } from "./bill";
 import { describeChanges, type ChangeSnapshot } from "./format";
 import { orderEstimate } from "./money";
@@ -401,5 +402,29 @@ export async function searchAdvanceProductsAction(input: unknown): Promise<Actio
       sale_price_paise: Number(p.sale_price_paise),
       is_menu_item: !!p.is_menu_item,
     }));
+  });
+}
+
+const lookupSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .max(20)
+    .transform((v) => normaliseMobile(v)),
+});
+
+/** A saved customer's name (and company details) from their mobile number, to fill the order form. */
+export async function lookupAdvanceCustomerAction(
+  input: unknown,
+): Promise<ActionResult<{ name: string; gstin: string | null; address: string | null } | null>> {
+  return runAction(lookupSchema, input, { perm: ["sales.create", "orders.take"] }, async ({ phone }, ctx) => {
+    if (!phone) return null;
+    const { data } = await ctx.supabase
+      .from("customers")
+      .select("name, gstin, address_line1")
+      .eq("business_id", ctx.business.id)
+      .eq("phone", phone)
+      .maybeSingle<{ name: string; gstin: string | null; address_line1: string | null }>();
+    return data ? { name: data.name, gstin: data.gstin, address: data.address_line1 } : null;
   });
 }
