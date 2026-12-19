@@ -25,7 +25,7 @@ import {
   type RateSummaryRow,
 } from "@/lib/gst";
 import { clearanceFor, type ClearanceMatch } from "@/lib/clearance/rules";
-import { Decimal } from "@/lib/money";
+import { Decimal, formatINR } from "@/lib/money";
 import { applyRetailPricing } from "@/lib/retail/pricing";
 import { offerPayload, syncRetailLine } from "@/lib/retail/catalog";
 import { serialIssue } from "@/lib/trade/serials";
@@ -573,6 +573,18 @@ export function computeCart(cartIn: CartState, ctx: PosContext): CartSummary {
     rateSummary: chargeTax ? summariseByRate(totals.lines) : [],
     itemCount: cart.lines.length,
   };
+}
+
+/**
+ * What goes in brackets after the bill's discount: the cashier's share as a % ("5%"),
+ * or "offers" when only offers gave it. Offers are not a % the cashier gave, so a bill
+ * with only an offer must not read "− ₹1,000.00 (0%)".
+ */
+export function discountNote(summary: Pick<CartSummary, "discountPercent" | "offerDiscountPaise">): string {
+  const offers = summary.offerDiscountPaise ?? 0;
+  if (offers <= 0) return `${summary.discountPercent}%`;
+  if (summary.discountPercent <= 0) return "offers";
+  return `offers ${formatINR(offers)} + ${summary.discountPercent}%`;
 }
 
 /** Everything that would stop this bill from being posted. Empty array = ready to pay. */

@@ -8,7 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { formatMobile, formatRate } from "@/lib/gst";
 import { mrpSavingsPaise } from "@/lib/invoices/savings";
 import { Decimal, formatINR, formatQty, paiseToRupees, rupeesToPaise } from "@/lib/money";
-import { exceedsStock, isDiscountSet, lineDiscountPaise, lineGrossPaise, type CartSummary } from "@/lib/pos/cart";
+import { discountNote, exceedsStock, isDiscountSet, lineDiscountPaise, lineGrossPaise, type CartSummary } from "@/lib/pos/cart";
 import type { CartIssue, CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { cn } from "@/lib/utils";
 import { OfferStrip, RetailLineInfo } from "@/components/retail/line-retail-info";
@@ -206,7 +206,7 @@ function Totals({ summary, ctx, lines }: { summary: CartSummary; ctx: PosContext
     <div className="grid gap-1 rounded-xl border bg-background p-3">
       <dl className="grid gap-1">
         <Row label="Items total" value={formatINR(totals.subtotalPaise)} />
-        {totals.discountPaise > 0 ? <Row label={`Discount (${summary.discountPercent}%)`} value={`− ${formatINR(totals.discountPaise)}`} /> : null}
+        {totals.discountPaise > 0 ? <Row label={`Discount (${discountNote(summary)})`} value={`− ${formatINR(totals.discountPaise)}`} /> : null}
         {summary.chargeTax ? <Row label="GST" value={formatINR(tax)} /> : null}
         {totals.roundOffPaise !== 0 ? <Row label="Round off" value={formatINR(totals.roundOffPaise)} /> : null}
         <Row label="Total" value={formatINR(totals.totalPaise)} strong />

@@ -4,7 +4,7 @@ import { AlertCircle, MapPin, Percent, UserRound } from "lucide-react";
 import { DOCUMENT_TITLES, formatRate, formatMobile } from "@/lib/gst";
 import { mrpSavingsPaise } from "@/lib/invoices/savings";
 import { formatINR } from "@/lib/money";
-import { isDiscountSet, type CartSummary } from "@/lib/pos/cart";
+import { discountNote, isDiscountSet, type CartSummary } from "@/lib/pos/cart";
 import type { CartIssue, CartState, PosContext } from "@/lib/pos/types";
 import { cn } from "@/lib/utils";
 import { KhataPosBadge } from "@/components/khata/khata-pos-badge";
@@ -136,7 +136,7 @@ export function BillSummary({
             <span className="text-muted-foreground">Discount</span>
           )}
           <span className={cn("tabular", totals.discountPaise > 0 && "text-emerald-700")}>
-            {totals.discountPaise > 0 ? `− ${formatINR(totals.discountPaise)} (${summary.discountPercent}%)` : formatINR(0)}
+            {totals.discountPaise > 0 ? `− ${formatINR(totals.discountPaise)} (${discountNote(summary)})` : formatINR(0)}
           </span>
         </div>
         {/* No note when there is no limit (the owner): only a real limit, or a problem with the discount. */}

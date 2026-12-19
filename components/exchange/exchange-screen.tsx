@@ -248,6 +248,8 @@ export function ExchangeScreen({
             options={[
               { value: "cash", label: "Cash" },
               { value: "upi", label: "UPI" },
+              // Back to the card it was paid with (a card refund); the database already takes it.
+              { value: "card", label: "Card" },
               { value: "store_credit", label: "Keep as store credit" },
             ]}
           />
@@ -427,7 +429,7 @@ function Done({ result, printFormat, onAgain }: { result: ExchangeResult; printF
 
         {result.refundPaise > 0 ? (
           <div className="rounded-xl bg-amber-50 px-4 py-3 text-amber-900">
-            <p className="text-sm font-medium">Give back by {refundLabel.toLowerCase()}</p>
+            <p className="text-sm font-medium">Give back by {refundLabel === "UPI" ? refundLabel : refundLabel.toLowerCase()}</p>
             <p className="tabular text-3xl font-semibold">{formatINR(result.refundPaise)}</p>
           </div>
         ) : result.customerPaysPaise > 0 ? (

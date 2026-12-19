@@ -378,6 +378,7 @@ function PaymentForm({
             {settings.trade ? (
               <ExtraTenders
                 trade={settings.trade}
+                defaultHsn={mainHsn(cart)}
                 remainingPaise={check.remainingPaise + (cashAuto ? cashPaise : 0)}
                 onChange={(next, problem) => {
                   setExtras(next);
@@ -570,4 +571,14 @@ export function PaymentDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** HSN of the bill's biggest line: an old TV taken against a new TV is the same kind of goods. */
+function mainHsn(cart: CartState): string | null {
+  let best: { hsn: string; value: number } | null = null;
+  for (const l of cart.lines) {
+    const value = l.unitPricePaise * Number(l.quantity);
+    if (l.hsnCode && (!best || value > best.value)) best = { hsn: l.hsnCode, value };
+  }
+  return best?.hsn ?? null;
 }

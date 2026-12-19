@@ -12,6 +12,7 @@ import {
   checkPayments,
   computeCart,
   customerFromRecord,
+  discountNote,
   emptyCart,
   exceedsStock,
   parseQuantity,
@@ -159,6 +160,12 @@ describe("discounts", () => {
     expect(computeCart(byPercent, ctx).totals.discountPaise).toBe(99_80);
     const byAmount = must(setLineDiscount(two(), product().id, { kind: "amount", paise: 50_00 }, ctx));
     expect(computeCart(byAmount, ctx).discountPercent).toBe(5.01);
+  });
+
+  it("describes an offer-only discount as offers, not 0%", () => {
+    expect(discountNote({ discountPercent: 5.01 })).toBe("5.01%");
+    expect(discountNote({ discountPercent: 0, offerDiscountPaise: 1000_00 })).toBe("offers");
+    expect(discountNote({ discountPercent: 2, offerDiscountPaise: 1000_00 })).toBe("offers ₹1,000.00 + 2%");
   });
 
   it("refuses a discount above the role limit, counting line and bill discounts together", () => {
