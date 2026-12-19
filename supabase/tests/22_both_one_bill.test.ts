@@ -274,6 +274,14 @@ describe("shelf goods on a café table order (C17)", () => {
     await rpc(cashier, "cancel_order", { p_order_id: order.id, p_reason: "Test done" }).catch(() => undefined);
   });
 
+  it("a cashier can cancel an order that holds only shelf goods (nothing went to the kitchen)", async () => {
+    const order = await openOrder(cashier);
+    await addShelf(cashier, order.id, [{ product_id: cola, quantity: 1 }]);
+    await rpc(cashier, "cancel_order", { p_order_id: order.id, p_reason: "Guest left" });
+    const r = await db.query<{ status: string }>(`select status from public.orders where id = $1`, [order.id]);
+    expect(r.rows[0].status).toBe("cancelled");
+  });
+
   it("a retry with the same request id adds nothing twice; a printed check is reopened", async () => {
     const order = await openOrder(cashier);
     await addDishes(cashier, order.id, [{ product_id: vegPuff, quantity: 1 }]);
