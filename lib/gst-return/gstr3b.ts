@@ -113,7 +113,7 @@ export function buildGstr3b(data: GstReturnData, gstr1: Gstr1): Gstr3b {
     row("4A2", "(2) Import of services"),
     row("4A3", "(3) Inward supplies liable to reverse charge (other than 1 & 2)"),
     row("4A4", "(4) Inward supplies from ISD"),
-    row("4A5", "(5) All other ITC", all),
+    row("4A5", "(5) All other ITC", all, p ? "From purchase bills dated in this month. Claim only what also shows in your GSTR-2B." : undefined),
   ];
   const reversed: Row3b[] = [
     row("4B1", "(1) As per Rules 38, 42 & 43 of CGST Rules and section 17(5)", ineligible,
