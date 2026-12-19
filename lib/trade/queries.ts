@@ -1,7 +1,7 @@
 import "server-only";
 import type { AppContext } from "@/lib/auth/context";
 import { ilikeTerm } from "@/lib/list";
-import { normaliseSerial } from "./serials";
+import { normaliseSerial, SERIAL_PATTERN } from "./serials";
 
 /** Loaders for the specialist-trade screens. All reads run as the user (RLS applies). */
 
@@ -77,7 +77,8 @@ function toHit(r: SerialRow, canSeeCost: boolean): SerialHit {
 /** Every piece whose serial or second IMEI is exactly `code`; else the ones that end with it (last 4-6 digits). */
 export async function findSerials(ctx: AppContext, code: string): Promise<SerialHit[]> {
   const s = normaliseSerial(code);
-  if (!s) return [];
+  // Only serial characters reach the filter below.
+  if (!s || !SERIAL_PATTERN.test(s)) return [];
   const canSeeCost = ctx.can("products.view_cost");
   const exact = await ctx.supabase
     .from("product_serials")

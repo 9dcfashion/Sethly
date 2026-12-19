@@ -7,6 +7,7 @@ import { chargesTax, computeInvoice } from "@/lib/gst";
 import { postInvoice } from "@/lib/sales/post";
 import { saleInputSchema } from "@/lib/validation/sales";
 import { marginLines, normaliseVoucherCode } from "./money";
+import { normaliseSerial } from "./serials";
 import { findSerials, type SerialHit } from "./queries";
 import {
   addSaleSerialSchema,
@@ -102,11 +103,16 @@ export async function serialsInStockAction(input: unknown) {
 /** One scanned code at the POS: a serial of a piece in stock here, as the product to add. */
 export async function scanSerialAtPosAction(input: unknown) {
   return runAction(findSerialSchema, input, { perm: "sales.create" }, async (data, ctx): Promise<{ productId: string; serial: string } | { error: string } | null> => {
-    const hits: SerialHit[] = await findSerials(ctx, data.code);
-    if (hits.length === 0) return null;
+    const found: SerialHit[] = await findSerials(ctx, data.code);
+    if (found.length === 0) return null;
+    const code = normaliseSerial(data.code);
+    const exact = found.filter((h) => h.serial === code || h.serial2 === code);
+    const hits = exact.length ? exact : found;
     const outletId = ctx.outlet?.id;
-    const here = hits.find((h) => h.status === "in_stock" && h.outlet_id === outletId && h.condition === "new");
-    if (here) return { productId: here.product_id, serial: here.serial };
+    const here = hits.filter((h) => h.status === "in_stock" && h.outlet_id === outletId && h.condition === "new");
+    // The last few digits are enough only when they point at one piece.
+    if (here.length > 1 && exact.length === 0) return { error: `${here.length} pieces in stock end with ${code}. Scan the full serial.` };
+    if (here.length) return { productId: here[0].product_id, serial: here[0].serial };
     const used = hits.find((h) => h.condition === "used" && h.status === "in_stock");
     if (used) return { error: `${used.serial} is a second-hand piece. Sell it from Serials & vouchers → Old items (GST on the margin only).` };
     const first = hits[0];
