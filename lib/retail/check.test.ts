@@ -58,6 +58,12 @@ describe("server re-check of retail bills", () => {
     ]);
   });
 
+  it("a till that missed an offer is not flagged; the bill just goes without it", () => {
+    const r = run([line({ discount_paise: 0, offer_discount_paise: 0 })]);
+    expect(r.offerPaise).toEqual([0]);
+    expect(r.offersChanged).toBe(false);
+  });
+
   it("an offer the server does not know is not an offer (counts as the cashier's discount)", () => {
     const r = run([line({})], []);
     expect(r.offerPaise).toEqual([0]);

@@ -86,7 +86,8 @@ export function checkRetailSale(args: {
   const offerPaise = lines.map((l, i) => {
     const claimed = Math.max(l.offer_discount_paise ?? 0, 0);
     const server = expected.perLine[String(i)] ?? 0;
-    if (claimed !== server) offersChanged = offersChanged || claimed > 0 || server > 0;
+    // Only a till that claimed an offer the server does not give is out of date (a missed offer is just not given).
+    if (claimed > 0 && claimed !== server) offersChanged = true;
     // Agreed in full, or nothing: a partial share would not match its recorded offers.
     return claimed >= server && server <= l.discount_paise ? server : 0;
   });

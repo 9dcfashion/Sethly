@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addProduct, buildSaleInput, cartIssues, computeCart, emptyCart, removeLine, setBillDiscount, setLineDiscount, setQuantity, syncCartWithCatalog } from "@/lib/pos/cart";
 import type { CartResult, CartState, CatalogProduct, PosContext } from "@/lib/pos/types";
 import { saleInputSchema } from "@/lib/validation/sales";
+import { checkRetailSale } from "./check";
 import { evaluateOffers, isOfferLive } from "./offers";
 import { applyRetailPricing } from "./pricing";
 import { buildScaleBarcode, ean13CheckDigit, netQuantity, parseScaleBarcode, quantityFromPrice } from "./scale";
@@ -476,5 +477,69 @@ describe("Offers on a style cover all its sizes", () => {
     // The cheapest (₹999) is free, spread over the three by price.
     expect(s.offerDiscountPaise).toBe(999_00);
     expect(s.totals.totalPaise).toBe(2098_00);
+  });
+});
+
+/** The till's sale payload, re-checked the way the server does it (lib/retail/check). */
+function serverAgrees(cart: CartState, ctx: PosContext, catalog: CatalogProduct[], offers: Offer[]) {
+  const summary = computeCart(cart, ctx);
+  const built = buildSaleInput(cart, ctx, [{ mode: "card", amountPaise: summary.totals.totalPaise, reference: "" }]);
+  if (!built.ok) throw new Error(built.error);
+  const data = saleInputSchema.parse(built.input);
+  const products = new Map(
+    catalog.map((p) => [p.id, { id: p.id, name: p.name, unit_code: p.unit_code, category_id: p.category_id ?? null, gst_slab: p.gst_slab ?? null, is_style: false, variant_of: p.style_id ?? null }]),
+  );
+  const check = checkRetailSale({ lines: data.lines, billDiscountPaise: data.bill_discount_paise, products, offers, today: TODAY, outletId: OUTLET, chargeTax: true });
+  return { data, check };
+}
+
+describe("the server agrees with the till (C04, D10, D15, D08)", () => {
+  it("D15: every offer share is confirmed and recorded", () => {
+    const coke = product({ name: "Coke", sale_price_paise: 70_00, gst_rate: 40 });
+    const bhujia = product({ name: "Bhujia", sale_price_paise: 55_00 });
+    const detergent = product({ name: "Detergent", sale_price_paise: 140_00, gst_rate: 18 });
+    const sugar = product({ name: "Sugar", sale_price_paise: 48_00 });
+    const butter = product({ name: "Butter", sale_price_paise: 285_00 });
+    const offers = [
+      offer({ name: "Pack", kind: "combo", comboItems: [{ productId: coke.id, quantity: 1 }, { productId: bhujia.id, quantity: 2 }], comboPricePaise: 170_00 }),
+      offer({ name: "B1G1", kind: "buy_get", buyQty: 1, getQty: 1, getPercent: 100, freeItem: "same", productIds: [detergent.id], fundedBy: "supplier" }),
+      offer({ name: "Sugar ₹1", kind: "bill_item", minBillPaise: 500_00, rewardProductId: sugar.id, rewardPricePaise: 1_00 }),
+    ];
+    const ctx = withOffers(offers);
+    const cart = build(ctx, [[coke, 1], [bhujia, 2], [detergent, 2], [butter, 1], [sugar, 1]]);
+    const { data, check } = serverAgrees(cart, ctx, [coke, bhujia, detergent, sugar, butter], offers);
+    expect(check.problems).toEqual([]);
+    expect(check.offersChanged).toBe(false);
+    expect(check.offerPaise).toEqual(data.lines.map((l) => l.offer_discount_paise));
+    expect(check.offerTotalPaise).toBe(10_00 + 140_00 + 47_00);
+  });
+
+  it("D10: the slab rates after the bill coupon pass the server's check", () => {
+    const kurta = product({ name: "Kurta", sale_price_paise: 2699_00, gst_slab: "apparel" });
+    const saree = product({ name: "Saree", sale_price_paise: 6500_00 });
+    const blazer = product({ name: "Blazer", sale_price_paise: 5499_00, gst_slab: "apparel" });
+    const jeans = product({ name: "Jeans", sale_price_paise: 1999_00, gst_slab: "apparel" });
+    const offers = [offer({ name: "₹1,000 off", kind: "bill_discount", minBillPaise: 10_000_00, discountPaise: 1000_00 })];
+    const ctx = withOffers(offers);
+    const cart = build(ctx, [[kurta, 1], [saree, 1], [jeans, 1], [blazer, 1]]);
+    const { data, check } = serverAgrees(cart, ctx, [kurta, saree, blazer, jeans], offers);
+    expect(data.lines.map((l) => Number(l.gst_rate))).toEqual([5, 5, 5, 18]);
+    expect(check.problems).toEqual([]);
+    expect(check.offerTotalPaise).toBe(1000_00);
+  });
+
+  it("D08: a box line is not an offer and needs no check", () => {
+    const goodDay = product({
+      name: "Good Day",
+      sale_price_paise: 30_00,
+      packs: [{ unitCode: "BOX", factor: 12, pricePaise: 340_00, mrpPaise: null, barcode: null, autoPack: true }],
+    });
+    const ctx = withOffers([]);
+    const { data, check } = serverAgrees(build(ctx, [[goodDay, 15]]), ctx, [goodDay], []);
+    expect(data.lines.map((l) => [l.unit_code, l.quantity, l.unit_price_paise])).toEqual([
+      ["BOX", "1", 340_00],
+      ["PCS", "3", 30_00],
+    ]);
+    expect(check.problems).toEqual([]);
   });
 });

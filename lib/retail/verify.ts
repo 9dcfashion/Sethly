@@ -28,8 +28,8 @@ export async function verifyRetailSale(args: {
           .eq("business_id", args.businessId)
           .in("id", ids)
       : Promise.resolve({ data: [], error: null }),
-    // Offers are only looked up when the till says it gave one, or a line could earn one.
-    claimsOffers || ids.length ? loadLiveOffers(admin, args.businessId) : Promise.resolve([]),
+    // Offers only matter when the till says it gave one (a share counts only up to what the server works out).
+    claimsOffers ? loadLiveOffers(admin, args.businessId) : Promise.resolve([]),
   ]);
   const products = new Map(
     ((productsResult.error ? [] : (productsResult.data ?? [])) as CheckProduct[]).map((p) => [p.id, p]),
