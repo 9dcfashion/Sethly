@@ -1,6 +1,7 @@
 /**
  * Permission keys. Mirrors the `permissions` table: seeded in the tenancy migration,
- * plus the restaurant and guest keys added by `20261208000100_restaurant_core.sql`.
+ * plus the restaurant and guest keys added by `20261208000100_restaurant_core.sql`
+ * and khata.manage from `20261219020000_khata_ledger.sql`.
  */
 export const PERMISSIONS = [
   "dashboard.view",
@@ -40,6 +41,8 @@ export const PERMISSIONS = [
   "guests.message",
   "loyalty.manage",
   "feedback.view",
+  // Khata (customer accounts)
+  "khata.manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
