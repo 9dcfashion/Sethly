@@ -77,6 +77,7 @@ export function OrdersBoard({
   waitingItems,
   guestUnsent = {},
   can,
+  extraActions,
 }: {
   outlet: BoardOutlet;
   orders: ActiveOrder[];
@@ -85,6 +86,8 @@ export function OrdersBoard({
   /** Order id → dishes guests added from the table QR that are not sent to the kitchen yet. */
   guestUnsent?: Record<string, number>;
   can: BoardPermissions;
+  /** Swiggy / Zomato buttons and the delivery board link (components/channels). */
+  extraActions?: React.ReactNode;
 }) {
   const router = useAppRouter();
   const online = useOnline();
@@ -162,6 +165,7 @@ export function OrdersBoard({
           <NotebookPen className="size-4" aria-hidden />
           Order with details
         </Link>
+        {extraActions}
       </div>
 
       {sections.waiting.length > 0 ? (

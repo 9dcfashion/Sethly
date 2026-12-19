@@ -163,6 +163,7 @@ export function BillPreview({
         ) : serviceOffer ? (
           <SummaryRow label="Service charge" value="Not added" tone="muted" action={serviceOffer} />
         ) : null}
+        {b.chargesPaise > 0 ? <SummaryRow label="Packing / delivery charge" value={formatINR(b.chargesPaise)} /> : null}
         {b.taxAddedPaise > 0 ? <SummaryRow label="GST added" value={formatINR(b.taxAddedPaise)} /> : null}
         {b.roundOffPaise !== 0 ? <SummaryRow label="Round off" value={signed(b.roundOffPaise)} tone="muted" /> : null}
       </div>
@@ -171,6 +172,11 @@ export function BillPreview({
         <span className="text-base font-semibold">Total</span>
         <span className="tabular text-2xl font-bold tracking-tight">{formatINR(b.totalPaise)}</span>
       </div>
+      {b.operatorTaxedPaise > 0 ? (
+        <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+          No GST charged on the food: the app pays it under section 9(5). Packed goods keep their GST.
+        </p>
+      ) : null}
       {b.taxPaise > 0 || b.compCount > 0 ? (
         <div className="grid gap-0.5 border-t px-4 py-2 text-xs text-muted-foreground">
           {b.taxPaise > 0 ? (

@@ -56,9 +56,12 @@ function ticketBadges(ticket: Pick<KdsTicket, "order_type" | "channel" | "table_
 function Badges({ ticket, className }: { ticket: KdsTicket; className?: string }) {
   const badges = ticketBadges(ticket);
   const guest = guestFirstName(ticket.customer_name);
-  if (badges.length === 0 && !guest) return null;
+  if (badges.length === 0 && !guest && !ticket.channel_label) return null;
   return (
     <span className={cn("flex flex-wrap items-center gap-1.5", className)}>
+      {ticket.channel_label ? (
+        <span className="rounded-md bg-saffron px-2 py-0.5 text-xs font-bold tracking-wide text-navy uppercase">{ticket.channel_label}</span>
+      ) : null}
       {badges.map((b) => (
         <span key={b} className="rounded-md bg-navy px-2 py-0.5 text-xs font-bold tracking-wide text-white uppercase">
           {b}

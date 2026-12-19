@@ -142,6 +142,7 @@ export function CheckSlip({
           <p className="thermal-small">  Optional. Ask us to remove it.</p>
         </>
       ) : null}
+      {b.chargesPaise > 0 ? <Row left="Packing / delivery" right={money(b.chargesPaise)} /> : null}
       {b.taxAddedPaise > 0 ? <Row left="GST added" right={money(b.taxAddedPaise)} /> : null}
       {b.roundOffPaise !== 0 ? <Row left="Round off" right={`${b.roundOffPaise > 0 ? "+" : ""}${money(b.roundOffPaise)}`} /> : null}
       <Rule />
@@ -151,6 +152,7 @@ export function CheckSlip({
       </div>
       <Rule />
 
+      {b.operatorTaxedPaise > 0 ? <p className="thermal-small">No GST charged on food: paid by the app (sec. 9(5)).</p> : null}
       {b.rates.length > 0 ? (
         <div className="thermal-small">
           <p className="thermal-bold">{b.taxIncludedPaise > 0 ? "GST included in the total" : "GST in the total"}</p>

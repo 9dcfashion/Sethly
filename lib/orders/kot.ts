@@ -45,6 +45,8 @@ export interface KotView {
   address: string | null;
   /** Dishes to make (sum of quantities). */
   itemTotal: string;
+  /** App order: "Swiggy order 123456789 · Biryani Bros" (lib/channels). Null otherwise. */
+  channelLine?: string | null;
 }
 
 export interface KotInput {
@@ -60,6 +62,8 @@ export interface KotInput {
   staffName: string | null;
   /** Formats a phone for print (injected to keep this free of display helpers). */
   formatPhone?: (phone: string) => string;
+  /** App order (lib/channels): the app, its order number and the brand it came in on. */
+  channel?: { name: string | null; ref: string | null; brand: string | null } | null;
 }
 
 /** The big line at the top of the slip: "TABLE T4", "TOKEN 12", "DELIVERY #7". */
@@ -112,8 +116,19 @@ export function buildKotView(input: KotInput): KotView {
   const guest = order.order_type === "dine_in" ? null : [order.customer_name?.trim(), phone].filter(Boolean).join(" · ") || null;
   const total = live.reduce((sum, i) => sum + Number(i.quantity), 0);
 
+  // An app order is called out by the app and its number ("SWIGGY 456789"), as the app's rider says it.
+  const channel = input.channel;
+  const appHeading = channel?.name
+    ? `${channel.name}${channel.ref ? ` ${channel.ref.length > 8 ? channel.ref.slice(-6) : channel.ref}` : ""}`.toUpperCase()
+    : null;
+  const channelLine =
+    channel && (channel.name || channel.brand)
+      ? [channel.name ? `${channel.name} order${channel.ref ? ` ${channel.ref}` : ""}` : null, channel.brand].filter(Boolean).join(" · ")
+      : null;
+
   return {
-    heading: kotHeading(order, input.tableName),
+    heading: appHeading ?? kotHeading(order, input.tableName),
+    channelLine,
     orderLine: parts.join(" · "),
     kotNo: kot.kot_no,
     time: formatClock(kot.created_at),

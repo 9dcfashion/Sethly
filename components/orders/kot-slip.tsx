@@ -45,6 +45,7 @@ export function KotSlip({ view }: { view: KotView }) {
       <p className="thermal-center thermal-title">Kitchen order ticket</p>
       <p className="kot-heading">{view.heading}</p>
       <p className="thermal-center thermal-bold">{view.orderLine}</p>
+      {view.channelLine ? <p className="thermal-center thermal-bold">{view.channelLine}</p> : null}
       <div className="thermal-rule" />
       <div className="thermal-row">
         <span className="thermal-bold">KOT #{view.kotNo}</span>

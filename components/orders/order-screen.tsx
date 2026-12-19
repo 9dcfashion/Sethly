@@ -121,6 +121,8 @@ export interface OrderScreenProps {
    * weight): handed over at once, never sent to the kitchen, paid on the same bill. Null elsewhere.
    */
   shelf?: { catalog: CatalogProduct[]; allowNegativeStock: boolean } | null;
+  /** App order or own delivery strip (components/channels), shown with the banners. */
+  banner?: React.ReactNode;
 }
 
 /**
@@ -129,7 +131,7 @@ export interface OrderScreenProps {
  * saved in order through one queue, so fast tapping never loses a dish and
  * "Send to kitchen" / "Pay" always wait for what is still being saved.
  */
-export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, can, shelf }: OrderScreenProps) {
+export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, can, shelf, banner }: OrderScreenProps) {
   const { order, items, kots, table } = detail;
   const router = useAppRouter();
   const online = useOnline();
@@ -654,6 +656,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
       {/* ── Banners ── */}
       <div className="shrink-0 space-y-2 empty:hidden [&>*]:mx-2 [&>*:first-child]:mt-2 sm:[&>*]:mx-3">
         <OfflineBanner online={online} />
+        {banner}
         {foreignOutlet ? (
           <Banner tone="amber">
             This order belongs to <strong>{foreignOutlet}</strong>. Switch to that outlet in the top bar to see changes from other devices.

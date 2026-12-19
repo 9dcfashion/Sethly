@@ -7,6 +7,7 @@ import { displayHsn, maskAccountNumber } from "@/lib/gst/validators";
 import { amountInWords } from "@/lib/gst/words";
 import { Decimal, formatQty, roundPaise } from "@/lib/money";
 import type { PaymentMode } from "@/lib/types/db";
+import { invoiceOperatorNote } from "@/lib/channels/gst";
 import type { InvoiceBundle } from "./types";
 
 export interface InvoiceViewParty {
@@ -498,7 +499,8 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
     bank: hasBank ? bankFields : null,
     upi,
 
-    notes: clean(invoice.notes),
+    // An app order says which app, and that the app pays the GST on the food (section 9(5)).
+    notes: [clean(invoice.notes), invoiceOperatorNote(invoice)].filter(Boolean).join(" · ") || null,
     terms: splitLines(business.invoice_terms),
     footer: clean(business.invoice_footer),
     declaration: business.gst_scheme === "composition" ? COMPOSITION_DECLARATION : null,

@@ -290,12 +290,13 @@ function Totals({ totals }: { totals: OrderTotals }) {
   // is shown as "Includes GST"; only GST added on top (the service charge, tax-exclusive prices) is a row.
   const b = billBreakdown(bill);
   const rows: Array<{ label: string; value: string; muted?: boolean }> = [];
-  if (b.discountPaise > 0 || b.serviceChargePaise > 0 || b.taxAddedPaise > 0) rows.push({ label: "Items", value: formatPrice(b.itemsPaise) });
+  if (b.discountPaise > 0 || b.serviceChargePaise > 0 || b.taxAddedPaise > 0 || b.chargesPaise > 0) rows.push({ label: "Items", value: formatPrice(b.itemsPaise) });
   if (b.compCount > 0) {
     rows.push({ label: `${b.compCount} free ${b.compCount === 1 ? "dish" : "dishes"}`, value: formatPrice(b.compValuePaise), muted: true });
   }
   if (b.discountPaise > 0) rows.push({ label: "Discount", value: `− ${formatPrice(b.discountPaise)}` });
   if (b.serviceChargePaise > 0) rows.push({ label: "Service charge", value: formatPrice(b.serviceChargePaise) });
+  if (b.chargesPaise > 0) rows.push({ label: "Packing / delivery", value: formatPrice(b.chargesPaise) });
   if (b.taxAddedPaise > 0) rows.push({ label: "GST", value: formatPrice(b.taxAddedPaise) });
   if (b.roundOffPaise !== 0) {
     rows.push({ label: "Round off", value: `${b.roundOffPaise > 0 ? "+" : "−"} ${formatPrice(Math.abs(b.roundOffPaise))}`, muted: true });
@@ -318,6 +319,7 @@ function Totals({ totals }: { totals: OrderTotals }) {
       {b.taxIncludedPaise > 0 ? (
         <p className="tabular text-right text-xs text-muted-foreground">Includes GST of {formatPrice(b.taxIncludedPaise)}</p>
       ) : null}
+      {b.operatorTaxedPaise > 0 ? <p className="text-right text-xs text-muted-foreground">No GST on the food: the app pays it (section 9(5)).</p> : null}
     </div>
   );
 }

@@ -442,4 +442,6 @@ export interface KitchenTicket {
   items: KitchenTicketItem[];
   /** Every item on the ticket is ready. */
   all_ready: boolean;
+  /** App order: "Swiggy 456789 · Biryani Bros" (lib/channels). */
+  channel_label?: string | null;
 }
