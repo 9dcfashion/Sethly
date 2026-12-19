@@ -1,6 +1,8 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { AppContext } from "@/lib/auth/context";
+import { clearanceAllowancePaise } from "@/lib/clearance/rules";
+import { loadClearanceRules } from "@/lib/clearance/server";
 import { istDateString } from "@/lib/dates";
 import {
   GstEngineError,
@@ -162,9 +164,18 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
   }
 
   // A friendly early check; the database enforces the same limit authoritatively.
-  if (!offline && totals.discountPaise > 0) {
+  // Discounts given by the owner's timed clearance rules do not count against the cashier's limit.
+  const clearancePaise =
+    !offline && totals.discountPaise > 0
+      ? clearanceAllowancePaise(
+          data.lines.map((l, i) => ({ productId: l.product_id, grossPaise: computedLines[i].grossPaise, lineDiscountPaise: l.discount_paise })),
+          await loadClearanceRules(ctx, data.outlet_id),
+          new Date(),
+        )
+      : 0;
+  if (!offline && totals.discountPaise - clearancePaise > 0) {
     const limit = ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) : 0;
-    const given = discountPercent(totals.discountPaise, totals.subtotalPaise);
+    const given = discountPercent(totals.discountPaise - clearancePaise, totals.subtotalPaise);
     if (given > limit) {
       return {
         ok: false,

@@ -75,3 +75,55 @@ create policy clearance_rules_delete on public.clearance_rules for delete to aut
 revoke all on public.clearance_rules from public, anon, authenticated;
 grant select, insert, update, delete on public.clearance_rules to authenticated;
 grant all on public.clearance_rules to service_role;
+
+-- ── Seam for post_sales_invoice ─────────────────────────────────────────────
+-- How much of a bill's line discounts the active clearance rules account for
+-- at p_at: on each covered line, the line discount up to the rule's percentage
+-- of quantity × unit price (the biggest rule wins). The same maths as
+-- lib/clearance/rules.ts → clearanceAllowancePaise, at minute resolution.
+-- p_items is the items array post_sales_invoice receives.
+--
+-- MERGE NOTE: post_sales_invoice (step 7, "Discount limit for the cashier's
+-- role") should compare (v_discount - clearance_allowance_paise(...)) with the
+-- role's limit, so a cashier with a 0 % limit can bill clearance items. This
+-- branch does not replace post_sales_invoice (other branches change it too).
+create or replace function public.clearance_allowance_paise(
+  p_business_id uuid,
+  p_outlet_id uuid,
+  p_items jsonb,
+  p_at timestamptz default now()
+)
+returns bigint
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  with clock as (
+    select (extract(hour from (p_at at time zone 'Asia/Kolkata')) * 60
+            + extract(minute from (p_at at time zone 'Asia/Kolkata')))::int as m
+  ),
+  items as (
+    select x.n, (x.i ->> 'product_id')::uuid as product_id,
+           coalesce((x.i ->> 'discount_paise')::bigint, 0) as disc,
+           round((x.i ->> 'quantity')::numeric * (x.i ->> 'unit_price_paise')::bigint) as gross
+    from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) with ordinality as x (i, n)
+    where jsonb_typeof(x.i) = 'object' and nullif(x.i ->> 'product_id', '') is not null
+  ),
+  covered as (
+    select it.n, it.disc, it.gross, max(r.percent_off) as pct
+    from items it
+    join public.products p on p.id = it.product_id and p.business_id = p_business_id
+    join public.clearance_rules r
+      on r.business_id = p_business_id and r.is_active
+     and (r.outlet_id is null or r.outlet_id = p_outlet_id)
+     and (select m from clock) between (extract(hour from r.starts_at) * 60 + extract(minute from r.starts_at))::int
+                                  and (extract(hour from r.ends_at) * 60 + extract(minute from r.ends_at))::int
+     and (it.product_id = any (r.product_ids) or p.variant_of = any (r.product_ids) or p.category_id = any (r.category_ids))
+    where it.disc > 0
+    group by it.n, it.disc, it.gross
+  )
+  select coalesce(sum(least(disc, round(gross * pct / 100))), 0)::bigint from covered;
+$$;
+
+revoke execute on function public.clearance_allowance_paise(uuid, uuid, jsonb, timestamptz) from public, anon, authenticated;

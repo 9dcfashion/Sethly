@@ -24,6 +24,7 @@ import {
   type PlaceOfSupplySource,
   type RateSummaryRow,
 } from "@/lib/gst";
+import { clearanceFor, type ClearanceMatch } from "@/lib/clearance/rules";
 import { Decimal } from "@/lib/money";
 import type { SaleInput } from "@/lib/validation/sales";
 import type {
@@ -151,7 +152,7 @@ function stockError(line: CartLine, ctx: PosContext): string | null {
     : `"${line.name}" is out of stock`;
 }
 
-function lineFromProduct(product: CatalogProduct, quantity: string): CartLine {
+function lineFromProduct(product: CatalogProduct, quantity: string, clearance: ClearanceMatch | null = null): CartLine {
   return {
     key: product.id,
     productId: product.id,
@@ -170,8 +171,18 @@ function lineFromProduct(product: CatalogProduct, quantity: string): CartLine {
     stock: product.stock,
     mrpPaise: product.mrp_paise ?? null,
     quantity,
-    discount: NO_DISCOUNT,
+    // A timed clearance rule (e.g. 50 % off after 8:30 pm) puts its discount on the line by itself.
+    discount: clearance ? { kind: "percent", percent: clearance.percent } : NO_DISCOUNT,
+    ...(clearance ? { clearance: { percent: clearance.percent, label: clearance.label } } : {}),
   };
+}
+
+/** The part of the line discounts that clearance rules gave: it does not count against the cashier's limit. */
+function clearanceDiscountPaise(lines: readonly CartLine[], lineDiscountsPaise: readonly number[]): number {
+  return lines.reduce(
+    (sum, l, i) => (l.clearance ? sum + Math.min(lineDiscountsPaise[i] ?? 0, percentOf(lineGrossPaise(l), l.clearance.percent)) : sum),
+    0,
+  );
 }
 
 /**
@@ -192,7 +203,7 @@ export function addProduct(cart: CartState, product: CatalogProduct, ctx: PosCon
   }
 
   if (cart.lines.length >= MAX_LINES) return fail(`A bill can have at most ${MAX_LINES} lines`);
-  const line = lineFromProduct(product, parsed.quantity);
+  const line = lineFromProduct(product, parsed.quantity, clearanceFor(ctx.clearance, product.id, ctx.now?.() ?? new Date()));
   const error = stockError(line, ctx);
   return error ? fail(error) : ok({ ...cart, lines: [...cart.lines, line] });
 }
@@ -333,10 +344,10 @@ export function lineDiscountPaise(line: Pick<CartLine, "quantity" | "unitPricePa
 
 function discountLimitError(cart: CartState, ctx: PosContext): string | null {
   const summary = computeCart(cart, ctx);
-  if (summary.totals.discountPaise === 0) return null;
+  if (summary.limitDiscountPaise === 0) return null;
   if (!ctx.canDiscount) return "You are not allowed to give discounts";
-  if (summary.discountPercent > ctx.maxDiscountPercent) {
-    return `Discount of ${summary.discountPercent}% is above your limit of ${ctx.maxDiscountPercent}%`;
+  if (summary.limitDiscountPercent > ctx.maxDiscountPercent) {
+    return `Discount of ${summary.limitDiscountPercent}% is above your limit of ${ctx.maxDiscountPercent}%`;
   }
   return null;
 }
@@ -456,8 +467,11 @@ export interface CartSummary {
   /** False for composition and unregistered businesses: no tax rows on the bill. */
   chargeTax: boolean;
   documentType: DocumentType;
-  /** Total discount as a percentage of the subtotal (what the role limit applies to). */
+  /** Total discount as a percentage of the subtotal. */
   discountPercent: number;
+  /** The discount the role limit applies to: everything except what clearance rules gave. */
+  limitDiscountPaise: number;
+  limitDiscountPercent: number;
   rateSummary: RateSummaryRow[];
   itemCount: number;
 }
@@ -507,6 +521,8 @@ export function computeCart(cart: CartState, ctx: PosContext): CartSummary {
       bosForExemptOnly: ctx.bosForExemptOnly,
     }),
     discountPercent: discountPercent(totals.discountPaise, totals.subtotalPaise),
+    limitDiscountPaise: Math.max(totals.discountPaise - clearanceDiscountPaise(cart.lines, lineDiscountsPaise), 0),
+    limitDiscountPercent: discountPercent(Math.max(totals.discountPaise - clearanceDiscountPaise(cart.lines, lineDiscountsPaise), 0), totals.subtotalPaise),
     rateSummary: chargeTax ? summariseByRate(totals.lines) : [],
     itemCount: cart.lines.length,
   };
@@ -522,13 +538,13 @@ export function cartIssues(cart: CartState, ctx: PosContext, summary: CartSummar
     if (error) issues.push({ code: "b2b_customer", message: error });
   }
 
-  if (summary.totals.discountPaise > 0) {
+  if (summary.limitDiscountPaise > 0) {
     if (!ctx.canDiscount) {
       issues.push({ code: "discount_not_allowed", message: "You are not allowed to give discounts" });
-    } else if (summary.discountPercent > ctx.maxDiscountPercent) {
+    } else if (summary.limitDiscountPercent > ctx.maxDiscountPercent) {
       issues.push({
         code: "discount_over_limit",
-        message: `Discount of ${summary.discountPercent}% is above your limit of ${ctx.maxDiscountPercent}%`,
+        message: `Discount of ${summary.limitDiscountPercent}% is above your limit of ${ctx.maxDiscountPercent}%`,
       });
     }
   }
@@ -700,7 +716,7 @@ export function buildSaleInput(cart: CartState, ctx: PosContext, payments: Payme
       : null,
     lines: cart.lines.map((l, i) => ({
       product_id: l.productId,
-      description: l.name,
+      description: l.clearance ? `${l.name.slice(0, 170)} (${l.clearance.label})` : l.name,
       hsn_code: l.hsnCode,
       quantity: l.quantity,
       unit_code: l.unitCode,

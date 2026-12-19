@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Boxes, CalendarClock, ChefHat, ClipboardCheck, Plus, Store } from "lucide-react";
+import { Boxes, CalendarClock, ChefHat, ClipboardCheck, Plus, Store, Tag } from "lucide-react";
 import { AdjustStockDialog } from "@/components/inventory/adjust-stock-dialog";
 import { OutletFilter } from "@/components/inventory/outlet-filter";
 import { ProductThumb } from "@/components/products/product-thumb";
@@ -180,6 +180,13 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                   <CalendarClock aria-hidden /> Expiry
                 </Link>
               </Button>
+              {canAddProduct ? (
+                <Button variant="outline" asChild>
+                  <Link href="/app/inventory/clearance">
+                    <Tag aria-hidden /> Clearance
+                  </Link>
+                </Button>
+              ) : null}
               {canAdjust ? <AdjustStockDialog outlets={outletOptions} defaultOutletId={outlet.id} /> : null}
               {canAddProduct ? (
                 <Button variant="outline" asChild>

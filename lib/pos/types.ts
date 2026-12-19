@@ -3,6 +3,7 @@
  * Framework-free on purpose: the offline POS uses exactly the same shapes
  * with a local catalog, a local customer cache and a local queue.
  */
+import type { ClearanceRule } from "@/lib/clearance/rules";
 import type { DocumentType, GstScheme } from "@/lib/gst/config";
 import type { PaymentMode, PrintFormat } from "@/lib/types/db";
 import type { SaleInput } from "@/lib/validation/sales";
@@ -58,6 +59,8 @@ export interface CartLine {
   /** Decimal string with up to 3 places, e.g. "2" or "0.250". */
   quantity: string;
   discount: Discount;
+  /** Set when a timed clearance rule gave the discount (shown on the bill; outside the cashier's limit). */
+  clearance?: { percent: number; label: string } | null;
 }
 
 /** The customer on the bill. `id` is null for a walk-in whose details were only typed in. */
@@ -100,6 +103,10 @@ export interface PosContext {
   /** The role's limit for the total discount on a bill, in percent. */
   maxDiscountPercent: number;
   canOverridePrice: boolean;
+  /** Timed clearance rules of the outlet (lib/clearance). Absent = none. */
+  clearance?: ClearanceRule[];
+  /** Clock for the clearance rules; tests pass a fixed time. Defaults to now. */
+  now?: () => Date;
 }
 
 /** Display settings and permissions for the POS screen (not used by the cart maths). */

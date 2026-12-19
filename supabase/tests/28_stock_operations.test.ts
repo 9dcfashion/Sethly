@@ -558,4 +558,22 @@ describe("clearance_rules", () => {
       `insert into public.clearance_rules (business_id, outlet_id, name, percent_off, starts_at, product_ids) values ($1, $2, 'X', 50, '20:00', $3)`,
       [biz.id, other.outletId, [puff]])), /Outlet does not belong/);
   });
+
+  it("clearance_allowance_paise lets the rule's discount through, and only in its hours", async () => {
+    const croissant = await product("Croissant for clearance");
+    const loaf = await product("Loaf not on clearance");
+    await asUser(db, manager, (s) => s.query(
+      `insert into public.clearance_rules (business_id, outlet_id, name, percent_off, starts_at, product_ids) values ($1, $2, 'After 8:30', 50, '20:30', $3)`,
+      [biz.id, biz.outletId, [croissant]]));
+    const items = JSON.stringify([
+      { product_id: croissant, quantity: "6", unit_price_paise: 40_00, discount_paise: 120_00 }, // 50 % of 240
+      { product_id: loaf, quantity: "1", unit_price_paise: 50_00, discount_paise: 10_00 },       // the cashier's own
+      { product_id: null, description: "Bag", quantity: "1", unit_price_paise: 5_00, discount_paise: 0 },
+    ]);
+    const at = (iso: string) => asService(db, (s) => s.one<{ v: string }>(
+      `select public.clearance_allowance_paise($1, $2, $3::jsonb, $4::timestamptz) as v`, [biz.id, biz.outletId, items, iso]));
+    expect(Number((await at("2026-12-19T15:15:00Z")).v)).toBe(120_00); // 8:45 pm IST
+    expect(Number((await at("2026-12-19T14:45:00Z")).v)).toBe(0);      // 8:15 pm IST
+    expect(Number((await at("2026-12-19T18:29:00Z")).v)).toBe(120_00); // 11:59 pm IST
+  });
 });
