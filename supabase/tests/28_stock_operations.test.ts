@@ -385,7 +385,8 @@ describe("C03 distributor delivery", () => {
     const batch = await one(`select * from public.stock_batches where purchase_bill_id = $1`, [oldBill]);
     expect(batch).toMatchObject({ batch_no: "CB-0911" });
     expect(Number(batch.received_qty)).toBe(72);
-    expect(Number(batch.cost_paise)).toBe(22_86);
+    // Bought with an expiry: the product now asks for batch and expiry by itself.
+    expect((await one(`select track_batches from public.products where id = $1`, [cream])).track_batches).toBe(true);
 
     const before = await one(`select total_paise, cgst_paise from public.purchase_bills where id = $1`, [oldBill]);
     const clientUuid = randomUUID();

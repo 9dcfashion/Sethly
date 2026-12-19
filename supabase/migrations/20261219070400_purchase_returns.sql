@@ -30,8 +30,9 @@
 -- keep their defaults, so the current app keeps working):
 --   save_purchase_bill   stores the new line columns and the due date
 --   post_purchase_bill   stock in = billed − short + free; cost per unit after
---                        the scheme; batches; due date from the vendor's
---                        credit days; raises the shortage claim
+--                        the scheme; batches (a product bought with a batch or
+--                        expiry is marked track_batches); due date from the
+--                        vendor's credit days; raises the shortage claim
 --   cancel_purchase_bill refused while a return debit note stands; cancels
 --                        the bill's shortage claims itself
 --   guard_purchase_bills returned_paise and due_date may change after posting
@@ -627,11 +628,14 @@ begin
 
       if v_item.batch_no is not null or v_item.expiry_date is not null or v_item.mrp_paise is not null then
         insert into public.stock_batches (business_id, outlet_id, product_id, purchase_bill_id, purchase_bill_item_id,
-                                          batch_no, expiry_date, mrp_paise, received_qty, cost_paise, received_on)
+                                          batch_no, expiry_date, mrp_paise, received_qty, received_on)
         values (v_bill.business_id, v_bill.outlet_id, v_item.product_id, p_bill_id, v_item.id,
                 v_item.batch_no, v_item.expiry_date, v_item.mrp_paise, v_received,
-                round(v_item.taxable_paise * (v_item.quantity - v_item.short_quantity) / v_item.quantity / v_received)::bigint,
                 coalesce(v_bill.vendor_invoice_date, public.ist_today()));
+        -- Remember it: the next bill asks for batch and expiry for this product by itself.
+        if v_item.batch_no is not null or v_item.expiry_date is not null then
+          update public.products set track_batches = true where id = v_item.product_id and not track_batches;
+        end if;
       end if;
     end if;
 

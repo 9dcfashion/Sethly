@@ -84,9 +84,9 @@ create table public.stock_batches (
   batch_no               text check (batch_no is null or length(trim(batch_no)) between 1 and 40),
   expiry_date            date,
   mrp_paise              bigint check (mrp_paise is null or mrp_paise >= 0),
-  -- What arrived (billed − short + free) and the cost per unit after the scheme.
+  -- What arrived (billed − short + free). No cost here: stock_batches is readable
+  -- with inventory.view (cashiers), and purchase prices stay in product_costs.
   received_qty           numeric(12,3) not null check (received_qty > 0),
-  cost_paise             bigint check (cost_paise is null or cost_paise >= 0),
   received_on            date not null default public.ist_today(),
   created_at             timestamptz not null default now()
 );
@@ -101,9 +101,7 @@ create trigger stock_batches_immutable before update or delete on public.stock_b
   for each row execute function public.forbid_change();
 
 alter table public.stock_batches enable row level security;
--- Batch numbers and dates are not money; the cost column is only shown by
--- screens to users with products.view_cost (the purchase bill shows it anyway
--- to anyone with purchases.view).
+-- Batch numbers, dates and MRPs are not secret: anyone who sees stock sees them.
 create policy stock_batches_select on public.stock_batches for select to authenticated
   using (public.has_perm(business_id, 'inventory.view') and public.can_access_outlet(outlet_id));
 
@@ -118,7 +116,8 @@ grant all on public.stock_batches to service_role;
 create or replace function public.batch_stock(p_business_id uuid, p_outlet_id uuid)
 returns table (
   batch_id uuid, product_id uuid, batch_no text, expiry_date date, mrp_paise bigint,
-  received_qty numeric, received_on date, remaining_qty numeric
+  received_qty numeric, received_on date, remaining_qty numeric,
+  purchase_bill_id uuid, purchase_bill_item_id uuid
 )
 language sql
 stable
@@ -140,7 +139,8 @@ as $$
       and (pb.id is null or pb.status = 'posted')
   )
   select b.id, b.product_id, b.batch_no, b.expiry_date, b.mrp_paise, b.received_qty, b.received_on,
-         greatest(0, least(b.received_qty, coalesce(sl.quantity, 0) - (b.newer_incl - b.received_qty)))::numeric(12,3)
+         greatest(0, least(b.received_qty, coalesce(sl.quantity, 0) - (b.newer_incl - b.received_qty)))::numeric(12,3),
+         b.purchase_bill_id, b.purchase_bill_item_id
   from b
   cross join allowed
   left join public.stock_levels sl on sl.product_id = b.product_id and sl.outlet_id = p_outlet_id
