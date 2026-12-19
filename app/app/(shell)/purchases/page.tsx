@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FileText, ImageIcon, Plus, ShoppingBag } from "lucide-react";
+import { FileText, ImageIcon, Plus, ShoppingBag, Undo2 } from "lucide-react";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterDate, FilterSelect, Pagination, SearchInput } from "@/components/shared/list-controls";
 import { PageHeader } from "@/components/shared/page-header";
@@ -152,7 +152,16 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
       <PageHeader
         title="Purchases"
         description="Bills from your suppliers. Stock goes up when a bill is added to stock."
-        actions={newButton ? <span className="hidden lg:inline-flex">{newButton}</span> : null}
+        actions={
+          <>
+            <Button variant="outline" asChild>
+              <Link href="/app/purchases/returns">
+                <Undo2 aria-hidden /> Debit notes
+              </Link>
+            </Button>
+            {newButton ? <span className="hidden lg:inline-flex">{newButton}</span> : null}
+          </>
+        }
       />
 
       {photoDrafts && photoDrafts.drafts.length > 0 ? (

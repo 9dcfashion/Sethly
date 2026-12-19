@@ -10,8 +10,11 @@ import { MobileList, MobileListItem } from "@/components/shared/mobile-list";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PayVendorDialog, RemoveSupplierPaymentButton } from "@/components/supplier-ledger/pay-vendor-dialog";
 import { requirePage } from "@/lib/auth/context";
-import { formatDate } from "@/lib/dates";
+import { formatDate, istDateString } from "@/lib/dates";
+import { duesByVendor, withRunningBalance } from "@/lib/supplier-ledger/ledger";
+import { loadOpenBills, loadVendorLedger } from "@/lib/supplier-ledger/queries";
 import { PAGE_SIZE, pageParam, pageRange, param, type SearchParams } from "@/lib/list";
 import { formatINR } from "@/lib/money";
 import type { Vendor } from "@/lib/types/db";
@@ -49,7 +52,8 @@ export default async function VendorPage({
   if (!uuid.safeParse(id).success) notFound();
   const sp = await searchParams;
   const canSeeBills = ctx.can("purchases.view");
-  const tab = canSeeBills && param(sp, "tab") !== "details" ? "bills" : "details";
+  const tabParam = param(sp, "tab");
+  const tab = !canSeeBills || tabParam === "details" ? "details" : tabParam === "statement" ? "statement" : "bills";
   const page = pageParam(sp);
   const [from, to] = pageRange(page);
 
@@ -62,7 +66,8 @@ export default async function VendorPage({
   if (!vendorRow) notFound();
   const vendor = vendorRow as Vendor;
 
-  const [payablesResult, history] = await Promise.all([
+  const today = istDateString();
+  const [payablesResult, history, openBills, ledger] = await Promise.all([
     canSeeBills ? ctx.supabase.rpc("vendor_payables", { p_business_id: ctx.business.id }) : null,
     tab === "bills"
       ? ctx.supabase
@@ -77,7 +82,12 @@ export default async function VendorPage({
           .order("created_at", { ascending: false })
           .range(from, to)
       : null,
+    canSeeBills ? loadOpenBills(ctx, vendor.id) : Promise.resolve([]),
+    tab === "statement" ? loadVendorLedger(ctx, vendor.id) : Promise.resolve(null),
   ]);
+  const dues = duesByVendor(openBills, today)[0] ?? null;
+  const statement = ledger ? withRunningBalance(ledger.entries).reverse() : [];
+  const removable = new Set((ledger?.supplierPayments ?? []).filter((p) => !p.removed_at).map((p) => `pay-${p.id}`));
   const payable = ((payablesResult?.data ?? []) as PayableRow[]).find((row) => row.vendor_id === vendor.id);
   const outstanding = Number(payable?.outstanding_paise ?? 0);
   const unpaidBills = Number(payable?.bill_count ?? 0);
@@ -97,30 +107,95 @@ export default async function VendorPage({
         }
         description={subtitle || undefined}
         backHref="/app/vendors"
+        actions={
+          canSeeBills && ctx.can("purchases.create") && outstanding > 0 ? (
+            <PayVendorDialog vendorId={vendor.id} vendorName={vendor.name} openBills={openBills} today={today} />
+          ) : null
+        }
       />
 
       {canSeeBills ? (
         <>
-          <div className="mb-5 grid gap-3 sm:grid-cols-2 sm:max-w-xl">
+          <div className="mb-5 grid gap-3 sm:grid-cols-3 sm:max-w-3xl">
             <StatCard
               label="Outstanding payable"
               value={formatINR(outstanding)}
               tone={outstanding > 0 ? "warning" : "default"}
-              hint={outstanding > 0 ? "Still to be paid on posted bills" : "Nothing to pay"}
+              hint={outstanding > 0 ? `On ${unpaidBills} ${unpaidBills === 1 ? "bill" : "bills"}, after payments and debit notes` : "Nothing to pay"}
             />
-            <StatCard label="Unpaid bills" value={unpaidBills.toLocaleString("en-IN")} hint="Posted bills not fully paid" />
+            <StatCard
+              label="Overdue"
+              value={formatINR(dues?.overduePaise ?? 0)}
+              tone={(dues?.overduePaise ?? 0) > 0 ? "warning" : "default"}
+              hint={dues && dues.overduePaise > 0 ? `Oldest is ${dues.mostDaysLate} ${dues.mostDaysLate === 1 ? "day" : "days"} late` : "Nothing past its due date"}
+            />
+            <StatCard
+              label="Next due"
+              value={dues?.nextDue ? formatDate(dues.nextDue) : "-"}
+              hint={vendor.credit_days !== null && vendor.credit_days !== undefined ? `${vendor.credit_days} days credit` : "Set credit days under Details"}
+            />
           </div>
           <PartyTabs
             active={tab}
             tabs={[
               { key: "bills", label: "Purchase history", href: base },
+              { key: "statement", label: "Statement", href: `${base}?tab=statement` },
               { key: "details", label: "Details", href: `${base}?tab=details` },
             ]}
           />
         </>
       ) : null}
 
-      {tab === "details" ? (
+      {tab === "statement" ? (
+        statement.length === 0 ? (
+          <EmptyState icon={ReceiptText} title="Nothing yet" description="Posted bills, payments and debit notes for this supplier show here with a running balance." />
+        ) : (
+          <div className="overflow-x-auto rounded-xl border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Entry</TableHead>
+                  <TableHead className="text-right">You owe more</TableHead>
+                  <TableHead className="text-right">Paid / credited</TableHead>
+                  <TableHead className="text-right">Balance</TableHead>
+                  <TableHead>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {statement.map((e) => (
+                  <TableRow key={e.id}>
+                    <TableCell className="tabular whitespace-nowrap">{formatDate(e.date)}</TableCell>
+                    <TableCell>
+                      <span className="font-medium">
+                        {e.kind === "bill" ? "Bill " : e.kind === "payment" ? "Paid · " : e.kind === "shortage" ? "Short supply " : "Returned "}
+                      </span>
+                      {e.href ? (
+                        <Link href={e.href} className="tabular text-primary hover:underline">
+                          {e.ref}
+                        </Link>
+                      ) : (
+                        <span className="tabular">{e.ref}</span>
+                      )}
+                      {e.note ? <span className="block text-xs text-muted-foreground">{e.note}</span> : null}
+                    </TableCell>
+                    <TableCell className="tabular text-right whitespace-nowrap">{e.debitPaise ? formatINR(e.debitPaise) : ""}</TableCell>
+                    <TableCell className="tabular text-right whitespace-nowrap">{e.creditPaise ? formatINR(e.creditPaise) : ""}</TableCell>
+                    <TableCell className="tabular text-right font-medium whitespace-nowrap">{formatINR(e.balancePaise)}</TableCell>
+                    <TableCell className="text-right">
+                      {removable.has(e.id) && ctx.can("purchases.post") ? (
+                        <RemoveSupplierPaymentButton id={e.id.slice(4)} vendorId={vendor.id} label={formatINR(e.creditPaise)} />
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )
+      ) : tab === "details" ? (
         <VendorForm
           key={vendor.id}
           vendor={vendor}

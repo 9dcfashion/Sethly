@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus, Truck } from "lucide-react";
+import { CalendarClock, Plus, Truck } from "lucide-react";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterSelect, Pagination, SearchInput } from "@/components/shared/list-controls";
 import { MobileList, MobileListItem } from "@/components/shared/mobile-list";
@@ -54,13 +54,24 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
   for (const row of (payablesResult?.data ?? []) as PayableRow[]) payables.set(row.vendor_id, Number(row.outstanding_paise));
   const filtered = q !== "" || status !== "";
 
-  const newButton = canManage ? (
-    <Button asChild>
-      <Link href="/app/vendors/new">
-        <Plus aria-hidden /> New vendor
-      </Link>
-    </Button>
-  ) : null;
+  const newButton = (
+    <>
+      {showPayables ? (
+        <Button variant="outline" asChild>
+          <Link href="/app/vendors/dues">
+            <CalendarClock aria-hidden /> What I owe
+          </Link>
+        </Button>
+      ) : null}
+      {canManage ? (
+        <Button asChild>
+          <Link href="/app/vendors/new">
+            <Plus aria-hidden /> New vendor
+          </Link>
+        </Button>
+      ) : null}
+    </>
+  );
 
   return (
     <>

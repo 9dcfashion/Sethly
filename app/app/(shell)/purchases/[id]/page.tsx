@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Barcode, Pencil } from "lucide-react";
+import { Barcode, Pencil, Undo2 } from "lucide-react";
 import { navModeOf, sellsGoods } from "@/components/app/nav";
 import { AttachmentTile } from "@/components/purchases/attachment-tile";
 import {
@@ -18,6 +18,8 @@ import { formatDate, formatDateTime, istDateString } from "@/lib/dates";
 import { formatRate, stateLabel, summariseByRate } from "@/lib/gst";
 import { movementLabel, signedQty } from "@/lib/inventory/ledger";
 import { formatINR, formatQty } from "@/lib/money";
+import { loadBillReturns } from "@/lib/purchase-returns/queries";
+import { billBalancePaise } from "@/lib/purchases/scheme";
 import { signAttachments } from "@/lib/purchases/server";
 import type { PurchaseBill, PurchaseBillItem, PurchasePayment } from "@/lib/types/db";
 import { uuid } from "@/lib/validation/common";
@@ -68,7 +70,7 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
   if (!bill) notFound();
 
   const canSeeStock = ctx.can("inventory.view");
-  const [{ data: itemRows }, { data: paymentRows }, attachmentUrls, { data: movementRows }] = await Promise.all([
+  const [{ data: itemRows }, { data: paymentRows }, attachmentUrls, { data: movementRows }, debitNotes] = await Promise.all([
     ctx.supabase.from("purchase_bill_items").select("*").eq("purchase_bill_id", id).order("line_no"),
     ctx.supabase
       .from("purchase_payments")
@@ -87,6 +89,7 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
           .order("created_at")
           .order("id")
       : Promise.resolve({ data: [] }),
+    bill.status === "draft" ? Promise.resolve([]) : loadBillReturns(ctx, id),
   ]);
   const items = (itemRows ?? []) as PurchaseBillItem[];
   const payments = (paymentRows ?? []) as PaymentRow[];
@@ -104,7 +107,13 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
   const who = (userId: string | null) => (userId ? names.get(userId) || "a team member" : "a team member");
 
   const outletName = bill.outlet?.name ?? ctx.outlets.find((o) => o.id === bill.outlet_id)?.name ?? "the outlet";
-  const outstanding = Math.max(0, Number(bill.total_paise) - Number(bill.amount_paid_paise));
+  const outstanding = billBalancePaise(bill);
+  const returnedPaise = Number(bill.returned_paise ?? 0);
+  const today = istDateString();
+  const overdueDays =
+    bill.status === "posted" && outstanding > 0 && bill.due_date && bill.due_date < today
+      ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${bill.due_date}T00:00:00Z`)) / 86_400_000)
+      : 0;
   const taxRows = summariseByRate(
     items.map((i) => ({
       gstRate: String(i.gst_rate),
@@ -142,6 +151,13 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
       {isPosted && canPost ? <CancelBillDialog billId={bill.id} hasPayments={payments.length > 0} /> : null}
       {isPosted && canCreate && outstanding > 0 ? (
         <RecordPaymentDialog billId={bill.id} outstandingPaise={outstanding} today={istDateString()} />
+      ) : null}
+      {isPosted && canPost && items.some((i) => i.product_id !== null) ? (
+        <Button variant="outline" asChild>
+          <Link href={`/app/purchases/${bill.id}/return`}>
+            <Undo2 aria-hidden /> Return goods
+          </Link>
+        </Button>
       ) : null}
       {canPrintLabels ? (
         <Button variant="outline" asChild>
@@ -208,6 +224,18 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
             <Detail label="Bill number">{bill.vendor_invoice_number ? <span className="tabular">{bill.vendor_invoice_number}</span> : notSet}</Detail>
             <Detail label="Bill date">{bill.vendor_invoice_date ? <span className="tabular">{formatDate(bill.vendor_invoice_date)}</span> : notSet}</Detail>
             <Detail label="Received at">{outletName}</Detail>
+            {bill.due_date || isPosted ? (
+              <Detail label="Pay by">
+                {bill.due_date ? (
+                  <>
+                    <span className="tabular">{formatDate(bill.due_date)}</span>
+                    {overdueDays > 0 ? <span className="block text-xs font-medium text-red-700">Overdue by {overdueDays} {overdueDays === 1 ? "day" : "days"}</span> : null}
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">No credit date</span>
+                )}
+              </Detail>
+            ) : null}
             <Detail label="Place of supply">{bill.place_of_supply_state ? stateLabel(bill.place_of_supply_state) : notSet}</Detail>
             <Detail label="GST type">{bill.is_inter_state ? "IGST (supplier in another state)" : "CGST + SGST (same state)"}</Detail>
             <Detail label="Entered by">
@@ -253,6 +281,17 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
                           i.description
                         )}
                         {i.product_id ? null : <span className="block text-xs text-muted-foreground">Expense line, no stock</span>}
+                        {(() => {
+                          const extras = [
+                            Number(i.free_quantity ?? 0) > 0 ? `+${formatQty(i.free_quantity)} free` : null,
+                            Number(i.short_quantity ?? 0) > 0 ? `${formatQty(i.short_quantity)} short (claimed)` : null,
+                            i.itc_eligible === false ? "No GST credit" : null,
+                            i.batch_no ? `Batch ${i.batch_no}` : null,
+                            i.expiry_date ? `Exp ${formatDate(i.expiry_date)}` : null,
+                            i.mrp_paise ? `MRP ${formatINR(i.mrp_paise)}` : null,
+                          ].filter(Boolean);
+                          return extras.length > 0 ? <span className="block text-xs text-[#b85f00]">{extras.join(" · ")}</span> : null;
+                        })()}
                       </td>
                       <td className="tabular px-3 py-2">{i.hsn_code ?? ""}</td>
                       <td className="tabular px-3 py-2 text-right whitespace-nowrap">
@@ -365,6 +404,12 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
                 <>
                   <dt className="text-muted-foreground">Paid</dt>
                   <dd className="text-right">{formatINR(bill.amount_paid_paise)}</dd>
+                  {returnedPaise > 0 ? (
+                    <>
+                      <dt className="text-muted-foreground">Debit notes</dt>
+                      <dd className="text-right">−{formatINR(returnedPaise)}</dd>
+                    </>
+                  ) : null}
                   <dt className="font-medium">Still to pay</dt>
                   <dd className="text-right font-semibold">{formatINR(outstanding)}</dd>
                 </>
@@ -414,6 +459,34 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
                 </table>
               </div>
             )}
+          </section>
+        ) : null}
+
+        {debitNotes.length > 0 ? (
+          <section aria-labelledby="debit-notes-heading">
+            <h2 id="debit-notes-heading" className="mb-2 text-sm font-semibold">
+              Debit notes (returns and short supply)
+            </h2>
+            <ul className="grid gap-2">
+              {debitNotes.map((n) => (
+                <li key={n.id}>
+                  <Link href={`/app/purchases/returns/${n.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-card px-3 py-2 text-sm hover:bg-muted/40">
+                    <span className="tabular font-medium text-primary">{n.document_number}</span>
+                    <span className="text-muted-foreground">{n.kind === "shortage" ? "Short supply" : n.reason ?? "Goods returned"}</span>
+                    <span className="ml-auto flex items-center gap-2">
+                      <span className="tabular">{formatINR(n.total_paise)}</span>
+                      {n.status === "cancelled" ? (
+                        <StatusBadge status="cancelled" />
+                      ) : n.matched_at ? (
+                        <StatusBadge label={`Credit note ${n.vendor_credit_note_no ?? ""}`} tone="green" />
+                      ) : (
+                        <StatusBadge label="Waiting for credit note" tone="amber" />
+                      )}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </section>
         ) : null}
 

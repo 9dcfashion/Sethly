@@ -23,6 +23,12 @@ export interface DraftPrefillLine {
   discount_paise?: number | null;
   gst_rate?: string | number | null;
   cess_rate?: string | number | null;
+  free_quantity?: string | number | null;
+  short_quantity?: string | number | null;
+  itc_eligible?: boolean | null;
+  batch_no?: string | null;
+  expiry_date?: string | null;
+  mrp_paise?: number | null;
 }
 
 export interface DraftPrefill {
@@ -32,6 +38,7 @@ export interface DraftPrefill {
   vendor_id?: string | null;
   vendor_invoice_number?: string | null;
   vendor_invoice_date?: string | null;
+  due_date?: string | null;
   /** Leave undefined to let the form suggest it from the vendor's and outlet's states. */
   is_inter_state?: boolean | null;
   round_off_paise?: number | null;
@@ -63,7 +70,19 @@ export function prefillLineToForm(line: DraftPrefillLine): PurchaseLineInput {
     discount: money(line.discount_paise, true),
     gst_rate: rateValue(line.gst_rate),
     cess_rate: rateValue(line.cess_rate),
+    free_quantity: qtyValue(line.free_quantity),
+    short_quantity: qtyValue(line.short_quantity),
+    itc_eligible: line.itc_eligible ?? true,
+    batch_no: line.batch_no ?? "",
+    expiry_date: line.expiry_date ?? "",
+    mrp: money(line.mrp_paise, true),
   };
+}
+
+/** 0 / null → "" (an empty box); otherwise the number without trailing zeros. */
+function qtyValue(q: string | number | null | undefined): string {
+  const n = Number(q ?? 0);
+  return Number.isFinite(n) && n > 0 ? String(n) : "";
 }
 
 /** Form values for a prefill. `fallback` supplies what the prefill does not say. */
@@ -77,6 +96,7 @@ export function prefillToFormValues(
     vendor_id: prefill.vendor_id ?? "",
     vendor_invoice_number: prefill.vendor_invoice_number ?? "",
     vendor_invoice_date: prefill.vendor_invoice_date ?? "",
+    due_date: prefill.due_date ?? "",
     is_inter_state: prefill.is_inter_state ?? fallback.isInterState,
     round_off: prefill.round_off_paise ? paiseToRupees(prefill.round_off_paise) : "",
     notes: prefill.notes ?? "",
@@ -93,6 +113,7 @@ export function billToPrefill(
     vendor_id: string | null;
     vendor_invoice_number: string | null;
     vendor_invoice_date: string | null;
+    due_date?: string | null;
     is_inter_state: boolean;
     round_off_paise: number;
     notes: string | null;
@@ -109,6 +130,12 @@ export function billToPrefill(
     discount_paise: number;
     gst_rate: number | string;
     cess_rate: number | string;
+    free_quantity?: number | string | null;
+    short_quantity?: number | string | null;
+    itc_eligible?: boolean | null;
+    batch_no?: string | null;
+    expiry_date?: string | null;
+    mrp_paise?: number | null;
   }>,
 ): DraftPrefill {
   return {
@@ -118,6 +145,7 @@ export function billToPrefill(
     vendor_id: bill.vendor_id,
     vendor_invoice_number: bill.vendor_invoice_number,
     vendor_invoice_date: bill.vendor_invoice_date,
+    due_date: bill.due_date ?? null,
     is_inter_state: bill.is_inter_state,
     round_off_paise: Number(bill.round_off_paise),
     notes: bill.notes,
@@ -133,6 +161,12 @@ export function billToPrefill(
       discount_paise: Number(i.discount_paise),
       gst_rate: i.gst_rate,
       cess_rate: i.cess_rate,
+      free_quantity: i.free_quantity ?? null,
+      short_quantity: i.short_quantity ?? null,
+      itc_eligible: i.itc_eligible ?? true,
+      batch_no: i.batch_no ?? null,
+      expiry_date: i.expiry_date ?? null,
+      mrp_paise: i.mrp_paise === null || i.mrp_paise === undefined ? null : Number(i.mrp_paise),
     })),
   };
 }

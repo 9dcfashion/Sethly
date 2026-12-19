@@ -111,6 +111,7 @@ export interface SavePurchaseBillPayload {
   vendor_id: string | null;
   vendor_invoice_number: string | null;
   vendor_invoice_date: string | null;
+  due_date: string | null;
   place_of_supply_state: string;
   is_inter_state: boolean;
   subtotal_paise: number;
@@ -141,6 +142,12 @@ export interface SavePurchaseBillPayload {
     igst_paise: number;
     cess_paise: number;
     total_paise: number;
+    free_quantity: string;
+    short_quantity: string;
+    itc_eligible: boolean;
+    batch_no: string | null;
+    expiry_date: string | null;
+    mrp_paise: number | null;
   }>;
 }
 
@@ -162,6 +169,7 @@ export function buildPurchasePayload(args: {
     vendor_id: bill.vendor_id,
     vendor_invoice_number: bill.vendor_invoice_number,
     vendor_invoice_date: bill.vendor_invoice_date,
+    due_date: bill.due_date,
     place_of_supply_state: args.placeOfSupplyState,
     is_inter_state: bill.is_inter_state,
     subtotal_paise: engine.subtotalPaise,
@@ -194,6 +202,13 @@ export function buildPurchasePayload(args: {
         igst_paise: r.igstPaise,
         cess_paise: r.cessPaise,
         total_paise: r.totalPaise,
+        // Free goods, shortages and batches belong to goods; an expense line has none.
+        free_quantity: line.product_id ? line.free_quantity : "0",
+        short_quantity: line.short_quantity,
+        itc_eligible: line.itc_eligible,
+        batch_no: line.product_id ? line.batch_no : null,
+        expiry_date: line.product_id ? line.expiry_date : null,
+        mrp_paise: line.product_id ? line.mrp_paise : null,
       };
     }),
   };

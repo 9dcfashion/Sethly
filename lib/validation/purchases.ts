@@ -39,6 +39,27 @@ function isRealDate(value: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
+/** Optional date, future allowed (expiry, due date). "" → null. */
+const anyDateOptional = z
+  .string()
+  .nullish()
+  .transform((v) => (v && v.trim() ? v.trim() : null))
+  .refine((v) => v === null || isRealDate(v), "Enter a valid date");
+
+/** Free / short quantity: blank = 0, else up to 3 decimals. */
+const extraQuantity = z
+  .union([z.string(), z.number()])
+  .nullish()
+  .transform((v, ctx) => {
+    const s = v === null || v === undefined ? "" : String(v).trim();
+    if (s === "") return "0";
+    if (!/^\d+(\.\d{1,3})?$/.test(s)) {
+      ctx.addIssue({ code: "custom", message: "Enter a valid quantity (up to 3 decimals)" });
+      return z.NEVER;
+    }
+    return s;
+  });
+
 /** Optional date that may not be in the future (IST). "" → null. */
 const pastDateOptional = (label: string) =>
   z
@@ -81,8 +102,23 @@ export const purchaseLineSchema = z
       .nullish()
       .transform((v) => (v === null || v === undefined || String(v).trim() === "" ? 0 : v))
       .pipe(percentRequired),
+    /** Scheme goods at zero cost ("10 + 1 free"). They go into stock; the amount does not change. */
+    free_quantity: extraQuantity,
+    /** Billed but not received. Stock gets only what arrived; a shortage claim is raised on posting. */
+    short_quantity: extraQuantity,
+    /** GST credit (ITC) can be claimed on this line. Untick for blocked credit (food, staff welfare, personal use). */
+    itc_eligible: z.boolean().optional().default(true),
+    batch_no: optionalText(40),
+    expiry_date: anyDateOptional,
+    /** MRP printed on this batch, in rupees. */
+    mrp: rupeesOptional("MRP").refine((v) => v === null || v <= MAX_PAISE, "MRP is too large"),
   })
-  .transform(({ rate, discount, ...rest }) => ({ ...rest, rate_paise: rate, discount_paise: discount }));
+  .superRefine((v, ctx) => {
+    if (Number(v.short_quantity) > Number(v.quantity)) {
+      ctx.addIssue({ code: "custom", path: ["short_quantity"], message: "Short cannot be more than the billed quantity" });
+    }
+  })
+  .transform(({ rate, discount, mrp, ...rest }) => ({ ...rest, rate_paise: rate, discount_paise: discount, mrp_paise: mrp }));
 
 export const purchaseBillSchema = z
   .object({
@@ -92,6 +128,8 @@ export const purchaseBillSchema = z
     vendor_id: uuidOptional,
     vendor_invoice_number: optionalText(50),
     vendor_invoice_date: pastDateOptional("The bill date"),
+    /** When the supplier must be paid. Blank: bill date + the supplier's credit days (set by the server). */
+    due_date: anyDateOptional,
     /** True → IGST, false → CGST + SGST. Suggested from the states, but the user decides. */
     is_inter_state: z.boolean(),
     round_off: roundOffRupees,
