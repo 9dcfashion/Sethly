@@ -77,6 +77,8 @@ export function OrdersBoard({
   waitingItems,
   guestUnsent = {},
   can,
+  reserved = {},
+  top,
 }: {
   outlet: BoardOutlet;
   orders: ActiveOrder[];
@@ -85,6 +87,10 @@ export function OrdersBoard({
   /** Order id → dishes guests added from the table QR that are not sent to the kitchen yet. */
   guestUnsent?: Record<string, number>;
   can: BoardPermissions;
+  /** Table id → "Reserved 8:00 pm" (bookings, lib/advances). Shown on free tables. */
+  reserved?: Record<string, string>;
+  /** Shown under the buttons (today's bookings, components/advances/bookings-strip). */
+  top?: React.ReactNode;
 }) {
   const router = useAppRouter();
   const online = useOnline();
@@ -136,6 +142,7 @@ export function OrdersBoard({
         setup={tablesMode === "setup"}
         canManage={can.manageTables}
         guestUnsent={guestUnsent}
+        reserved={reserved}
         onFreeTable={setTableToOpen}
       />
     );
@@ -163,6 +170,8 @@ export function OrdersBoard({
           Order with details
         </Link>
       </div>
+
+      {top}
 
       {sections.waiting.length > 0 ? (
         <WaitingSection
@@ -543,6 +552,7 @@ function TablesSection({
   setup,
   canManage,
   guestUnsent,
+  reserved,
   onFreeTable,
 }: {
   floor: FloorPlan;
@@ -550,6 +560,7 @@ function TablesSection({
   setup: boolean;
   canManage: boolean;
   guestUnsent: Record<string, number>;
+  reserved: Record<string, string>;
   onFreeTable: (table: FloorTable) => void;
 }) {
   const groups = groupTablesByArea(floor);
@@ -594,7 +605,7 @@ function TablesSection({
               {/* Tiles keep a readable width (the section can be a narrow side column): the count per row follows the space. */}
               <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">
                 {g.tables.map((t) => (
-                  <TableTile key={t.id} table={t} now={now} fromGuest={t.order ? (guestUnsent[t.order.id] ?? 0) : 0} onFree={onFreeTable} />
+                  <TableTile key={t.id} table={t} now={now} fromGuest={t.order ? (guestUnsent[t.order.id] ?? 0) : 0} reserved={reserved[t.id]} onFree={onFreeTable} />
                 ))}
               </div>
             </div>
@@ -609,12 +620,15 @@ function TableTile({
   table,
   now,
   fromGuest,
+  reserved,
   onFree,
 }: {
   table: FloorTable;
   now: number;
   /** Dishes the guest added from the table QR, waiting for staff to send them. */
   fromGuest: number;
+  /** "Reserved 8:00 pm" when a booking holds this table soon. */
+  reserved?: string;
   onFree: (table: FloorTable) => void;
 }) {
   const state = tableState(table);
@@ -629,6 +643,7 @@ function TableTile({
         className="flex min-h-24 flex-col rounded-xl border-2 border-dashed bg-background p-3 text-left outline-none transition-colors hover:border-navy/40 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100"
       >
         <span className="text-lg leading-tight font-bold [overflow-wrap:anywhere]">{table.name}</span>
+        {reserved ? <span className="mt-1 w-fit rounded bg-sky-100 px-1.5 py-px text-[11px] font-bold text-sky-800">{reserved}</span> : null}
         <span className="mt-auto flex items-center gap-1 text-xs text-muted-foreground">
           <Users className="size-3.5" aria-hidden />
           {table.seats} · Free

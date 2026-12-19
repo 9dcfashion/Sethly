@@ -99,6 +99,7 @@ export function PayForm({
   orderId,
   billNo,
   totalPaise,
+  advancePaise = 0,
   upiNote,
   defaults,
   defaultMethod = "cash",
@@ -110,7 +111,10 @@ export function PayForm({
 }: {
   orderId: string;
   billNo: number;
+  /** What the guest pays now (the bill total less any advance). */
   totalPaise: number;
+  /** Advance taken off the bill (a booking's advance); the bill total is totalPaise + advancePaise. */
+  advancePaise?: number;
   /** Shown in the guest's UPI app ("Order 12"). */
   upiNote: string;
   defaults: PayFormDefaults;
@@ -171,8 +175,9 @@ export function PayForm({
     const input: SettleOrderBillInput = {
       order_id: orderId,
       bill_no: billNo,
-      expected_total_paise: Math.max(total, 0),
+      expected_total_paise: Math.max(total, 0) + advancePaise,
       payments: plan.payments,
+      advance_paise: advancePaise,
       customer: { name: name.trim() || null, phone: phoneValid ? phone : null },
       email: wantEmail ? email.trim() : null,
       notify: { whatsapp: wantWhatsapp, email: wantEmail },

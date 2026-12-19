@@ -1,4 +1,6 @@
+import { BookingsStrip } from "@/components/advances/bookings-strip";
 import { OrdersBoard } from "@/components/orders/orders-board";
+import { loadBoardBookings } from "@/lib/advances/queries";
 import { requirePage, type AppContext } from "@/lib/auth/context";
 import { loadWaitingOrders } from "@/lib/orders/queries";
 import { loadActiveOrders, loadTables } from "@/lib/restaurant/queries";
@@ -32,10 +34,11 @@ export default async function OrdersPage() {
   const outlet = ctx.outlet;
   if (!outlet || outlet.kind !== "restaurant") return null;
 
-  const [orders, floor, guestUnsent] = await Promise.all([
+  const [orders, floor, guestUnsent, bookings] = await Promise.all([
     loadActiveOrders(ctx, outlet.id),
     loadTables(ctx, outlet.id),
     loadGuestUnsent(ctx, outlet.id),
+    loadBoardBookings(ctx, outlet.id),
   ]);
   const waiting = await loadWaitingOrders(
     ctx,
@@ -66,6 +69,8 @@ export default async function OrdersPage() {
       waitingItems={waiting.items}
       guestUnsent={guestUnsent}
       can={{ settle: ctx.can("sales.create"), manageTables: ctx.can("tables.manage") }}
+      reserved={bookings.reserved}
+      top={<BookingsStrip bookings={bookings.bookings} canSeat={ctx.can("orders.take")} />}
     />
   );
 }

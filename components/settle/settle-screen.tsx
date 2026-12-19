@@ -202,7 +202,7 @@ interface PaidState {
  * Live: the orders layout refreshes the page when the order changes on
  * another device (a dish added on a captain's phone shows up here at once).
  */
-export function SettleScreen({ order, items, links, invoices, foodTypes, guest, settings, perms, rewards }: SettleScreenProps) {
+export function SettleScreen({ order, items, links, invoices, foodTypes, guest, settings, perms, rewards, advance }: SettleScreenProps) {
   const router = useRouter();
   const online = useOnline();
 
@@ -315,6 +315,9 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
   // QSR pay-first: dishes not sent yet go to the kitchen with the payment (any bill of the order).
   const unsent = items.filter((i) => i.status === "new").length;
 
+  // A booking's advance comes off the first bill paid (never more than that bill).
+  const advanceUse = advance ? Math.min(advance.availablePaise, active.bill.totals.totalPaise) : 0;
+
   const defaults: PayFormDefaults = {
     name: order.customer_name ?? (guest && !isPlaceholderGuestName(guest.name) ? guest.name : ""),
     phone: (normaliseMobile(order.customer_phone ?? guest?.phone) ?? "").slice(3),
@@ -391,11 +394,20 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
         ) : (
           <div className="grid min-w-0 gap-4">
             {rewards}
+            {advanceUse > 0 && advance ? (
+              <p role="status" className="tabular flex items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+                <span>
+                  Advance paid on booking #{advance.bookingNo} ({advance.voucherNumber})
+                </span>
+                <span className="shrink-0 font-semibold">−{formatINR(advanceUse)}</span>
+              </p>
+            ) : null}
             <PayForm
               key={`${active.billNo}:${round}`}
               orderId={order.id}
               billNo={active.billNo}
-              totalPaise={active.bill.totals.totalPaise}
+              totalPaise={active.bill.totals.totalPaise - advanceUse}
+              advancePaise={advanceUse}
               upiNote={`Order ${order.order_no}`}
               defaults={defaults}
               // The guest says they paid by UPI: start on UPI (staff can still pick another way).

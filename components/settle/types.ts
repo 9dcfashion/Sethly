@@ -76,4 +76,12 @@ export interface SettleScreenProps {
    * reward is given before the Pay button on a phone. Renders nothing when empty.
    */
   rewards?: ReactNode;
+  /** Advance paid on the booking this order came from (lib/advances): taken off the bill. */
+  advance?: SettleAdvance | null;
+}
+
+export interface SettleAdvance {
+  voucherNumber: string;
+  availablePaise: number;
+  bookingNo: number;
 }

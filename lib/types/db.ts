@@ -335,7 +335,8 @@ export interface InvoiceSeries {
   is_active: boolean;
 }
 
-export type PaymentMode = "cash" | "upi" | "card" | "bank_transfer" | "credit";
+/** advance: an advance taken earlier on a receipt voucher (pre-orders, bookings), used on this bill. */
+export type PaymentMode = "cash" | "upi" | "card" | "bank_transfer" | "credit" | "advance";
 export type InvoiceSource = "pos_online" | "pos_offline" | "back_office";
 
 export interface SalesInvoice {

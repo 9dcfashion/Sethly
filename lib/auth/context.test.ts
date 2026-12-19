@@ -112,8 +112,9 @@ describe("shell navigation", () => {
   });
 
   it("still filters by permission", () => {
-    expect(hrefs(allowedItems(ROLES.kitchen, "restaurant"))).toEqual(["/app/kitchen", "/app/menu", "/app/products"]);
-    expect(hrefs(allowedItems(ROLES.captain, "restaurant"))).toEqual(["/app/orders", "/app/menu", "/app/products", "/app/guests", "/app/customers"]);
+    // Pre-orders: the baker reads the production list, a captain takes table bookings.
+    expect(hrefs(allowedItems(ROLES.kitchen, "restaurant"))).toEqual(["/app/kitchen", "/app/preorders", "/app/menu", "/app/products"]);
+    expect(hrefs(allowedItems(ROLES.captain, "restaurant"))).toEqual(["/app/orders", "/app/preorders", "/app/menu", "/app/products", "/app/guests", "/app/customers"]);
   });
 
   it("puts New order in the middle on a restaurant outlet and New bill on a shop", () => {
