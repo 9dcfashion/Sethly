@@ -345,8 +345,11 @@ stable
 security definer
 set search_path = public, pg_temp
 as $$
+  -- The approval check only runs for the three permissions an approval can stand for
+  -- (and only when the person does not have the permission anyway).
   select public.has_perm_for(auth.uid(), p_business_id, p_perm)
-      or public.approval_grants_perm(p_business_id, p_perm);
+      or (p_perm in ('orders.void', 'sales.cancel', 'sales.discount')
+          and public.approval_grants_perm(p_business_id, p_perm));
 $$;
 
 -- Same as before, plus the percent a manager approved in this transaction.
