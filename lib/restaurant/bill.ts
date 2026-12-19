@@ -26,6 +26,7 @@ import {
   type TotalsOnly,
 } from "@/lib/gst";
 import { Decimal, allocateProportionally, type Paise } from "@/lib/money";
+import { withShareLabel } from "@/lib/table-bills/share-label";
 import { itemDisplayName } from "./labels";
 import type { ItemModifier, ItemStatus, OrderDiscount, OrderRow } from "./types";
 
@@ -58,6 +59,8 @@ export interface BillItem {
   is_comp: boolean;
   /** Shelf goods taken at the counter: own HSN and rate, no service charge on them. */
   is_shelf?: boolean;
+  /** One of N shares of a dish (`order_items.share_parts`): "(shared by N)" on the bill. */
+  share_parts?: number | null;
 }
 
 /** One invoice line, shaped for `saleInputSchema.lines` (a `SaleLineInput`). */
@@ -103,6 +106,12 @@ export interface OrderBillOptions {
    * by default it follows the bill's food (`serviceChargeGstRateFor`).
    */
   serviceChargeGstRate?: number | null;
+  /**
+   * Split bills with a discount of their own (`order_bills.discount`, by bill
+   * number): it replaces the order discount on that bill, and a fixed order
+   * discount is then shared between the other bills only.
+   */
+  billDiscounts?: Readonly<Record<number, OrderDiscount | null | undefined>> | null;
 }
 
 export interface OrderBill {
@@ -236,13 +245,65 @@ function itemValuePaise(item: BillItem): Paise {
   );
 }
 
+/** A discount as paise of `basePaise` (a % of it, or the fixed amount), never more than the base. */
+function discountOn(discount: OrderDiscount, basePaise: Paise): Paise {
+  if (discount.kind === "percent") return Math.min(percentOf(basePaise, toPercent(discount.percent)), basePaise);
+  const amount = Number.isFinite(discount.paise) ? Math.max(Math.floor(discount.paise), 0) : 0;
+  return Math.min(amount, basePaise);
+}
+
+/**
+ * The discount on this bill when split bills have discounts of their own: the
+ * bill's own discount, or its share of the order discount (a fixed amount is
+ * shared between the bills without one). The whole order (no bill number) is
+ * the sum over its bills.
+ */
+function resolveWithBillDiscounts(
+  discount: OrderDiscount | null | undefined,
+  basePaise: Paise,
+  billNo: number | null | undefined,
+  billable: readonly BillItem[],
+  billDiscounts: NonNullable<OrderBillOptions["billDiscounts"]>,
+): Paise {
+  if (basePaise <= 0) return 0;
+  const bases = new Map<number, Paise>();
+  for (const item of billable) {
+    if (item.is_comp) continue;
+    bases.set(item.bill_no, (bases.get(item.bill_no) ?? 0) + itemValuePaise(item));
+  }
+  const numbers = [...bases.keys()].sort((a, b) => a - b);
+  const sharing = numbers.filter((n) => !billDiscounts[n]);
+  const shareOf = (n: number): Paise => {
+    if (!discount) return 0;
+    const base = bases.get(n) ?? 0;
+    if (discount.kind === "percent") return discountOn(discount, base);
+    const pool = sharing.reduce((sum, b) => sum + (bases.get(b) ?? 0), 0);
+    const amount = Number.isFinite(discount.paise) ? Math.max(Math.floor(discount.paise), 0) : 0;
+    const shares = allocateProportionally(Math.min(amount, pool), sharing.map((b) => bases.get(b) ?? 0));
+    const index = sharing.indexOf(n);
+    return index < 0 ? 0 : Math.min(shares[index], base);
+  };
+  const onBill = (n: number): Paise => {
+    const own = billDiscounts[n];
+    return own ? discountOn(own, bases.get(n) ?? 0) : shareOf(n);
+  };
+  if (billNo === null || billNo === undefined) {
+    return Math.min(numbers.reduce((sum, n) => sum + onBill(n), 0), basePaise);
+  }
+  return Math.min(onBill(billNo), basePaise);
+}
+
 /** The order discount that falls on this bill, in paise, never more than the bill's food value. */
 function resolveBillDiscount(
   discount: OrderDiscount | null | undefined,
   basePaise: Paise,
   billNo: number | null | undefined,
   billable: readonly BillItem[],
+  billDiscounts?: OrderBillOptions["billDiscounts"],
 ): Paise {
+  if (billDiscounts && Object.values(billDiscounts).some((d) => !!d)) {
+    return resolveWithBillDiscounts(discount, basePaise, billNo, billable, billDiscounts);
+  }
   if (!discount || basePaise <= 0) return 0;
   if (discount.kind === "percent") {
     return Math.min(percentOf(basePaise, toPercent(discount.percent)), basePaise);
@@ -299,7 +360,7 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
 
   for (const item of selected) {
     const quantity = toQuantity(item.quantity);
-    const description = itemDisplayName(item);
+    const description = withShareLabel(itemDisplayName(item), item.is_comp ? null : item.share_parts);
     const gstRate = toNumber(item.gst_rate);
 
     if (item.is_comp) {
@@ -377,7 +438,7 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
   // ── Order discount → line discounts over the food lines (comps weigh nothing) ──
   const weights = lines.map((l, i) => (sources[i].kind === "comp" ? 0 : lineGross(l.quantity, l.unit_price_paise)));
   const subtotalPaise = weights.reduce((sum, w) => sum + w, 0);
-  const discountPaise = resolveBillDiscount(opts.discount, subtotalPaise, billNo, billable);
+  const discountPaise = resolveBillDiscount(opts.discount, subtotalPaise, billNo, billable, opts.billDiscounts);
   allocateProportionally(discountPaise, weights).forEach((share, i) => {
     lines[i].discount_paise = share;
   });

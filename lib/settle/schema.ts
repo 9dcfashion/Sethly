@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { MAX_BILL_NO } from "@/lib/restaurant/types";
 import { emailOptional, mobileOptional, optionalText, uuid } from "@/lib/validation/common";
+import { companyBillSchema } from "@/lib/table-bills/company";
+import { tipSchema } from "@/lib/table-bills/tips";
 import { SETTLE_MODES } from "./payments";
 
 /**
@@ -41,13 +43,17 @@ export const settleOrderBillSchema = z
     whatsapp_opt_in: z.boolean().default(false),
     /** The guest agreed to get offers on WhatsApp. */
     marketing_opt_in: z.boolean().default(false),
+    /** A company's GST bill (B2B): name, GSTIN and address on the invoice. */
+    company: companyBillSchema.nullish(),
+    /** A voluntary tip taken with the bill (not part of the invoice). */
+    tip: tipSchema.nullish(),
   })
   .superRefine((v, ctx) => {
     const sum = v.payments.reduce((s, p) => s + p.amount_paise, 0) + v.advance_paise;
     if (sum !== v.expected_total_paise) {
       ctx.addIssue({ code: "custom", path: ["payments"], message: "The payments must add up to the bill total" });
     }
-    if (v.payments.some((p) => p.mode === "credit") && !v.customer.phone) {
+    if (v.payments.some((p) => p.mode === "credit") && !v.customer.phone && !v.company) {
       ctx.addIssue({
         code: "custom",
         path: ["customer", "phone"],

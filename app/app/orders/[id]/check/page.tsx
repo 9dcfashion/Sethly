@@ -18,6 +18,7 @@ import { loadOrder } from "@/lib/restaurant/queries";
 import { loadFoodTypes, loadStaffName } from "@/lib/settle/load";
 import { isPlaceholderGuestName } from "@/lib/settle/sale";
 import { splitBills, unpaidBills } from "@/lib/settle/split";
+import { loadTableBillExtras, withSplitColumns } from "@/lib/table-bills/load";
 import { logoUrl } from "@/lib/storage";
 import { uuid } from "@/lib/validation/common";
 
@@ -82,9 +83,11 @@ export default async function CheckPage({ params, searchParams }: { params: Prom
   const sp = await searchParams;
   if (!uuid.safeParse(id).success) notFound();
 
-  const detail = await loadOrder(ctx, id);
+  // Split parts ("shared by 3") and discounts of single split bills come with the order.
+  const [detail, extras] = await Promise.all([loadOrder(ctx, id), loadTableBillExtras(ctx, id)]);
   if (!detail || detail.order.business_id !== ctx.business.id) notFound();
-  const { order, items, table, bills } = detail;
+  const { order, table, bills } = detail;
+  const items = withSplitColumns(detail.items, extras);
   const orderHref = `/app/orders/${order.id}`;
   const payHref = ctx.can("sales.create") ? `${orderHref}/settle` : null;
 
@@ -104,7 +107,7 @@ export default async function CheckPage({ params, searchParams }: { params: Prom
   }
 
   const business = ctx.business;
-  const split = splitBills(items, bills, orderBillOptions(order, business));
+  const split = splitBills(items, bills, { ...orderBillOptions(order, business), billDiscounts: extras.billDiscounts });
   if (!split.ok) {
     return <Message icon={ReceiptText} title="The check could not be worked out" description={split.error} href={orderHref} label="Back to the order" />;
   }
@@ -220,7 +223,7 @@ export default async function CheckPage({ params, searchParams }: { params: Prom
           billCount={split.bills.length}
           items={items}
           foodTypes={foodTypes}
-          discount={order.discount}
+          discount={extras.billDiscounts[b.billNo] ?? order.discount}
           serviceChargePercent={order.service_charge_percent}
           upi={business.upi_id && qrs[i] ? { qr: qrs[i] as string, id: business.upi_id } : null}
           breakAfter={i < toPrint.length - 1}

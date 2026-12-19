@@ -228,4 +228,6 @@ export interface SettleResult {
   emailQueued: boolean;
   /** The guest's mobile on the bill (E.164), for "Share on WhatsApp". */
   customerPhone: string | null;
+  /** The tip taken with the bill (recorded apart from the invoice), or null. */
+  tip?: { amountPaise: number; mode: string } | null;
 }

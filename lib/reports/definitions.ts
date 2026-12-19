@@ -254,6 +254,23 @@ export const REPORTS: readonly ReportDefinition[] = [
     ],
   },
   {
+    key: "tips",
+    title: "Tips",
+    description: "Tips guests added when paying, per day, waiter and how they paid.",
+    note: "Tips are not part of the bills: no GST, not in sales. Card and UPI tips reach your account with the bill; cash tips are in the drawer.",
+    rpc: "report_tips",
+    hasDates: true,
+    emptyTitle: "No tips in this period",
+    columns: [
+      { key: "tip_date", header: "Date", type: "date" },
+      { key: "staff_name", header: "Waiter", type: "text" },
+      { key: "mode", header: "Paid by", type: "text", labels: PAYMENT_MODE_LABELS },
+      { key: "tip_count", header: "Tips", type: "number", total: true },
+      { key: "amount_paise", header: "Amount", type: "money", total: true },
+      { key: "outlet_name", header: "Outlet", type: "text" },
+    ],
+  },
+  {
     key: "shipments",
     title: "Shipment report",
     description: "Parcels sent in the period with courier, tracking number, destination and status.",

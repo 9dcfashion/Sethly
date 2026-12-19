@@ -12,6 +12,9 @@ import { loadOrder } from "@/lib/restaurant/queries";
 import type { OrderDetail, OrderItemRow } from "@/lib/restaurant/types";
 import { loadOrderAdvance } from "@/lib/advances/queries";
 import { postInvoice } from "@/lib/sales/post";
+import { companySaleFields } from "@/lib/table-bills/company";
+import { loadTableBillExtras, withSplitColumns } from "@/lib/table-bills/load";
+import { outletSellerState, recordBillTip, resolveCompanyGuest } from "@/lib/table-bills/settle-extras";
 import { saleInputSchema } from "@/lib/validation/sales";
 import { SETTLE_GUEST_COLUMNS, findGuestByPhone, loadGuest, loadPaidInvoices, type SettleGuestRecord } from "./load";
 import {
@@ -166,14 +169,16 @@ async function itemsAddedMeanwhile(ctx: AppContext, orderId: string, billNo: num
 }
 
 async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<SettleResult> {
-  const detail = await loadOrder(ctx, data.order_id);
+  // Split parts ("shared by 3") and discounts of single split bills come with the order.
+  const [detail, extras] = await Promise.all([loadOrder(ctx, data.order_id), loadTableBillExtras(ctx, data.order_id)]);
   if (!detail) throw new ActionError("This order was not found. Go back to the orders and open it again.");
-  const { order, items } = detail;
+  const { order } = detail;
+  const items = withSplitColumns(detail.items, extras);
   if (order.status === "pending") throw new ActionError(settleHintMessage("order_pending") ?? "Accept this order first.");
   if (order.status === "cancelled") throw new ActionError("This order was cancelled. There is nothing to pay.");
   if (!ctx.outlets.some((o) => o.id === order.outlet_id)) throw new ActionError("You do not have access to this outlet");
 
-  const options = orderBillOptions(order, ctx.business);
+  const options: OrderBillOptions = { ...orderBillOptions(order, ctx.business), billDiscounts: extras.billDiscounts };
   const bill = priceBill(items, options, data.bill_no);
   if (bill.itemCount === 0) throw new ActionError(settleHintMessage("bill_empty") ?? "This bill has no items.");
 
@@ -191,7 +196,10 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
   const blocked = discountBlockMessage(bill, discountLimit);
   if (blocked) throw new ActionError(blocked);
 
-  const guest = await resolveGuest(ctx, detail, data);
+  // A company's GST bill goes on the company's record (found by its GSTIN, or saved now).
+  const guest = data.company
+    ? await resolveCompanyGuest(ctx, data.company, data.payments.some((p) => p.mode === "credit"))
+    : await resolveGuest(ctx, detail, data);
   const warnings: string[] = guest.warning ? [guest.warning] : [];
 
   // Pay first, cook after (QSR): new items go to the kitchen with the payment.
@@ -242,6 +250,11 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
     }
     input.payments = [{ mode: "advance", amount_paise: data.advance_paise, reference }, ...(input.payments ?? [])];
   }
+  if (data.company) {
+    const sellerState = outletSellerState(ctx, order.outlet_id);
+    if (!sellerState) throw new ActionError("You do not have access to this outlet");
+    Object.assign(input, companySaleFields(data.company, sellerState, { phone: input.customer?.phone ?? null, email: input.customer?.email ?? null }));
+  }
   const parsed = saleInputSchema.safeParse(input);
   if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? "Please check the bill");
 
@@ -290,6 +303,14 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
   }
   warnings.push(...posted.warnings.map((w) => w.message));
 
+  // A tip is recorded on its own, never on the invoice (no GST on a voluntary tip).
+  let tip: SettleResult["tip"] = null;
+  if (data.tip) {
+    const recorded = await recordBillTip(ctx, posted.invoiceId, data.tip);
+    tip = recorded.tip;
+    if (recorded.warning) warnings.push(recorded.warning);
+  }
+
   // The money is taken: from here on nothing may throw.
   const paidNos = new Set(detail.bills.filter((b) => !!b.invoice_id).map((b) => b.bill_no));
   paidNos.add(data.bill_no);
@@ -327,6 +348,7 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
     whatsappQueued: whatsappQueued && !posted.duplicate,
     emailQueued: emailQueued && !posted.duplicate,
     customerPhone: parsed.data.customer.phone,
+    tip,
   };
 }
 

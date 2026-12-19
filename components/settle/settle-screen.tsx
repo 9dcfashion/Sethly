@@ -22,7 +22,8 @@ import { BillPreview } from "./bill-preview";
 import { DiscountDialog } from "./discount-dialog";
 import { PayForm, type PayFormDefaults } from "./pay-form";
 import { SettleSuccess } from "./settle-success";
-import { SplitPanel } from "./split-panel";
+import { BillDiscountDialog } from "@/components/table-bills/bill-discount-dialog";
+import { SplitEditor } from "@/components/table-bills/split-editor";
 import type { PaidInvoiceView, SettleOrder, SettleScreenProps, SettleSettings } from "./types";
 import { useOnline } from "./use-online";
 
@@ -202,7 +203,7 @@ interface PaidState {
  * Live: the orders layout refreshes the page when the order changes on
  * another device (a dish added on a captain's phone shows up here at once).
  */
-export function SettleScreen({ order, items, links, invoices, foodTypes, guest, settings, perms, rewards, advance }: SettleScreenProps) {
+export function SettleScreen({ order, items, links, invoices, foodTypes, guest, settings, perms, rewards, advance, billDiscounts, sellerState }: SettleScreenProps) {
   const router = useRouter();
   const online = useOnline();
 
@@ -269,7 +270,7 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
     );
   }
 
-  const options = orderBillOptions(order, { gst_scheme: settings.gstScheme, round_off_enabled: settings.roundOff });
+  const options = { ...orderBillOptions(order, { gst_scheme: settings.gstScheme, round_off_enabled: settings.roundOff }), billDiscounts };
   const split = splitBills(items, links, options);
   if (!split.ok) {
     return wrap(
@@ -310,6 +311,9 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
   const locked = anyBillPaid(links);
   const canChangeTotals = perms.editOrder && !locked;
   const foodPaise = bills.reduce((sum, b) => sum + b.bill.subtotalPaise, 0);
+  // Split bills: a discount on the bill on screen only (not while a fixed order discount is shared and part is paid).
+  const billDiscount = billDiscounts?.[active.billNo] ?? null;
+  const billDiscountAllowed = bills.length > 1 && perms.discount && !(locked && order.discount?.kind === "amount");
   const sc = order.service_charge_percent;
   const outletSc = settings.outletServiceChargePercent;
   // QSR pay-first: dishes not sent yet go to the kitchen with the payment (any bill of the order).
@@ -345,17 +349,36 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
           </div>
 
           {splitting ? (
-            <SplitPanel items={items} links={links} bills={bills} foodTypes={foodTypes} onDone={() => setSplitting(false)} />
+            <SplitEditor
+              orderId={order.id}
+              items={items}
+              links={links}
+              options={options}
+              foodTypes={foodTypes}
+              guestCount={order.guests}
+              onDone={() => setSplitting(false)}
+            />
           ) : (
             <>
               <BillPreview
                 bill={active.bill}
                 items={items}
                 foodTypes={foodTypes}
-                discount={order.discount}
+                discount={billDiscount ?? order.discount}
                 serviceChargePercent={sc}
                 discountAction={
-                  perms.discount && !locked ? (
+                  billDiscountAllowed ? (
+                    <BillDiscountDialog
+                      orderId={order.id}
+                      billNo={active.billNo}
+                      billDiscount={billDiscount}
+                      orderDiscount={order.discount}
+                      billFoodPaise={active.bill.subtotalPaise}
+                      orderFoodPaise={foodPaise}
+                      maxPercent={perms.maxDiscountPercent}
+                      wholeOrderAllowed={!locked}
+                    />
+                  ) : perms.discount && !locked ? (
                     <DiscountDialog orderId={order.id} discount={order.discount} foodPaise={foodPaise} maxPercent={perms.maxDiscountPercent} />
                   ) : undefined
                 }
@@ -383,7 +406,11 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
                 </p>
               ) : null}
               {locked && (perms.editOrder || perms.discount) ? (
-                <p className="text-xs text-muted-foreground">A bill of this order is paid, so the discount and service charge can no longer change.</p>
+                <p className="text-xs text-muted-foreground">
+                  {billDiscountAllowed
+                    ? "A bill of this order is paid, so the whole-order discount and service charge can no longer change. This bill can still get its own discount."
+                    : "A bill of this order is paid, so the discount and service charge can no longer change."}
+                </p>
               ) : null}
             </>
           )}
@@ -416,6 +443,9 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
               perms={perms}
               online={online}
               blockedReason={discountBlockMessage(active.bill, perms.maxDiscountPercent)}
+              companyBill={settings.gstScheme !== "unregistered"}
+              sellerState={sellerState ?? null}
+              tips
               onPaid={(result, changePaise) => {
                 setPaid({ result, changePaise, billNo: active.billNo, billCount: bills.length });
                 setSplitting(false);

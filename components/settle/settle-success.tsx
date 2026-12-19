@@ -5,12 +5,17 @@ import { Button } from "@/components/ui/button";
 import { formatINR } from "@/lib/money";
 import { billLink, whatsappUrl } from "@/lib/pos/share";
 import { settleShareText, type SettleResult } from "@/lib/settle/sale";
+import { TIP_MODE_LABELS, type TipMode } from "@/lib/table-bills/tips";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import type { SettleSettings } from "./types";
 
 const POPUP = "noopener,width=480,height=720";
 
 /** After a bill is paid: the invoice, change to give back, print / share, then the next bill or done. */
+function tipModeLabel(mode: string): string {
+  return TIP_MODE_LABELS[mode as TipMode] ?? mode;
+}
+
 export function SettleSuccess({
   orderId,
   billNo,
@@ -59,6 +64,11 @@ export function SettleSuccess({
         <p className="mt-1 text-lg font-semibold">{billCount > 1 ? `Bill ${billNo} paid` : "Paid"}</p>
         <p className="tabular text-sm text-muted-foreground">{result.invoiceNumber}</p>
         <p className="tabular text-4xl font-bold tracking-tight">{formatINR(result.totalPaise)}</p>
+        {result.tip ? (
+          <p className="tabular text-sm text-muted-foreground">
+            + tip {formatINR(result.tip.amountPaise)} ({tipModeLabel(result.tip.mode)}), kept off the bill
+          </p>
+        ) : null}
         {changePaise > 0 ? (
           <p className="mt-3 rounded-lg bg-saffron/15 px-4 py-2 text-base">
             Give back <span className="tabular text-2xl font-bold">{formatINR(changePaise)}</span>
