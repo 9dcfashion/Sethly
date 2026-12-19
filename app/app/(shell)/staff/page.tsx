@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { InviteDialog, type RoleOption } from "@/components/staff/invite-dialog";
 import { InviteRowActions } from "@/components/staff/invite-row-actions";
+import { StaffPinButton } from "@/components/approvals/pin-forms";
 import { MemberActions } from "@/components/staff/member-actions";
 import { Button } from "@/components/ui/button";
 import { requirePage } from "@/lib/auth/context";
@@ -90,6 +91,14 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     for (const p of (data ?? []) as Array<{ id: string; full_name: string; email: string | null }>) profiles.set(p.id, p);
   }
 
+  // Approval PINs (lib/approvals): who can approve, and whether they have a PIN.
+  const [approverRolesRes, pinsRes] = await Promise.all([
+    ctx.supabase.from("role_permissions").select("role_id").eq("permission", "approvals.grant").in("role_id", roles.map((r) => r.id)),
+    ctx.supabase.rpc("staff_pin_status", { p_business_id: ctx.business.id }),
+  ]);
+  const approverRoles = new Set(((approverRolesRes.data ?? []) as Array<{ role_id: string }>).map((r) => r.role_id));
+  const pins = new Map(((pinsRes.data ?? []) as Array<{ user_id: string; locked: boolean }>).map((p) => [p.user_id, p]));
+
   const roleById = new Map(roles.map((r) => [r.id, r]));
   const outletNames = new Map(outlets.map((o) => [o.id, o.name]));
   const activeOutlets = outlets.filter((o) => o.is_active).map((o) => ({ id: o.id, name: o.name }));
@@ -112,6 +121,10 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
       allOutlets: m.all_outlets,
       outletIds: (m.member_outlets ?? []).map((o) => o.outlet_id),
       lastActiveAt: m.last_active_at,
+      userId: m.user_id,
+      approver: m.is_active && approverRoles.has(m.role_id),
+      hasPin: pins.has(m.user_id),
+      pinLocked: pins.get(m.user_id)?.locked ?? false,
     };
   });
 
@@ -194,8 +207,9 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
                     { label: "Outlet access", value: outletSummary(m.allOutlets, m.outletIds, outletNames) },
                   ]}
                   actions={
-                    <div className="w-full [&_button]:h-10 [&>div]:justify-start">
+                    <div className="flex w-full flex-wrap gap-2 [&_button]:h-10 [&>div]:justify-start">
                       <MemberActions member={m} roles={assignableRoles} outlets={activeOutlets} viewerIsOwner={viewerIsOwner} />
+                      {m.approver ? <StaffPinButton userId={m.userId} name={m.name} hasPin={m.hasPin} locked={m.pinLocked} /> : null}
                     </div>
                   }
                 />
@@ -231,7 +245,10 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
                       </td>
                       <td className="tabular px-3 py-2.5 whitespace-nowrap">{m.lastActiveAt ? formatDateTime(m.lastActiveAt) : "Never"}</td>
                       <td className="px-3 py-2.5">
-                        <MemberActions member={m} roles={assignableRoles} outlets={activeOutlets} viewerIsOwner={viewerIsOwner} />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <MemberActions member={m} roles={assignableRoles} outlets={activeOutlets} viewerIsOwner={viewerIsOwner} />
+                          {m.approver ? <StaffPinButton userId={m.userId} name={m.name} hasPin={m.hasPin} locked={m.pinLocked} /> : null}
+                        </div>
                       </td>
                     </tr>
                   ))}

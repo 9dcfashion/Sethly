@@ -353,7 +353,7 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
                 serviceChargePercent={sc}
                 discountAction={
                   perms.discount && !locked ? (
-                    <DiscountDialog orderId={order.id} discount={order.discount} foodPaise={foodPaise} maxPercent={perms.maxDiscountPercent} />
+                    <DiscountDialog orderId={order.id} outletId={order.outlet_id} discount={order.discount} foodPaise={foodPaise} maxPercent={perms.maxDiscountPercent} />
                   ) : undefined
                 }
                 serviceAction={
@@ -403,7 +403,7 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
               settings={settings}
               perms={perms}
               online={online}
-              blockedReason={discountBlockMessage(active.bill, perms.maxDiscountPercent)}
+              blockedReason={perms.approvedDiscount ? null : discountBlockMessage(active.bill, perms.maxDiscountPercent)}
               onPaid={(result, changePaise) => {
                 setPaid({ result, changePaise, billNo: active.billNo, billCount: bills.length });
                 setSplitting(false);

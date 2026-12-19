@@ -112,8 +112,10 @@ export default async function PosPage() {
   const context = buildPosContext({
     business: ctx.business,
     outlet,
-    canDiscount: ctx.can("sales.discount"),
-    maxDiscountPercent: Number(ctx.role.max_discount_percent),
+    // Anyone billing may offer a discount: above their limit (0% without sales.discount)
+    // the discount dialog asks a manager for their PIN (lib/approvals).
+    canDiscount: ctx.can("sales.discount") || ctx.can("sales.create"),
+    maxDiscountPercent: ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) : 0,
     canOverridePrice: ctx.can("sales.price_override"),
   });
   const settings: PosSettings = {

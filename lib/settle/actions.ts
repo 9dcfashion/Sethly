@@ -10,6 +10,7 @@ import { billNumbers, computeOrderBill, isBillableItem, orderBillOptions, type O
 import { itemDisplayName } from "@/lib/restaurant/labels";
 import { loadOrder } from "@/lib/restaurant/queries";
 import type { OrderDetail, OrderItemRow } from "@/lib/restaurant/types";
+import { findOrderDiscountApproval } from "@/lib/approvals/server";
 import { postInvoice } from "@/lib/sales/post";
 import { saleInputSchema } from "@/lib/validation/sales";
 import { SETTLE_GUEST_COLUMNS, findGuestByPhone, loadGuest, loadPaidInvoices, type SettleGuestRecord } from "./load";
@@ -186,7 +187,9 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
 
   // Posting checks the discount against the role of whoever takes the payment.
   // Say so before anything goes to the kitchen (the screen already disables Pay).
-  const discountLimit = ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) || 0 : 0;
+  // A manager's approval of the order's discount (lib/approvals) lets anyone take it.
+  const discountApproval = await findOrderDiscountApproval(ctx, order);
+  const discountLimit = discountApproval ? 100 : ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) || 0 : 0;
   const blocked = discountBlockMessage(bill, discountLimit);
   if (blocked) throw new ActionError(blocked);
 
@@ -229,7 +232,7 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
     whatsappOptIn: data.whatsapp_opt_in,
     notes: orderNotes(order, detail.table?.name),
   });
-  const parsed = saleInputSchema.safeParse(input);
+  const parsed = saleInputSchema.safeParse(discountApproval ? { ...input, approval_id: discountApproval.id } : input);
   if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? "Please check the bill");
 
   const posted = await postInvoice(ctx, parsed.data, "pos_online");

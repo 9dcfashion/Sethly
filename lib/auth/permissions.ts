@@ -40,6 +40,8 @@ export const PERMISSIONS = [
   "guests.message",
   "loyalty.manage",
   "feedback.view",
+  // Manager approval by PIN (lib/approvals)
+  "approvals.grant",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

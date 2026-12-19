@@ -331,12 +331,27 @@ export function lineDiscountPaise(line: Pick<CartLine, "quantity" | "unitPricePa
   return resolveDiscount(line.discount, lineGrossPaise(line));
 }
 
+/** The discount this cart may carry: the role's limit, or more with a manager's approval. */
+export function discountLimitFor(cart: Pick<CartState, "discountApproval">, ctx: Pick<PosContext, "canDiscount" | "maxDiscountPercent">) {
+  const approved = cart.discountApproval?.percent ?? 0;
+  return {
+    canDiscount: ctx.canDiscount || approved > 0,
+    maxPercent: Math.max(ctx.canDiscount ? ctx.maxDiscountPercent : 0, approved),
+  };
+}
+
+/** The bill's total discount (in % of the bill) if this bill discount were applied. */
+export function proposedDiscountPercent(cart: CartState, discount: Discount, ctx: PosContext): number {
+  return computeCart({ ...cart, billDiscount: discount }, ctx).discountPercent;
+}
+
 function discountLimitError(cart: CartState, ctx: PosContext): string | null {
   const summary = computeCart(cart, ctx);
   if (summary.totals.discountPaise === 0) return null;
-  if (!ctx.canDiscount) return "You are not allowed to give discounts";
-  if (summary.discountPercent > ctx.maxDiscountPercent) {
-    return `Discount of ${summary.discountPercent}% is above your limit of ${ctx.maxDiscountPercent}%`;
+  const limit = discountLimitFor(cart, ctx);
+  if (!limit.canDiscount) return "You are not allowed to give discounts";
+  if (summary.discountPercent > limit.maxPercent) {
+    return `Discount of ${summary.discountPercent}% is above your limit of ${limit.maxPercent}%`;
   }
   return null;
 }
@@ -523,12 +538,13 @@ export function cartIssues(cart: CartState, ctx: PosContext, summary: CartSummar
   }
 
   if (summary.totals.discountPaise > 0) {
-    if (!ctx.canDiscount) {
+    const limit = discountLimitFor(cart, ctx);
+    if (!limit.canDiscount) {
       issues.push({ code: "discount_not_allowed", message: "You are not allowed to give discounts" });
-    } else if (summary.discountPercent > ctx.maxDiscountPercent) {
+    } else if (summary.discountPercent > limit.maxPercent) {
       issues.push({
         code: "discount_over_limit",
-        message: `Discount of ${summary.discountPercent}% is above your limit of ${ctx.maxDiscountPercent}%`,
+        message: `Discount of ${summary.discountPercent}% is above your limit of ${limit.maxPercent}%`,
       });
     }
   }
@@ -717,6 +733,7 @@ export function buildSaleInput(cart: CartState, ctx: PosContext, payments: Payme
     notify: { email: notifyEmail, whatsapp: !!options.notifyWhatsapp && canWhatsapp },
     whatsapp_opt_in: !!options.whatsappOptIn && !!customer?.id && !customer.whatsapp_opt_in,
     notes: cart.notes.trim() || null,
+    approval_id: cart.discountApproval?.id ?? null,
     totals: {
       subtotalPaise: totals.subtotalPaise,
       discountPaise: totals.discountPaise,

@@ -111,6 +111,8 @@ export const saleInputSchema = z.object({
   invoice_number: z.string().trim().max(16).nullish(),
   /** Offline bills only: the IST date the bill was printed. */
   invoice_date: isoDate.nullish(),
+  /** A manager's approval (lib/approvals) for a discount above the cashier's limit. */
+  approval_id: uuidOptional,
 });
 
 export type SaleInput = z.input<typeof saleInputSchema>;

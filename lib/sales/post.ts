@@ -58,6 +58,9 @@ export type PostResult =
     };
 
 const HINT_CODES: Record<string, PostErrorCode> = {
+  approval_invalid: "discount_over_limit",
+  approval_used: "discount_over_limit",
+  approval_expired: "discount_over_limit",
   number_conflict: "number_conflict",
   number_invalid: "number_invalid",
   device_invalid: "device_invalid",
@@ -162,7 +165,8 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
   }
 
   // A friendly early check; the database enforces the same limit authoritatively.
-  if (!offline && totals.discountPaise > 0) {
+  // With a manager's approval (data.approval_id) the database checks the approved percent.
+  if (!offline && totals.discountPaise > 0 && !data.approval_id) {
     const limit = ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) : 0;
     const given = discountPercent(totals.discountPaise, totals.subtotalPaise);
     if (given > limit) {
@@ -331,7 +335,10 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     whatsapp_opt_in: data.whatsapp_opt_in,
   };
 
-  const { data: result, error } = await admin.rpc("post_sales_invoice", { p_actor: ctx.user.id, p: payload });
+  // An offline bill is already printed: it is accepted (and flagged) without the approval.
+  const { data: result, error } = data.approval_id && !offline
+    ? await admin.rpc("post_sales_invoice_approved", { p_actor: ctx.user.id, p: payload, p_approval_id: data.approval_id })
+    : await admin.rpc("post_sales_invoice", { p_actor: ctx.user.id, p: payload });
   if (error) {
     const code = HINT_CODES[error.hint ?? ""] ?? (error.code === "42501" ? "forbidden" : error.code === "P0001" ? "invalid" : "server_error");
     if (code === "server_error") {
