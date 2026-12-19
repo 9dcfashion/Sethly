@@ -6,6 +6,7 @@ import { formatINR } from "@/lib/money";
 import { isDiscountSet, type CartSummary } from "@/lib/pos/cart";
 import type { CartIssue, CartState, PosContext } from "@/lib/pos/types";
 import { cn } from "@/lib/utils";
+import { KhataPosBadge } from "@/components/khata/khata-pos-badge";
 import { Kbd } from "./shortcut-legend";
 
 function Row({ label, value, muted, hidden }: { label: React.ReactNode; value: string; muted?: boolean; hidden?: boolean }) {
@@ -96,6 +97,9 @@ export function BillSummary({
           </span>
           <Kbd>F4</Kbd>
         </button>
+        {customer?.id ? (
+          <KhataPosBadge customerId={customer.id} customerName={customer.name} customerPhone={customer.phone || null} outletId={ctx.outletId} canReceive className="mt-1" />
+        ) : null}
         <p className="mt-2 flex h-5 items-center gap-1.5 truncate text-xs text-muted-foreground">
           <MapPin className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">

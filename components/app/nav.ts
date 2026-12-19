@@ -9,6 +9,7 @@ import {
   ClipboardPlus,
   Contact,
   Gift,
+  HandCoins,
   Home,
   Megaphone,
   Package,
@@ -86,6 +87,7 @@ export const NAV_ITEMS: NavItem[] = [
   // People
   { href: "/app/guests", label: "Guests", hint: "Regulars, visits and birthdays", icon: Contact, perms: ["customers.view"], group: "People", tint: "teal", only: "restaurant" },
   { href: "/app/customers", label: "Customers", hint: "Buyers and their dues", icon: UsersRound, perms: ["customers.view"], group: "People", tint: "teal" },
+  { href: "/app/khata", label: "Khata", hint: "Who owes you, and reminders", icon: HandCoins, perms: ["sales.create", "khata.manage"], group: "People", tint: "orange" },
   { href: "/app/feedback", label: "Feedback", hint: "Ratings from your guests", icon: Star, perms: ["feedback.view"], group: "People", tint: "orange", only: "restaurant" },
   { href: "/app/campaigns", label: "WhatsApp offers", hint: "Send offers to your guests", icon: Megaphone, perms: ["guests.message"], group: "People", tint: "violet", only: "restaurant" },
   { href: "/app/loyalty", label: "Rewards", hint: "Points and rewards for regulars", icon: Gift, perms: ["loyalty.manage"], group: "People", tint: "rose", only: "restaurant" },

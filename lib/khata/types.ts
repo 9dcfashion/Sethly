@@ -153,6 +153,8 @@ export interface KhataStatus {
   blockOverLimit: boolean;
   /** This user may put a bill over the limit even when the business blocks it. */
   canOverride: boolean;
+  /** For the receipt message when money is received from billing. */
+  shopName: string;
 }
 
 export interface LinkedPayer {

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Plus, Users } from "lucide-react";
+import { HandCoins, Plus, Users } from "lucide-react";
+import { ReceivePaymentButton } from "@/components/khata/receive-payment-button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterSelect, Pagination, SearchInput } from "@/components/shared/list-controls";
 import { MobileList, MobileListItem } from "@/components/shared/mobile-list";
@@ -10,9 +11,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { requirePage } from "@/lib/auth/context";
 import { formatMobile, stateName } from "@/lib/gst";
 import { PAGE_SIZE, ilikeTerm, pageParam, pageRange, param, type SearchParams } from "@/lib/list";
+import { loadKhataBalances } from "@/lib/khata/queries";
 import { formatINR } from "@/lib/money";
 import type { Customer } from "@/lib/types/db";
-import { loadCustomerDues } from "./queries";
 
 export const metadata = { title: "Customers" };
 
@@ -55,7 +56,10 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   if (error) throw new Error("Could not load customers. Please try again.");
   const customers = (data ?? []) as unknown as Customer[];
   const total = count ?? 0;
-  const dues = await loadCustomerDues(ctx, customers.map((c) => c.id));
+  // The khata balance: unpaid bills plus any old (opening) balance, less advances.
+  const dues = await loadKhataBalances(ctx);
+  const canReceive = ctx.can("sales.create") && !!ctx.outlet;
+  const shopName = ctx.business.trade_name || ctx.business.legal_name;
   const filtered = q !== "" || filter !== "";
 
   const newButton = canManage ? (
@@ -65,10 +69,20 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       </Link>
     </Button>
   ) : null;
+  const headerActions = (
+    <>
+      <Button asChild variant="outline">
+        <Link href="/app/khata">
+          <HandCoins aria-hidden /> Who owes me
+        </Link>
+      </Button>
+      {newButton}
+    </>
+  );
 
   return (
     <>
-      <PageHeader title="Customers" description="People and businesses you bill, with their dues and past bills." actions={newButton} />
+      <PageHeader title="Customers" description="People and businesses you bill, with their dues and past bills." actions={headerActions} />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <SearchInput placeholder="Search name, phone or GSTIN" />
@@ -111,8 +125,8 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                   href={`/app/customers/${c.id}`}
                   title={c.name}
                   subtitle={c.phone ? <span className="tabular">{formatMobile(c.phone)}</span> : undefined}
-                  value={due > 0 ? <span className="text-amber-700">{formatINR(due)}</span> : undefined}
-                  valueHint={due > 0 ? "Due" : undefined}
+                  value={due > 0 ? <span className="text-amber-700">{formatINR(due)}</span> : due < 0 ? <span className="text-emerald-700">{formatINR(-due)}</span> : undefined}
+                  valueHint={due > 0 ? "Due" : due < 0 ? "Advance" : undefined}
                   badges={c.whatsapp_opt_in ? <StatusBadge label="WhatsApp opted in" tone="green" /> : undefined}
                   details={details}
                 />
@@ -128,7 +142,8 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                   <TableHead>GSTIN</TableHead>
                   <TableHead>City / State</TableHead>
                   <TableHead>WhatsApp</TableHead>
-                  <TableHead className="text-right">Outstanding due</TableHead>
+                  <TableHead className="text-right">Khata balance</TableHead>
+                  {canReceive ? <TableHead className="w-0" /> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -149,8 +164,21 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                         {c.whatsapp_opt_in ? <StatusBadge label="Opted in" tone="green" /> : <Dash />}
                       </TableCell>
                       <TableCell className="tabular text-right whitespace-nowrap">
-                        {due > 0 ? <span className="font-medium text-amber-700">{formatINR(due)}</span> : <Dash />}
+                        {due > 0 ? (
+                          <span className="font-medium text-amber-700">{formatINR(due)}</span>
+                        ) : due < 0 ? (
+                          <span className="text-emerald-700">{formatINR(-due)} adv</span>
+                        ) : (
+                          <Dash />
+                        )}
                       </TableCell>
+                      {canReceive ? (
+                        <TableCell className="py-1">
+                          {due > 0 ? (
+                            <ReceivePaymentButton customerId={c.id} customerName={c.name} customerPhone={c.phone} outletId={ctx.outlet!.id} shopName={shopName} />
+                          ) : null}
+                        </TableCell>
+                      ) : null}
                     </TableRow>
                   );
                 })}
