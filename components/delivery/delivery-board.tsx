@@ -7,6 +7,7 @@ import { Chip } from "@/components/channels/order-channel-bar";
 import { OfflineBanner } from "@/components/orders/offline-banner";
 import { ReasonDialog } from "@/components/orders/reason-dialog";
 import { useNow, useOnline } from "@/components/orders/use-live";
+import { useManagerFallback } from "@/components/approvals/use-manager-fallback";
 import { useOrderAction } from "@/components/orders/use-order-action";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -108,6 +109,7 @@ function DeliveryCardView({
   can: { settle: boolean; void: boolean };
 }) {
   const act = useOrderAction();
+  const manager = useManagerFallback();
   const [refusing, setRefusing] = useState(false);
   const since = card.dispatched_at ?? card.created_at;
   const minutes = minutesSince(since, now);
@@ -254,12 +256,24 @@ function DeliveryCardView({
         presets={["Ordered no onion", "Wrong order", "Guest not at home", "Took too long"]}
         pending={act.pending}
         onConfirm={(reason) =>
-          act.run(() => refuseDeliveryAction({ order_id: card.id, reason }), {
-            success: (r) => `Marked refused${r.written_off_paise > 0 ? `. Food written off: ${formatINR(r.written_off_paise)}` : ""}`,
-            onSuccess: () => setRefusing(false),
-          })
+          act.run(
+            // Cooked food or a paid bill and my role may not cancel them: a manager's PIN here.
+            manager.wrap((approvalId) => refuseDeliveryAction({ order_id: card.id, reason, approval_id: approvalId }), "cancel_order", {
+              outletId: card.outlet_id,
+              reason,
+              documentType: "order",
+              documentId: card.id,
+              documentLabel: `Delivery #${card.order_no}`,
+              summary: `Delivery #${card.order_no} refused at the door: cancel it (and its bill).`,
+            }),
+            {
+              success: (r) => `Marked refused${r.written_off_paise > 0 ? `. Food written off: ${formatINR(r.written_off_paise)}` : ""}`,
+              onSuccess: () => setRefusing(false),
+            },
+          )
         }
       />
+      {manager.dialog}
     </article>
   );
 }

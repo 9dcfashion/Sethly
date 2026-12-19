@@ -21,6 +21,8 @@ export const updateDeliverySchema = z
 export const refuseDeliverySchema = z.object({
   order_id: uuid,
   reason: z.string().trim().min(3, "Give a reason (at least 3 letters)").max(200, "Keep the reason under 200 letters"),
+  /** A manager's PIN approval (kind cancel_order): cooked food and the order's bill. */
+  approval_id: uuidOptional,
 });
 
 export const riderSchema = z.object({

@@ -182,6 +182,8 @@ describe("reportRecipients", () => {
   it("names payment modes in plain English", () => {
     expect(paymentModeName("upi")).toBe("UPI");
     expect(paymentModeName("bank_transfer")).toBe("Bank transfer");
-    expect(paymentModeName("voucher")).toBe("voucher");
+    // Gift vouchers (specialist trades) are named too, as no money in.
+    expect(paymentModeName("voucher")).toBe("Gift voucher (no money in)");
+    expect(paymentModeName("lottery")).toBe("lottery");
   });
 });

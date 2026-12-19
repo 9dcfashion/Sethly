@@ -99,14 +99,18 @@ export async function setOrderChargesAction(input: unknown): Promise<ActionResul
 /** The app cancelled the order: the food (cooked or not), the reason, the compensation it promised. */
 export async function cancelChannelOrderAction(input: unknown): Promise<ActionResult<{ written_off_paise: number }>> {
   return runAction(cancelChannelOrderSchema, input, { perm: "orders.take" }, async (data, ctx) => {
-    // MERGE SEAM (controls): a manager PIN approval can go here, like cancel after KOT.
+    // With a manager's PIN approval (kind cancel_order) the cooked order can be cancelled by
+    // someone without orders.void (lib/approvals, cancel_channel_order_approved).
+    const args = {
+      p_order_id: data.order_id,
+      p_reason: data.reason,
+      p_compensation_paise: data.compensation_paise ?? null,
+      p_food: data.food,
+    };
     const result = rpc(
-      await ctx.supabase.rpc("cancel_channel_order", {
-        p_order_id: data.order_id,
-        p_reason: data.reason,
-        p_compensation_paise: data.compensation_paise ?? null,
-        p_food: data.food,
-      }),
+      data.approval_id
+        ? await ctx.supabase.rpc("cancel_channel_order_approved", { ...args, p_approval_id: data.approval_id })
+        : await ctx.supabase.rpc("cancel_channel_order", args),
     ) as { written_off_paise?: number } | null;
     refreshOrders();
     revalidatePath("/app/kitchen");

@@ -250,12 +250,13 @@ export const REPORTS: readonly ReportDefinition[] = [
     key: "payment-modes",
     title: "Payment-mode summary",
     description: "Money received each day by cash, UPI, card, bank transfer and credit.",
-    note: "By the date the payment was received. Collections are later payments against credit bills. Bills paid with an advance taken earlier or a credit note brought no money that day: they are listed but left out of the total.",
+    note: "By the date the payment was received. Collections are later payments against credit bills. Bills paid with an advance or gift voucher taken earlier, a credit note, an old item, finance or a bank offer brought no money that day: they are listed but left out of the total.",
     rpc: "report_payment_modes",
     hasDates: true,
     emptyTitle: "No payments in this period",
-    // An advance or a credit note paid the bill: that money came in earlier (or never).
-    totalsInclude: (row) => row.mode !== "advance" && row.mode !== "store_credit",
+    // An advance, credit note, old item, finance, bank offer or gift voucher paid the bill:
+    // that money came in earlier, later, or never.
+    totalsInclude: (row) => !["advance", "store_credit", "exchange", "finance", "bank_offer", "voucher"].includes(String(row.mode)),
     totalsLabel: "Money received",
     columns: [
       { key: "received_on", header: "Date", type: "date" },
@@ -263,7 +264,15 @@ export const REPORTS: readonly ReportDefinition[] = [
         key: "mode",
         header: "Mode",
         type: "text",
-        labels: { ...PAYMENT_MODE_LABELS, advance: "Advance paid earlier (no money in)", store_credit: "Credit note (no money in)" },
+        labels: {
+          ...PAYMENT_MODE_LABELS,
+          advance: "Advance paid earlier (no money in)",
+          store_credit: "Credit note (no money in)",
+          exchange: "Old item in exchange (no money in)",
+          finance: "Finance (EMI) (no money in today)",
+          bank_offer: "Bank offer (no money in today)",
+          voucher: "Gift voucher (no money in)",
+        },
       },
       { key: "kind", header: "Kind", type: "text", labels: { sale: "At sale", collection: "Collection" } },
       { key: "payment_count", header: "Payments", type: "number", total: true },

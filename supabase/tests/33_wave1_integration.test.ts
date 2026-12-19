@@ -11,9 +11,11 @@ import {
   createUser,
   expectError,
   makeRestaurant,
+  stockOf,
   type Db,
   type TestBusiness,
 } from "./harness";
+import { computeOrderBill, type BillItem } from "@/lib/restaurant/bill";
 import { buildInvoicePayload, type PayloadLine } from "./payload";
 
 /*
@@ -701,5 +703,287 @@ describe("suppliers paid in cash come out of the drawer; goods returned lower th
 
     // Not for other businesses; a role without purchases gets none.
     await expectError(rpc(outsider, "gst_supplier_credit_notes", { p_business_id: cafe.id, p_period: today, p_gstin: null }), /not allowed/i);
+  });
+});
+
+// ── 8. One bill-posting function: offers, clearance and approvals together; trade money ──
+
+describe("one post_sales_invoice: offers, clearance and a manager's approval are counted the same way", () => {
+  let store: TestBusiness, storeOwner: string, storeManager: string, storeCashier: string;
+  let tee: string, bread: string, soap: string;
+
+  async function storeBill(lines: PayloadLine[], opts: { payments?: Row[]; offers?: number[]; approvalId?: string; trade?: Record<number, Row> } = {}) {
+    const payload: Row = buildInvoicePayload({ businessId: store.id, outletId: store.outletId, lines });
+    payload.items = payload.items.map((it: Row, i: number) => ({ ...it, offer_discount_paise: opts.offers?.[i] ?? 0 }));
+    if (opts.payments) payload.payments = opts.payments.map((pay, i) => (opts.trade?.[i] ? { ...pay, details: opts.trade[i] } : pay));
+    return opts.approvalId
+      ? service<Row>("post_sales_invoice_approved", { p_actor: storeCashier, p: JSON.stringify(payload), p_approval_id: opts.approvalId })
+      : service<Row>("post_sales_invoice_trade", { p_actor: storeCashier, p: JSON.stringify(payload) });
+  }
+
+  beforeAll(async () => {
+    storeOwner = await createUser(db, "owner@store.test", "Store Owner");
+    storeManager = await createUser(db, "manager@store.test", "Store Manager");
+    storeCashier = await createUser(db, "cashier@store.test", "Store Cashier");
+    store = await createBusiness(db, storeOwner, { name: "Corner Store", prefix: "K" });
+    await addMember(db, store, storeManager, "manager");
+    await addMember(db, store, storeCashier, "cashier");
+    // The cashier may give 5 % (system roles change only while seeding).
+    await db.transaction(async (tx) => {
+      await tx.query(`select set_config('ekdum.seeding', '1', true)`);
+      await tx.query(`update public.roles set max_discount_percent = 5 where id = $1`, [store.roles.cashier]);
+      await tx.query(`insert into public.role_permissions (role_id, permission) values ($1, 'sales.discount') on conflict do nothing`, [store.roles.cashier]);
+    });
+    await service("set_staff_pin", { p_actor: storeOwner, p_business_id: store.id, p_user_id: storeManager, p_pin_hash: HASH });
+    tee = await createProduct(db, store, { name: "T-shirt", gst_rate: 5, sale_price_paise: 1000_00, hsn_code: "6109", opening: 20 });
+    bread = await createProduct(db, store, { name: "Bread", gst_rate: 0, sale_price_paise: 100_00, hsn_code: "1905", opening: 20 });
+    soap = await createProduct(db, store, { name: "Soap box", gst_rate: 18, sale_price_paise: 30_00, hsn_code: "3401", opening: 240 });
+    // Bread is 50 % off all day (the owner's clearance rule).
+    await db.query(
+      `insert into public.clearance_rules (business_id, name, percent_off, starts_at, ends_at, product_ids) values ($1, 'Day-old bread', 50, '00:00', '23:59:59', $2)`,
+      [store.id, [bread]],
+    );
+  });
+
+  it("is one definition holding the clearance, offers, box sizes and app-price rules", async () => {
+    const def = (await db.query<Row>(`select pg_get_functiondef('public.post_sales_invoice(uuid, jsonb)'::regprocedure) as d`)).rows[0].d as string;
+    for (const part of ["clearance_allowance_paise", "v_offer_discount", "channel_price_matches", "product_units", "record_sale_offers"]) {
+      expect(def, part).toContain(part);
+    }
+  });
+
+  it("leaves offers and clearance out of the cashier's 5 % limit, and counts the rest", async () => {
+    const tee335 = { productId: tee, unitPricePaise: 1000_00, gstRate: 5, hsnCode: "6109", discountPaise: 335_00, description: "T-shirt" };
+    const bread50 = { productId: bread, unitPricePaise: 100_00, gstRate: 0, hsnCode: "1905", discountPaise: 50_00, quantity: 2, description: "Bread" };
+    // ₹300 offer + ₹35 cashier on the tee, ₹100 clearance on the bread: ₹35 of ₹1,200 = 2.92 %.
+    const ok = await storeBill([tee335, bread50], { offers: [300_00, 0] });
+    expect(ok.invoice_id).toBeTruthy();
+    // Without the offer, the ₹335 is the cashier's: 27.9 %.
+    await expectHint(storeBill([tee335, bread50]), "discount_over_limit");
+    // The same ₹50 off a product with no clearance rule is the cashier's too.
+    await expectHint(storeBill([tee335, { ...bread50, productId: tee, unitPricePaise: 1000_00, gstRate: 5, discountPaise: 500_00, quantity: 1 }], { offers: [300_00, 0] }), "discount_over_limit");
+  });
+
+  it("lets a manager's PIN approve more, through the same wrapper as every bill (trade tenders work)", async () => {
+    const line = { productId: tee, unitPricePaise: 1000_00, gstRate: 5, hsnCode: "6109", discountPaise: 150_00, description: "T-shirt" };
+    await expectHint(storeBill([line]), "discount_over_limit");
+    const clientUuid = randomUUID();
+    const approval = await grant(store, storeCashier, storeManager, "discount", { percent: 15, document_type: "cart", document_ref: clientUuid });
+    const payload: Row = buildInvoicePayload({ businessId: store.id, outletId: store.outletId, lines: [line], clientUuid });
+    // ₹892.50 bill: ₹300 by a bank offer (a trade tender: only accepted through post_sales_invoice_trade), rest card.
+    payload.payments = [
+      { mode: "bank_offer", amount_paise: 300_00, reference: "HDFC 10%", details: { partner_name: "HDFC Bank" } },
+      { mode: "card", amount_paise: payload.total_paise - 300_00 },
+    ];
+    const r = await service<Row>("post_sales_invoice_approved", { p_actor: storeCashier, p: JSON.stringify(payload), p_approval_id: approval });
+    expect(r.invoice_id).toBeTruthy();
+    const due = (await db.query<Row>(`select kind, status from public.partner_dues where invoice_id = $1`, [r.invoice_id])).rows;
+    expect(due).toEqual([{ kind: "bank_offer", status: "open" }]);
+  });
+
+  it("puts gift vouchers sold for cash in the drawer, and keeps vouchers, bank offers and finance out of money received", async () => {
+    const sold = await rpc<Row>(storeCashier, "sell_gift_vouchers", {
+      p: JSON.stringify({ client_uuid: randomUUID(), outlet_id: store.outletId, quantity: 2, value_paise: 500_00, mode: "cash" }),
+    });
+    const code = (await db.query<Row>(`select code from public.gift_vouchers where sale_id = $1 order by code limit 1`, [sold.sale_id])).rows[0].code;
+    // A voucher spent on a ₹600 bill with ₹100 cash.
+    await storeBill([{ productId: bread, unitPricePaise: 100_00, gstRate: 0, hsnCode: "1905", quantity: 6, description: "Bread" }], {
+      payments: [{ mode: "voucher", amount_paise: 500_00, reference: code }, { mode: "cash", amount_paise: 100_00 }],
+    });
+    const day = await drawerDay(storeOwner, store);
+    expect(parts(day).gift_voucher).toBe(1000_00);
+    expect(parts(day).cash_sale).toBeGreaterThan(0);
+    const settled = Object.fromEntries((day.modes.settled as Row[]).map((m) => [m.mode, Number(m.amount_paise)]));
+    expect(settled).toMatchObject({ voucher: 500_00, bank_offer: 300_00 });
+    expect((day.modes.modes as Row[]).map((m) => m.mode)).not.toContain("bank_offer");
+
+    const summary = await rpc<Row>(storeOwner, "day_close_summary", { p_outlet_id: store.outletId, p_date: today });
+    const modes = (summary.payments.modes as Row[]).map((m) => m.mode);
+    expect(modes).not.toContain("voucher");
+    expect(modes).not.toContain("bank_offer");
+    expect((summary.payments.settled as Row[]).map((m) => m.mode).sort()).toEqual(["bank_offer", "voucher"]);
+    expect(Number((summary.payments.modes as Row[]).find((m) => m.mode === "cash")!.advances_paise)).toBe(1000_00);
+  });
+
+  it("allows every payment mode of every feature in one check", async () => {
+    const def = (await db.query<Row>(`select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'sales_payments_mode_check'`)).rows[0].d as string;
+    for (const mode of ["cash", "upi", "card", "bank_transfer", "credit", "advance", "store_credit", "exchange", "finance", "bank_offer", "voucher"]) {
+      expect(def, mode).toMatch(new RegExp(`[{',]${mode}['},]`));
+    }
+  });
+
+  it("returns a box line written off as damaged in pieces, once", async () => {
+    await db.query(`insert into public.product_units (business_id, product_id, unit_code, factor, price_paise) values ($1, $2, 'BOX', 12, 340_00)`, [store.id, soap]);
+    const before = await stockOf(db, soap, store.outletId);
+    const payload: Row = buildInvoicePayload({
+      businessId: store.id, outletId: store.outletId,
+      lines: [{ productId: soap, unitPricePaise: 340_00, gstRate: 18, hsnCode: "3401", description: "Soap box (12)" }],
+    });
+    payload.items[0].unit_code = "BOX";
+    const posted = await service<Row>("post_sales_invoice_trade", { p_actor: storeCashier, p: JSON.stringify(payload) });
+    const sale = { id: posted.invoice_id as string };
+    // One box out = 12 pieces.
+    expect(await stockOf(db, soap, store.outletId)).toBe(before - 12);
+    const [line] = await itemsOf(sale.id);
+    expect(line.unit_code).toBe("BOX");
+    await service("post_exchange", {
+      p_actor: storeCashier,
+      p: JSON.stringify({
+        business_id: store.id, outlet_id: store.outletId, client_uuid: randomUUID(),
+        exchange: { invoice_id: sale.id, lines: [{ invoice_item_id: line.id, quantity: 1, reason: "defect", restock: false }], refund_mode: "cash" },
+      }),
+    });
+    const moves = (await db.query<Row>(
+      `select movement_type, quantity_delta from public.stock_movements where product_id = $1 and source_table = 'credit_notes' order by created_at, movement_type desc`, [soap])).rows;
+    expect(moves.map((m) => [m.movement_type, Number(m.quantity_delta)])).toEqual([["sale_return", 12], ["adjustment", -12]]);
+    // Back in and written off as damaged: the 12 pieces are gone, not 1 (and not 24).
+    expect(await stockOf(db, soap, store.outletId)).toBe(before - 12);
+  });
+});
+
+// ── 9. Swiggy / Zomato, riders and second-hand goods with the drawer, PIN and GST pack ──
+
+describe("app orders and riders: drawer, manager PIN and GSTR-1 table 14", () => {
+  const SWIGGY_GSTIN = "29AABCB0000A1Z5";
+  let swiggy: string;
+  let rider: string;
+
+  function asBillItem(r: Row): BillItem {
+    return {
+      id: r.id, product_id: r.product_id, name: r.name, variant_label: r.variant_label,
+      unit_price_paise: Number(r.unit_price_paise), price_includes_tax: r.price_includes_tax,
+      gst_rate: Number(r.gst_rate), cess_rate: Number(r.cess_rate), hsn_code: r.hsn_code, unit_code: r.unit_code,
+      quantity: Number(r.quantity), modifiers: r.modifiers, status: r.status, bill_no: Number(r.bill_no),
+      is_comp: r.is_comp, is_shelf: r.is_shelf,
+    };
+  }
+
+  /** Pay bill 1 of an order the way the settle action does. */
+  async function settleOrder(orderId: string, mode = "cash") {
+    const order = (await db.query<Row>(`select * from public.orders where id = $1`, [orderId])).rows[0];
+    const items = (await db.query<Row>(`select * from public.order_items where order_id = $1 and status <> 'void' order by created_at, id`, [orderId])).rows;
+    const bill = computeOrderBill(items.map(asBillItem), {
+      billNo: 1, chargeTax: true, roundOff: true, serviceChargePercent: 0, taxByOperator: order.tax_by_operator,
+      packingChargePaise: Number(order.packing_charge_paise), deliveryChargePaise: Number(order.delivery_charge_paise),
+    });
+    const key = await rpc<string>(cafeCashier, "ensure_order_bill", { p_order_id: orderId, p_bill_no: 1 });
+    const payload = buildInvoicePayload({
+      businessId: cafe.id, outletId: cafe.outletId, clientUuid: key,
+      lines: bill.lines.map((l) => ({
+        productId: l.product_id, description: l.description, quantity: l.quantity, unitPricePaise: l.unit_price_paise,
+        priceIncludesTax: l.price_includes_tax, discountPaise: l.discount_paise, gstRate: l.gst_rate, cessRate: l.cess_rate,
+        hsnCode: l.hsn_code ?? undefined,
+      })),
+      payments: [{ mode, amount_paise: bill.totals.totalPaise }],
+    });
+    payload.items.forEach((item, i) => { item.unit_code = bill.lines[i].unit_code; });
+    const posted = await service<Row>("post_sales_invoice_trade", { p_actor: cafeCashier, p: JSON.stringify(payload) });
+    await rpc(cafeCashier, "link_order_bill", { p_order_id: orderId, p_bill_no: 1, p_invoice_id: posted.invoice_id });
+    return { invoiceId: posted.invoice_id as string, bill };
+  }
+
+  async function deliveryOrder() {
+    const o = await rpc<Row>(cafeCashier, "open_order", {
+      p: JSON.stringify({ client_uuid: randomUUID(), outlet_id: cafe.outletId, order_type: "delivery", channel: "phone",
+        customer_phone: "+919876500000", customer_name: "Mrs Rao", delivery_address: "4 MG Road" }),
+    });
+    await rpc(cafeCashier, "add_order_items", { p_order_id: o.id, p_items: JSON.stringify([{ product_id: thali, quantity: 1 }]) });
+    await rpc(cafeCashier, "send_kot", { p_order_id: o.id });
+    await rpc(cafeCashier, "update_order_delivery", { p_order_id: o.id, p: JSON.stringify({ rider_id: rider }) });
+    await rpc(cafeCashier, "dispatch_order", { p_order_id: o.id });
+    return o.id as string;
+  }
+
+  beforeAll(async () => {
+    swiggy = await asUser(db, cafeManager, async (s) => (await s.one<{ id: string }>(
+      `insert into public.sales_channels (business_id, name, operator_name, operator_gstin, price_markup_percent, packing_charge_paise)
+       values ($1, 'Swiggy', 'Swiggy Limited', $2, 0, 0) returning id`, [cafe.id, SWIGGY_GSTIN])).id);
+    rider = await asUser(db, cafeCashier, async (s) => (await s.one<{ id: string }>(
+      `insert into public.riders (business_id, outlet_id, name, phone, float_paise) values ($1, $2, 'Ramesh', '+919812345678', 50000) returning id`,
+      [cafe.id, cafe.outletId])).id);
+  });
+
+  it("puts Swiggy food (GST paid by the app) in table 14 and 3.1.1(ii) by its GSTIN, not in B2C, nil or HSN", async () => {
+    const before = await rpc<Row>(cafeOwner, "gst_return_data", { p_business_id: cafe.id, p_period: today, p_gstin: null });
+    const o = await rpc<Row>(cafeCashier, "open_channel_order", {
+      p: JSON.stringify({ client_uuid: randomUUID(), outlet_id: cafe.outletId, channel_id: swiggy, channel_order_ref: "SW-9001" }),
+    });
+    await rpc(cafeCashier, "add_order_items", { p_order_id: o.id, p_items: JSON.stringify([{ product_id: thali, quantity: 2 }]) });
+    const { invoiceId, bill } = await settleOrder(o.id, "bank_transfer");
+    const lines = (await db.query<Row>(`select tax_by_operator, gst_rate, taxable_paise from public.sales_invoice_items where invoice_id = $1`, [invoiceId])).rows;
+    expect(lines.every((l) => l.tax_by_operator && Number(l.gst_rate) === 0)).toBe(true);
+
+    const after = await rpc<Row>(cafeOwner, "gst_return_data", { p_business_id: cafe.id, p_period: today, p_gstin: null });
+    expect(after.eco).toEqual([{ operator_gstin: SWIGGY_GSTIN, operator_name: "Swiggy Limited", value_paise: bill.totals.taxablePaise }]);
+    // Nothing of it in B2C small or the HSN summary.
+    const sum = (rows: Row[]) => rows.reduce((t, r) => t + Number(r.taxable_paise), 0);
+    expect(sum(after.small)).toBe(sum(before.small));
+    expect(sum(after.hsn)).toBe(sum(before.hsn));
+    // Cancelled by Swiggy before it was cooked is not the case here: the bill stands.
+  });
+
+  it("leaves the purchase value of a margin-scheme sale out of the supply values", async () => {
+    const phone = await createProduct(db, cafe, { name: "Used phone", gst_rate: 18, sale_price_paise: 6500_00, hsn_code: "8517", track_inventory: false });
+    const before = await rpc<Row>(cafeOwner, "gst_return_data", { p_business_id: cafe.id, p_period: today, p_gstin: null });
+    const payload: Row = buildInvoicePayload({
+      businessId: cafe.id, outletId: cafe.outletId,
+      lines: [
+        { description: "Used phone (purchase value)", unitPricePaise: 6000_00, gstRate: 0, hsnCode: "8517" },
+        { description: "Used phone (margin)", unitPricePaise: 500_00, gstRate: 18, hsnCode: "8517" },
+      ],
+    });
+    const posted = await service<Row>("post_sales_invoice", { p_actor: cafeOwner, p: JSON.stringify(payload) });
+    const [cost, margin] = await itemsOf(posted.invoice_id);
+    const serial = (await db.query<Row>(
+      `insert into public.product_serials (business_id, product_id, outlet_id, serial, status, condition, cost_paise, source)
+       values ($1, $2, $3, 'IMEI-0001', 'sold', 'used', 600000, 'trade_in') returning id`, [cafe.id, phone, cafe.outletId])).rows[0].id;
+    await db.query(
+      `insert into public.margin_sales (business_id, invoice_id, serial_id, cost_item_id, margin_item_id, purchase_paise, sale_paise, margin_paise, taxable_paise, tax_paise)
+       values ($1, $2, $3, $4, $5, 600000, 650000, 50000, $6, $7)`,
+      [cafe.id, posted.invoice_id, serial, cost.id, margin.id, Number(margin.taxable_paise), Number(margin.cgst_paise) + Number(margin.sgst_paise)]);
+    const after = await rpc<Row>(cafeOwner, "gst_return_data", { p_business_id: cafe.id, p_period: today, p_gstin: null });
+    const sum = (rows: Row[]) => rows.reduce((t, r) => t + Number(r.taxable_paise), 0);
+    // Only the margin (₹423.73 before tax) is a supply; the ₹6,000 purchase value is not.
+    expect(sum(after.small) - sum(before.small)).toBe(Number(margin.taxable_paise));
+    expect(sum(after.hsn) - sum(before.hsn)).toBe(Number(margin.taxable_paise));
+  });
+
+  it("counts a rider's hand-over once: his cash bills are sales, only the cash short or extra is added", async () => {
+    const before = parts(await drawerDay(cafeOwner, cafe));
+    const o = await deliveryOrder();
+    await rpc(cafeCashier, "mark_delivered", { p_order_id: o });
+    const { bill } = await settleOrder(o, "cash");
+    // He brings back his ₹500 float and ₹50 less than the bill.
+    const h = await rpc<Row>(cafeCashier, "record_rider_handover", {
+      p: JSON.stringify({ client_uuid: randomUUID(), outlet_id: cafe.outletId, rider_id: rider, order_ids: [o],
+        cash_paise: 50000 + bill.totals.totalPaise - 5000, rider_upi_paise: 0, float_paise: 50000 }),
+    });
+    expect(Number(h.short_paise)).toBe(5000);
+    const after = parts(await drawerDay(cafeOwner, cafe));
+    expect(after.cash_sale - (before.cash_sale ?? 0)).toBe(bill.totals.totalPaise);
+    expect(after.rider_difference).toBe(-5000);
+  });
+
+  it("lets a waiter cancel a cooked app order, or a refused delivery and its bill, once a manager types the PIN", async () => {
+    const app = await rpc<Row>(cafeCashier, "open_channel_order", {
+      p: JSON.stringify({ client_uuid: randomUUID(), outlet_id: cafe.outletId, channel_id: swiggy, channel_order_ref: "SW-9002" }),
+    });
+    await rpc(cafeCashier, "add_order_items", { p_order_id: app.id, p_items: JSON.stringify([{ product_id: thali, quantity: 1 }]) });
+    await rpc(cafeCashier, "send_kot", { p_order_id: app.id });
+    const cancel = { p_order_id: app.id, p_reason: "Customer cancelled", p_compensation_paise: null, p_food: "wasted" };
+    await expectError(rpc(captain, "cancel_channel_order", cancel), /Not allowed/);
+    const a1 = await grant(cafe, captain, cafeManager, "cancel_order", { document_type: "order", document_id: app.id, reason: "Customer cancelled" });
+    await rpc(captain, "cancel_channel_order_approved", { ...cancel, p_approval_id: a1 });
+    expect((await db.query<Row>(`select status from public.orders where id = $1`, [app.id])).rows[0].status).toBe("cancelled");
+
+    // Prepaid delivery refused at the door: the order and its bill (sales.cancel) with one approval.
+    const d = await deliveryOrder();
+    const { invoiceId } = await settleOrder(d, "upi");
+    await expectError(rpc(captain, "refuse_delivery", { p_order_id: d, p_reason: "Guest not at home" }), /Not allowed|not allowed/);
+    const a2 = await grant(cafe, captain, cafeManager, "cancel_order", { document_type: "order", document_id: d, reason: "Guest not at home" });
+    await rpc(captain, "refuse_delivery_approved", { p_order_id: d, p_reason: "Guest not at home", p_approval_id: a2 });
+    expect((await db.query<Row>(`select status from public.sales_invoices where id = $1`, [invoiceId])).rows[0].status).toBe("cancelled");
+    // The approval was for that order only, once.
+    await expectHint(rpc(captain, "refuse_delivery_approved", { p_order_id: d, p_reason: "again", p_approval_id: a2 }), "approval_used");
   });
 });

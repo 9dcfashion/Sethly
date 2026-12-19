@@ -83,6 +83,8 @@ export async function loadDeliveryCharge(ctx: Ctx, outletId: string): Promise<nu
 
 export interface DeliveryCard {
   id: string;
+  /** The board's outlet (a manager approves a refused delivery there). */
+  outlet_id: string;
   order_no: number;
   order_date: string;
   status: OrderStatus;
@@ -178,6 +180,7 @@ export async function loadDeliveryBoard(ctx: Ctx, outletId: string): Promise<Del
     const kitchen = live.filter((i) => !i.is_shelf && (["sent", "preparing", "ready"] as ItemStatus[]).includes(i.status));
     cards.push({
       id: String(raw.id),
+      outlet_id: outletId,
       order_no: num(raw.order_no),
       order_date: String(raw.order_date),
       status,

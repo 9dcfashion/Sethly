@@ -48,6 +48,8 @@ export const cancelChannelOrderSchema = z.object({
   reason: z.string().trim().min(3, "Give a reason (at least 3 letters)").max(200, "Keep the reason under 200 letters"),
   compensation_paise: paise(1_00_000_00, "Compensation").nullish(),
   food: z.enum(CANCEL_FOOD, { message: "Say what happened to the food" }),
+  /** A manager's PIN approval (kind cancel_order) when the food was cooked and my role may not cancel. */
+  approval_id: uuidOptional,
 });
 
 /** Close an app order: the app pays later (lib/settle/actions.ts settleChannelOrderAction). */

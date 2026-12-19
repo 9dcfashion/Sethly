@@ -113,6 +113,13 @@ export interface PurchaseSummary {
   supplier_credit_notes?: SupplierCreditNotes | null;
 }
 
+/** One operator's 9(5) supplies in the month (net of credit notes on them). */
+export interface EcoRow {
+  operator_gstin: string;
+  operator_name: string | null;
+  value_paise: number;
+}
+
 /** Goods returned to suppliers: their credit notes lower the month's ITC (as GSTR-2B shows them). */
 export interface SupplierCreditNotes {
   count: number;
@@ -194,6 +201,7 @@ export interface GstReturnData {
   purchases: PurchaseSummary | null;
   advances: AdvanceRow[];
   advance_docs: AdvanceDocRow[];
-  eco: unknown[];
+  /** Table 14(b): food on which an app (Swiggy, Zomato) pays the GST u/s 9(5), by its GSTIN. */
+  eco: EcoRow[];
   lock: LockInfo;
 }

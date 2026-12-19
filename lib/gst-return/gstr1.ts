@@ -145,8 +145,8 @@ export interface Gstr1 {
   hsnB2b: HsnOut[];
   hsnB2c: HsnOut[];
   docs: DocOut[];
-  /** Table 14: always empty for now (kept so the structure is complete). */
-  eco: Array<{ etin: string; valuePaise: number } & Tax>;
+  /** Table 14(b): supplies through an operator who pays the tax u/s 9(5) (no tax on our side). */
+  eco: Array<{ etin: string; name: string | null; valuePaise: number } & Tax>;
   warnings: GstWarning[];
 }
 
@@ -529,7 +529,13 @@ export function buildGstr1(data: GstReturnData, opts: BuildOptions = {}): Gstr1 
     hsnB2b,
     hsnB2c,
     docs,
-    eco: [],
+    eco: (data.eco ?? []).map((e) => ({
+      etin: e.operator_gstin,
+      name: e.operator_name ?? null,
+      valuePaise: n(e.value_paise),
+      ...zeroTax(),
+      taxablePaise: n(e.value_paise),
+    })),
     warnings,
   };
 }

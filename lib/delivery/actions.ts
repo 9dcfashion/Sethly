@@ -76,8 +76,12 @@ export async function markDeliveredAction(input: unknown): Promise<ActionResult<
 /** Refused at the door: cancelled, cooked food written off, shelf goods back on the shelf. */
 export async function refuseDeliveryAction(input: unknown): Promise<ActionResult<{ written_off_paise: number }>> {
   return runAction(refuseDeliverySchema, input, { perm: "orders.take" }, async (data, ctx) => {
-    // MERGE SEAM (controls): a manager PIN approval can go here (it needs orders.void once food was cooked).
-    const result = rpc(await ctx.supabase.rpc("refuse_delivery", { p_order_id: data.order_id, p_reason: data.reason })) as {
+    // With a manager's PIN approval (kind cancel_order): cooked food and a paid bill too (refuse_delivery_approved).
+    const result = rpc(
+      data.approval_id
+        ? await ctx.supabase.rpc("refuse_delivery_approved", { p_order_id: data.order_id, p_reason: data.reason, p_approval_id: data.approval_id })
+        : await ctx.supabase.rpc("refuse_delivery", { p_order_id: data.order_id, p_reason: data.reason }),
+    ) as {
       written_off_paise?: number;
     } | null;
     refresh();

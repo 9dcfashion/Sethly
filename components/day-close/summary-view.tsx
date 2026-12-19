@@ -86,9 +86,19 @@ export function RunningOrdersAlert({ summary, canOpenOrders }: { summary: DaySum
   );
 }
 
+/** How a bill was paid without money coming in that day. */
+const SETTLED_WORDS: Readonly<Record<string, string>> = {
+  advance: "an advance taken earlier",
+  store_credit: "a credit note",
+  exchange: "an old item in exchange",
+  finance: "finance (EMI): the company pays later",
+  bank_offer: "a bank offer: the bank pays later",
+  voucher: "a gift voucher sold earlier",
+};
+
 /**
  * Money received by mode: on today's bills, as tab / khata payments and as advances
- * taken today. Bills paid with an advance or a credit note are listed under the
+ * (and gift vouchers) taken today. Bills paid with an advance or a credit note are listed under the
  * total: no money came in for them today.
  */
 export function PaymentsCard({ summary }: { summary: DaySummary }) {
@@ -106,7 +116,7 @@ export function PaymentsCard({ summary }: { summary: DaySummary }) {
               <th className="pb-2 text-left font-medium">Mode</th>
               {showSplit ? <th className="hidden pb-2 text-right font-medium sm:table-cell">On bills</th> : null}
               {showSplit ? <th className="hidden pb-2 text-right font-medium sm:table-cell">Tab payments</th> : null}
-              {showAdvances ? <th className="hidden pb-2 text-right font-medium sm:table-cell">Advances</th> : null}
+              {showAdvances ? <th className="hidden pb-2 text-right font-medium sm:table-cell">Advances and vouchers</th> : null}
               <th className="pb-2 text-right font-medium">Total</th>
             </tr>
           </thead>
@@ -119,7 +129,7 @@ export function PaymentsCard({ summary }: { summary: DaySummary }) {
                     <span className="tabular block text-xs text-muted-foreground sm:hidden">
                       {formatINR(m.bills_paise)} on bills
                       {m.collections_paise > 0 ? ` + ${formatINR(m.collections_paise)} tab payments` : ""}
-                      {m.advances_paise !== 0 ? ` + ${formatINR(m.advances_paise)} advances` : ""}
+                      {m.advances_paise !== 0 ? ` + ${formatINR(m.advances_paise)} advances and vouchers` : ""}
                     </span>
                   ) : null}
                 </td>
@@ -149,7 +159,7 @@ export function PaymentsCard({ summary }: { summary: DaySummary }) {
         {settled.map((m) => (
           <div key={`settled-${m.mode}`} className="flex items-baseline justify-between gap-3 rounded-lg bg-muted px-3 py-2">
             <dt>
-              Paid with {m.mode === "advance" ? "an advance taken earlier" : "a credit note"} ({plural(m.count, "bill", "bills")}).{" "}
+              Paid with {SETTLED_WORDS[m.mode] ?? m.mode} ({plural(m.count, "bill", "bills")}).{" "}
               <span className="text-muted-foreground">No money came in today.</span>
             </dt>
             <dd className="tabular font-medium">{formatINR(m.total_paise)}</dd>

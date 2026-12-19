@@ -56,6 +56,8 @@ export const SOURCE_LABELS: Record<string, string> = {
   store_credit_refund: "Store credit paid out",
   cash_tip: "Tips in cash",
   supplier_payment: "Paid to suppliers",
+  gift_voucher: "Gift vouchers sold for cash",
+  rider_difference: "Rider hand-overs: cash short / extra",
 };
 
 /** Where a drawer line opens: its bill, khata receipt or advance voucher. */
@@ -63,6 +65,8 @@ export function entryHref(entry: { source: string; ref_id: string; invoice_id: s
   if (entry.source === "khata_receipt") return `/app/khata/receipts/${entry.ref_id}`;
   if (entry.source === "advance_receipt" || entry.source === "refund_voucher") return `/app/preorders/vouchers/${entry.ref_id}/print`;
   if (entry.source === "supplier_payment") return "/app/vendors/dues";
+  if (entry.source === "gift_voucher") return `/app/trade/vouchers/${entry.ref_id}`;
+  if (entry.source === "rider_difference") return "/app/orders/riders";
   return entry.invoice_id ? `/app/sales/${entry.invoice_id}` : null;
 }
 
@@ -111,7 +115,12 @@ export const PAYMENT_MODE_WORDS: Record<string, string> = {
   bank_transfer: "Bank transfer",
   cheque: "Cheque",
   credit: "Tab",
-  // Paid with money taken earlier: no money came in for these (drawer_modes "settled").
+  // Paid with money taken earlier (or by someone else later): no money came in for these
+  // that day (drawer_modes "settled").
   advance: "Advance paid earlier",
   store_credit: "Credit note",
+  exchange: "Old item in exchange",
+  finance: "Finance (EMI)",
+  bank_offer: "Bank offer",
+  voucher: "Gift voucher",
 };

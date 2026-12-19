@@ -13,15 +13,22 @@
 --   advance_receipt  + advance taken in cash on a pre-order or booking (receipt voucher).
 --   refund_voucher   − advance given back in cash (refund voucher).
 --   cash_tip         + a tip a guest left in cash (bill_tips), not part of the bill.
+--   gift_voucher     + gift vouchers sold for cash (gift_voucher_sales; redeeming one is
+--                      not money in).
+--   rider_difference − / + a rider handed over less / more cash than his cash bills
+--                      (the bills of a hand-over are already cash sales: only the
+--                      difference is added, so nothing is counted twice).
 --   supplier_payment − a supplier paid in cash from this counter ("Pay supplier",
 --                      supplier_payments with its outlet; the bill payments it writes
 --                      are not counted again). A payment removed by mistake drops out.
 --   Exchanges: cash given back is already a cash refund on the credit note
 --   (refund_mode 'cash'); store credit kept or used is not cash.
 --
--- Payments by an advance ('advance') or a credit note ('store_credit') are not
--- money received that day: they are left out of the money by mode (drawer_modes,
--- the Day close payments) and listed apart as "settled without money".
+-- Payments by an advance ('advance'), a credit note ('store_credit'), an old item
+-- taken in exchange ('exchange'), a finance company ('finance'), a bank offer
+-- ('bank_offer') or a gift voucher ('voucher') are not money received that day:
+-- they are left out of the money by mode (drawer_modes, the Day close payments)
+-- and listed apart as "settled without money".
 
 -- Which counter a supplier was paid from (pay_vendor fills it, 20261219120400).
 alter table public.supplier_payments
@@ -135,7 +142,25 @@ begin
     and sp.paid_on between v_from_date and v_to_date
     and public.drawer_payment_time(sp.created_at, sp.paid_on) >= p_from
     and public.drawer_payment_time(sp.created_at, sp.paid_on) < p_to
-  -- 10. ── Other features: add `union all` branches here (same columns, signed) ──
+  union all
+  -- 10. Gift vouchers sold for cash.
+  select 'gift_voucher'::text, g.id, null::uuid, g.receipt_number::text, g.total_paise,
+         public.drawer_payment_time(g.created_at, g.sale_date), g.created_by
+  from public.gift_voucher_sales g
+  where g.outlet_id = p_outlet_id and g.mode = 'cash' and g.sale_date between v_from_date and v_to_date
+    and public.drawer_payment_time(g.created_at, g.sale_date) >= p_from
+    and public.drawer_payment_time(g.created_at, g.sale_date) < p_to
+  union all
+  -- 11. A rider's hand-over: his cash bills are already cash sales; only what he handed in
+  --     beyond them (or short of them) is added. The float he takes out is not recorded
+  --     going out, so the float he brings back is not counted coming in.
+  select 'rider_difference'::text, h.id, null::uuid, coalesce(r.name, 'Rider')::text,
+         (h.cash_paise - h.float_paise) - h.expected_cash_paise, h.created_at, h.created_by
+  from public.rider_handovers h
+  left join public.riders r on r.id = h.rider_id
+  where h.outlet_id = p_outlet_id and h.created_at >= p_from and h.created_at < p_to
+    and (h.cash_paise - h.float_paise) <> h.expected_cash_paise
+  -- 12. ── Other features: add `union all` branches here (same columns, signed) ──
   ;
 end;
 $$;
@@ -164,8 +189,9 @@ as $$
     'components', coalesce((
       select jsonb_agg(jsonb_build_object('source', s.source, 'amount_paise', s.amount, 'count', s.n)
                        order by coalesce(array_position(array['cash_sale', 'cash_collection', 'khata_receipt', 'advance_receipt',
-                                                              'cash_tip', 'cash_refund', 'refund_voucher', 'bill_cancelled',
-                                                              'mode_fix', 'paid_out', 'supplier_payment', 'pickup', 'cash_in'], s.source), 50), s.source)
+                                                              'gift_voucher', 'cash_tip', 'rider_difference', 'cash_refund',
+                                                              'refund_voucher', 'bill_cancelled', 'mode_fix', 'paid_out',
+                                                              'supplier_payment', 'pickup', 'cash_in'], s.source), 50), s.source)
       from s), '[]'::jsonb));
 $$;
 
@@ -189,7 +215,8 @@ as $$
     from public.sales_payments sp
     join public.sales_invoices i on i.id = sp.invoice_id
     left join public.payment_corrections pc on pc.payment_id = sp.id
-    where i.outlet_id = p_outlet_id and i.status = 'posted' and sp.mode not in ('credit', 'advance', 'store_credit')
+    where i.outlet_id = p_outlet_id and i.status = 'posted'
+      and sp.mode not in ('credit', 'advance', 'store_credit', 'exchange', 'finance', 'bank_offer', 'voucher')
       and public.drawer_payment_time(sp.created_at, sp.received_on) >= p_from
       and public.drawer_payment_time(sp.created_at, sp.received_on) < p_to
   ),
@@ -210,6 +237,12 @@ as $$
     where v.outlet_id = p_outlet_id and v.kind = 'receipt'
       and public.drawer_payment_time(v.created_at, v.voucher_date) >= p_from
       and public.drawer_payment_time(v.created_at, v.voucher_date) < p_to
+    union all
+    select g.mode, g.total_paise
+    from public.gift_voucher_sales g
+    where g.outlet_id = p_outlet_id
+      and public.drawer_payment_time(g.created_at, g.sale_date) >= p_from
+      and public.drawer_payment_time(g.created_at, g.sale_date) < p_to
   ),
   modes as (
     select mode, sum(amount)::bigint as amount from parts where amount <> 0 group by mode
@@ -218,7 +251,8 @@ as $$
     select sp.mode, sum(sp.amount_paise)::bigint as amount
     from public.sales_payments sp
     join public.sales_invoices i on i.id = sp.invoice_id
-    where i.outlet_id = p_outlet_id and i.status = 'posted' and sp.mode in ('advance', 'store_credit')
+    where i.outlet_id = p_outlet_id and i.status = 'posted'
+      and sp.mode in ('advance', 'store_credit', 'exchange', 'finance', 'bank_offer', 'voucher')
       and public.drawer_payment_time(sp.created_at, sp.received_on) >= p_from
       and public.drawer_payment_time(sp.created_at, sp.received_on) < p_to
     group by sp.mode
@@ -315,7 +349,7 @@ begin
   -- settled (paid by an advance or a credit note: no money came in), credit (tab).
   with pay as (
     select sp.mode,
-           case when sp.mode in ('advance', 'store_credit') then 'settled'
+           case when sp.mode in ('advance', 'store_credit', 'exchange', 'finance', 'bank_offer', 'voucher') then 'settled'
                 when sp.mode = 'credit' then 'credit'
                 when sp.is_collection then 'collection' else 'bill' end as kind,
            sp.amount_paise, sp.invoice_id
@@ -332,6 +366,11 @@ begin
     select v.mode, 'advance', case when v.kind = 'receipt' then v.amount_paise else -v.amount_paise end, null::uuid
     from public.advance_vouchers v
     where v.business_id = v_biz and v.outlet_id = p_outlet_id and v.voucher_date = p_date
+    union all
+    -- Gift vouchers sold: money taken in advance too (no bill, no GST).
+    select g.mode, 'advance', g.total_paise, null::uuid
+    from public.gift_voucher_sales g
+    where g.business_id = v_biz and g.outlet_id = p_outlet_id and g.sale_date = p_date
   ),
   modes as (
     select mode,

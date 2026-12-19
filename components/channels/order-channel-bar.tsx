@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Bike, Check, Loader2, MessageCircle, PackageCheck, Pencil, Printer, Smartphone, XCircle } from "lucide-react";
 import { closePrintWindow, kotPrintUrl, openBlankPrintWindow, showInPrintWindow } from "@/components/orders/print-window";
 import { ReasonDialog } from "@/components/orders/reason-dialog";
+import { useManagerFallback } from "@/components/approvals/use-manager-fallback";
 import { useOrderAction } from "@/components/orders/use-order-action";
 import { Field } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,8 @@ import { cn } from "@/lib/utils";
 
 export interface ChannelBarOrder {
   id: string;
+  /** Where a manager approves a cancel (PIN). */
+  outlet_id: string;
   order_no: number;
   order_type: "dine_in" | "takeaway" | "delivery";
   status: "pending" | "open" | "billed" | "settled" | "cancelled";
@@ -107,6 +110,7 @@ function Strip({ children, tone = "saffron" }: { children: React.ReactNode; tone
 function AppOrderBar({ order, app, brand, totalPaise, singleBill, itemCount, unsentCount, can, kotPrint }: ChannelBarProps & { app: NonNullable<ChannelBarProps["app"]> }) {
   const router = useAppRouter();
   const act = useOrderAction();
+  const manager = useManagerFallback();
   const [dialog, setDialog] = useState<"packing" | "cancel" | null>(null);
   const [food, setFood] = useState<CancelFood>("wasted");
   const [compensation, setCompensation] = useState("");
@@ -196,13 +200,26 @@ function AppOrderBar({ order, app, brand, totalPaise, singleBill, itemCount, uns
         pending={act.pending}
         onConfirm={(reason) =>
           act.run(
-            () =>
-              cancelChannelOrderAction({
-                order_id: order.id,
+            // Cooked food and no orders.void: a manager approves it here with their PIN.
+            manager.wrap(
+              (approvalId) =>
+                cancelChannelOrderAction({
+                  order_id: order.id,
+                  reason,
+                  food,
+                  compensation_paise: compensation.trim() ? rupeesToPaise(compensation) : null,
+                  approval_id: approvalId,
+                }),
+              "cancel_order",
+              {
+                outletId: order.outlet_id,
                 reason,
-                food,
-                compensation_paise: compensation.trim() ? rupeesToPaise(compensation) : null,
-              }),
+                documentType: "order",
+                documentId: order.id,
+                documentLabel: `${app.name} order #${order.order_no}`,
+                summary: `Cancel ${app.name} order #${order.order_no}. The kitchen has made the food.`,
+              },
+            ),
             {
               success: (r) => `Order #${order.order_no} cancelled${r.written_off_paise > 0 ? `. Food written off: ${formatINR(r.written_off_paise)}` : ""}`,
               onSuccess: () => router.push("/app/orders"),
@@ -223,6 +240,7 @@ function AppOrderBar({ order, app, brand, totalPaise, singleBill, itemCount, uns
           <Input id="cancel-compensation" inputMode="decimal" placeholder="₹ 0" value={compensation} onChange={(e) => setCompensation(e.target.value)} className="h-11" />
         </Field>
       </ReasonDialog>
+      {manager.dialog}
     </Strip>
   );
 }
@@ -232,6 +250,7 @@ function AppOrderBar({ order, app, brand, totalPaise, singleBill, itemCount, uns
 function OwnDeliveryBar({ order, riders, outletName, totalPaise, items, can }: ChannelBarProps) {
   const router = useAppRouter();
   const act = useOrderAction();
+  const manager = useManagerFallback();
   const [dialog, setDialog] = useState<"charge" | "note" | "refuse" | null>(null);
   const stage = deliveryStage(order);
   const closed = order.status === "cancelled" || !!order.rider_handover_id;
@@ -393,12 +412,24 @@ function OwnDeliveryBar({ order, riders, outletName, totalPaise, items, can }: C
         presets={["Ordered no onion", "Wrong order", "Guest not at home", "Took too long"]}
         pending={act.pending}
         onConfirm={(reason) =>
-          act.run(() => refuseDeliveryAction({ order_id: order.id, reason }), {
-            success: (r) => `Marked refused${r.written_off_paise > 0 ? `. Food written off: ${formatINR(r.written_off_paise)}` : ""}`,
-            onSuccess: () => router.push("/app/orders/deliveries"),
-          })
+          act.run(
+            // Cooked food or a paid bill and my role may not cancel them: a manager's PIN here.
+            manager.wrap((approvalId) => refuseDeliveryAction({ order_id: order.id, reason, approval_id: approvalId }), "cancel_order", {
+              outletId: order.outlet_id,
+              reason,
+              documentType: "order",
+              documentId: order.id,
+              documentLabel: `Delivery #${order.order_no}`,
+              summary: `Delivery #${order.order_no} refused at the door: cancel it (and its bill).`,
+            }),
+            {
+              success: (r) => `Marked refused${r.written_off_paise > 0 ? `. Food written off: ${formatINR(r.written_off_paise)}` : ""}`,
+              onSuccess: () => router.push("/app/orders/deliveries"),
+            },
+          )
         }
       />
+      {manager.dialog}
     </Strip>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addProduct, buildSaleInput, cartIssues, computeCart, emptyCart } from "@/lib/pos/cart";
-import type { CatalogProduct, PosContext } from "@/lib/pos/types";
+import { addProduct, buildSaleInput, cartIssues, computeCart, emptyCart, proposedDiscountPercent } from "@/lib/pos/cart";
+import type { CartState, CatalogProduct, PosContext } from "@/lib/pos/types";
 import { clearanceAllowancePaise, clearanceFor, formatTime, isRuleActive, istMinutes, timeToMinutes, type ClearanceRule } from "./rules";
 
 const PUFF = "a3b1f6f0-52f5-4c0b-9a50-7a6d0c1e0001";
@@ -93,6 +93,24 @@ describe("clearance at the till", () => {
     if (!built.ok) return;
     expect(built.input.lines[0].description).toBe("Veg puff (Clearance 50% off)");
     expect(built.input.lines[0].discount_paise).toBe(125_00);
+  });
+
+  it("leaves clearance out of the cashier's discount and of what a manager approves", () => {
+    const r = addProduct(emptyCart("0b9f4c2e-6f1d-4a57-9d55-2f0d3c7a1e11"), product({}), ctx, 10);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // ₹125 clearance on the puffs, then ₹6.25 off the bill by the cashier: 2.5 % of ₹250 is theirs.
+    const cart: CartState = { ...r.cart, billDiscount: { kind: "amount", paise: 6_25 } };
+    const summary = computeCart(cart, ctx);
+    expect(summary.limitDiscountPaise).toBe(6_25);
+    expect(summary.limitDiscountPercent).toBe(2.5);
+    expect(proposedDiscountPercent(r.cart, { kind: "amount", paise: 6_25 }, ctx)).toBe(2.5);
+    expect(cartIssues(cart, ctx).map((i) => i.code)).toContain("discount_not_allowed");
+    // A manager's 2.5 % covers it (post_sales_invoice compares the same figure).
+    const approved: CartState = { ...cart, discountApproval: { id: "a1", percent: 2.5, approverName: "Meena" } };
+    expect(cartIssues(approved, ctx).map((i) => i.code).filter((c) => c.startsWith("discount"))).toEqual([]);
+    const tooLittle: CartState = { ...cart, discountApproval: { id: "a1", percent: 2, approverName: "Meena" } };
+    expect(cartIssues(tooLittle, ctx).map((i) => i.code)).toContain("discount_over_limit");
   });
 
   it("before 8:30 pm the item sells at full price", () => {

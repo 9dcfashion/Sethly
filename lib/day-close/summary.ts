@@ -27,10 +27,18 @@ export const PAYMENT_MODE_NAMES: Readonly<Record<string, string>> = {
   store_credit: "Credit note (no money in)",
   // Paid with an advance taken earlier (receipt voucher): no money came in that day.
   advance: "Advance paid earlier (no money in)",
+  // Specialist trades: an old item, a finance company or a bank pays, or a gift voucher sold earlier.
+  exchange: "Old item in exchange (no money in)",
+  finance: "Finance (EMI) (no money in today)",
+  bank_offer: "Bank offer (no money in today)",
+  voucher: "Gift voucher (no money in)",
 };
 
-/** Payment modes that settle a bill with money taken earlier: never money received that day. */
-export const NO_MONEY_MODES: ReadonlySet<string> = new Set(["advance", "store_credit"]);
+/**
+ * Payment modes that settle a bill without money coming in that day: an advance or a gift
+ * voucher taken earlier, a credit note, an old item, a finance company or a bank paying later.
+ */
+export const NO_MONEY_MODES: ReadonlySet<string> = new Set(["advance", "store_credit", "exchange", "finance", "bank_offer", "voucher"]);
 
 export function paymentModeName(mode: string): string {
   return PAYMENT_MODE_NAMES[mode] ?? mode;

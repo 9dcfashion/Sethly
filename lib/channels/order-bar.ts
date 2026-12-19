@@ -46,6 +46,7 @@ export async function loadOrderOnline(
   const bar: ChannelBarProps = {
     order: {
       id: order.id,
+      outlet_id: order.outlet_id,
       order_no: order.order_no,
       order_type: order.order_type,
       status: order.status,

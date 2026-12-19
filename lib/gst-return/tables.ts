@@ -266,7 +266,7 @@ export const GST_TABLES: readonly GstTable[] = [
     key: "eco",
     table: "14",
     title: "Sales through e-commerce operators",
-    description: "Swiggy, Zomato and other operators. None are recorded in the app yet.",
+    description: "Food sold through Swiggy, Zomato and other apps that pay the GST on it (section 9(5)), by the app's GSTIN.",
     sheet: "eco",
     columns: [
       { key: "etin", header: "GSTIN of operator", type: "text" },

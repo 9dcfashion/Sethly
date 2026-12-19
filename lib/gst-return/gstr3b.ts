@@ -12,8 +12,9 @@ import type { GstReturnData, PurchaseSummary, TaxAmounts } from "./types";
  *   (where purchase lines carry the flag) is shown in 4(A)(5) and reversed in 4(B)(1), as
  *   the current 3B instructions say.
  * - 5 inward supplies with no GST (composition, nil, exempt, unregistered vendors).
- * Supplies the app does not record yet (exports, reverse charge, e-commerce u/s 9(5),
- * non-GST supplies) are 0 and say so.
+ * - 3.1.1(ii) restaurant service through an app that pays the GST u/s 9(5) (Table 14).
+ * Supplies the app does not record yet (exports, reverse charge, non-GST supplies) are 0
+ * and say so.
  */
 
 export interface Row3b extends Tax {
@@ -87,7 +88,14 @@ export function buildGstr3b(data: GstReturnData, gstr1: Gstr1): Gstr3b {
   ];
   const eco: Row3b[] = [
     row("3.1.1i", "(i) Taxable supplies on which the e-commerce operator pays tax u/s 9(5) (filed by the operator)", zeroTax()),
-    row("3.1.1ii", "(ii) Taxable supplies made through an e-commerce operator who pays tax u/s 9(5)", zeroTax(), "No Swiggy / Zomato sales are recorded in the app yet."),
+    row(
+      "3.1.1ii",
+      "(ii) Taxable supplies made through an e-commerce operator who pays tax u/s 9(5)",
+      { ...zeroTax(), taxablePaise: gstr1.eco.reduce((s, e) => s + e.valuePaise, 0) },
+      gstr1.eco.length > 0
+        ? "Food sold through Swiggy / Zomato: the app pays the GST on it. Value only, no tax from you."
+        : "No sales through an app that pays the GST were recorded this month.",
+    ),
   ];
 
   // 3.2: unregistered buyers in other states, by place of supply.
