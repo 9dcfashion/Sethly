@@ -6,6 +6,7 @@
 import type { DocumentType, GstScheme } from "@/lib/gst/config";
 import type { PaymentMode, PrintFormat } from "@/lib/types/db";
 import type { SaleInput } from "@/lib/validation/sales";
+import type { GstSlab, OfferApplication, OfferHint, PackUnit, RetailPosData, SlabNote } from "@/lib/retail/types";
 
 /** Everything billing needs to know about a product, online or offline. */
 export interface CatalogProduct {
@@ -28,6 +29,24 @@ export interface CatalogProduct {
   image_path?: string | null;
   /** Printed MRP. Optional: offline catalogs saved before it was sent do not have it. */
   mrp_paise?: number | null;
+  // ── Retail extras (lib/retail). Optional: older offline catalogs do not have them. ──
+  category_id?: string | null;
+  /** "apparel": 5 % up to ₹2,500 a piece, else 18 %. */
+  gst_slab?: GstSlab | null;
+  /** Box/pack sizes sold besides the product's own unit. */
+  packs?: PackUnit[];
+  /** Weight of the usual container, taken off when weighing. */
+  tare_grams?: number | null;
+  /** Item code printed by the weighing scale. */
+  scale_code?: string | null;
+  /** A size/colour of a style: the style's product id. */
+  style_id?: string | null;
+  variant_size?: string | null;
+  variant_colour?: string | null;
+  /** A style (design) with sizes/colours: never billed itself, it opens the size grid. */
+  is_style?: boolean;
+  /** Found by barcode or SKU only (sizes of a style are picked from the style's grid). */
+  search_hidden?: boolean;
 }
 
 /** A discount typed by the cashier, as an amount or a percentage. */
@@ -58,6 +77,24 @@ export interface CartLine {
   /** Decimal string with up to 3 places, e.g. "2" or "0.250". */
   quantity: string;
   discount: Discount;
+  // ── Retail extras (lib/retail). Optional, so held bills saved before them still load. ──
+  categoryId?: string | null;
+  gstSlab?: GstSlab | null;
+  /** The product's own GST rate (a slab item's gstRate is decided per piece). */
+  baseGstRate?: number;
+  /** Box/pack sizes, on the line in the product's own unit. */
+  packs?: PackUnit[];
+  /** A pack line: how many of the product's own unit are in one (12 in a box). Absent = 1. */
+  unitFactor?: number;
+  /** Worked out by lib/retail/pricing on every change: the offer part of the line discount. */
+  offerDiscountPaise?: number;
+  offerNames?: string[];
+  /** Why a slab item has its rate (set by lib/retail/pricing). */
+  slab?: SlabNote | null;
+  /** A weighed line: the container weight taken off, in kg (for the hint). */
+  tareKg?: string | null;
+  /** Outlet stock in the product's own unit; `stock` is this line's share when the product is on several lines. */
+  ownStock?: number | null;
 }
 
 /** The customer on the bill. `id` is null for a walk-in whose details were only typed in. */
@@ -85,6 +122,9 @@ export interface CartState {
   /** Cashier override of the place of supply, with the reason that goes to the audit log. */
   placeOfSupplyOverride: { stateCode: string; reason: string } | null;
   notes: string;
+  /** Set by lib/retail/pricing on every change (never typed in): offers given and offers nearly earned. */
+  offerApplications?: OfferApplication[];
+  offerHints?: OfferHint[];
 }
 
 /** What the cart logic needs to know about the seller and the cashier. */
@@ -100,6 +140,8 @@ export interface PosContext {
   /** The role's limit for the total discount on a bill, in percent. */
   maxDiscountPercent: number;
   canOverridePrice: boolean;
+  /** Offers and the weighing-scale label layout (lib/retail). Absent = no offers. */
+  retail?: RetailPosData;
 }
 
 /** Display settings and permissions for the POS screen (not used by the cart maths). */

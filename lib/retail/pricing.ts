@@ -1,0 +1,99 @@
+/**
+ * The retail step of the cart: runs before every total (lib/pos/cart computeCart
+ * and buildSaleInput call it, and the POS screen shows its result).
+ *
+ *  1. Full boxes first (15 pieces → 1 box + 3 pieces) and stock shared across
+ *     the lines of one product.
+ *  2. Offers, applied automatically and re-checked on every change: each
+ *     line's `offerDiscountPaise` is its share (part of its discount).
+ *  3. The clothing/footwear slab: each slab line's GST rate decided on what is
+ *     charged per piece after offers, line and bill discounts.
+ *
+ * Pure and idempotent: running it on its own result changes nothing. The
+ * server re-check (lib/retail/verify.ts) runs the same functions.
+ */
+import { lineGross, percentOf } from "@/lib/gst/engine";
+import { istDateString } from "@/lib/dates";
+import { allocateProportionally } from "@/lib/money";
+import type { CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
+import { evaluateOffers } from "./offers";
+import { slabRate } from "./slab";
+import type { OfferLine, SlabNote } from "./types";
+import { fillPacks, isPackLine, shareStock } from "./units";
+
+/** Same rule as lib/pos/cart resolveDiscount (kept here so the two modules do not import each other). */
+function resolve(discount: Discount, basePaise: number): number {
+  const paise = discount.kind === "amount" ? discount.paise : percentOf(Math.max(basePaise, 0), discount.percent);
+  return Math.min(Math.max(paise, 0), Math.max(basePaise, 0));
+}
+
+export function toOfferLine(line: CartLine): OfferLine {
+  return {
+    key: line.key,
+    productId: line.productId,
+    categoryId: line.categoryId ?? null,
+    isPack: isPackLine(line),
+    quantity: line.quantity,
+    unitPricePaise: line.unitPricePaise,
+  };
+}
+
+const sameNames = (a: string[] | undefined, b: string[]) => (a ?? []).length === b.length && b.every((n, i) => a?.[i] === n);
+const sameSlab = (a: SlabNote | null | undefined, b: SlabNote | null) =>
+  (a ?? null) === b || (!!a && !!b && a.rate === b.rate && a.pieceValuePaise === b.pieceValuePaise && a.deadZone === b.deadZone);
+
+/**
+ * Per-line slab rates from the line amounts after every discount. `lines` must
+ * already carry their offer discounts. Shared with the server re-check.
+ */
+export function slabNotes(
+  lines: Array<Pick<CartLine, "quantity" | "unitPricePaise" | "discount" | "offerDiscountPaise" | "priceIncludesTax" | "gstSlab">>,
+  billDiscount: Discount,
+): Array<SlabNote | null> {
+  const gross = lines.map((l) => lineGross(l.quantity, l.unitPricePaise));
+  const netBefore = lines.map((l, i) => {
+    const offer = Math.min(l.offerDiscountPaise ?? 0, gross[i]);
+    return gross[i] - offer - resolve(l.discount, gross[i] - offer);
+  });
+  const bill = resolve(billDiscount, netBefore.reduce((a, b) => a + b, 0));
+  const shares = allocateProportionally(bill, netBefore);
+  return lines.map((l, i) =>
+    l.gstSlab ? slabRate({ netPaise: netBefore[i] - shares[i], quantity: l.quantity, priceIncludesTax: l.priceIncludesTax }) : null,
+  );
+}
+
+export function applyRetailPricing(cart: CartState, ctx: PosContext): CartState {
+  let lines = shareStock(fillPacks(cart.lines));
+
+  // ── Offers ────────────────────────────────────────────────────────────────
+  const offers = ctx.retail?.offers ?? [];
+  const result =
+    offers.length > 0 && lines.length > 0
+      ? evaluateOffers(lines.map(toOfferLine), offers, { today: ctx.retail?.today ?? istDateString(), outletId: ctx.outletId })
+      : null;
+  lines = lines.map((l) => {
+    const offerDiscountPaise = result?.perLine[l.key] ?? 0;
+    const offerNames = result ? [...new Set(result.applications.filter((a) => a.lineKey === l.key).map((a) => a.name))] : [];
+    return (l.offerDiscountPaise ?? 0) === offerDiscountPaise && sameNames(l.offerNames, offerNames)
+      ? l
+      : { ...l, offerDiscountPaise, offerNames };
+  });
+
+  // ── Clothing / footwear slab ──────────────────────────────────────────────
+  if (lines.some((l) => l.gstSlab || l.slab)) {
+    const chargeTax = ctx.gstScheme === "regular";
+    const notes = slabNotes(lines, cart.billDiscount);
+    lines = lines.map((l, i) => {
+      const note = chargeTax ? notes[i] : null;
+      const gstRate = note ? note.rate : (l.baseGstRate ?? l.gstRate);
+      return sameSlab(l.slab, note) && l.gstRate === gstRate ? l : { ...l, slab: note, gstRate };
+    });
+  }
+
+  return {
+    ...cart,
+    lines,
+    offerApplications: result?.applications ?? [],
+    offerHints: result?.hints ?? [],
+  };
+}

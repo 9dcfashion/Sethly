@@ -27,6 +27,19 @@ export const saleLineSchema = z.object({
   discount_paise: paise.default(0),
   gst_rate: rate,
   cess_rate: rate.default(0),
+  /** Retail: the part of discount_paise that came from offers (not counted against the cashier's limit). */
+  offer_discount_paise: paise.default(0),
+});
+
+/** Retail: one offer's share on one line (lib/retail). The server re-checks it before it counts as an offer. */
+export const saleOfferSchema = z.object({
+  line_no: z.number().int().min(1).max(300),
+  offer_id: uuidOptional,
+  name: z.string().trim().min(1).max(80),
+  kind: z.enum(["buy_get", "combo", "percent", "bill_item", "bill_discount"]),
+  discount_paise: z.number().int().positive().max(99_99_99_99_999),
+  funded_by: z.enum(["shop", "supplier"]).default("shop"),
+  vendor_id: uuidOptional,
 });
 
 export const saleCustomerSchema = z.object({
@@ -97,6 +110,8 @@ export const saleInputSchema = z.object({
     })
     .nullish(),
   lines: z.array(saleLineSchema).min(1, "Add at least one item").max(300, "Too many lines on one bill"),
+  /** Retail: offers given, per line (lib/retail). */
+  offers: z.array(saleOfferSchema).max(1200).default([]),
   bill_discount_paise: paise.default(0),
   payments: z.array(salePaymentSchema).max(10),
   notify: z.object({ email: z.boolean().default(false), whatsapp: z.boolean().default(false) }).default({ email: false, whatsapp: false }),

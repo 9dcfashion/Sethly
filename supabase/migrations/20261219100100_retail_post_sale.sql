@@ -1,0 +1,407 @@
+-- Retail extras (group M), part 2: post_sales_invoice learns about offers and box/pack sizes.
+--
+-- This is the version from 20261213000200_bill_number_formats.sql with five small changes, each
+-- marked "retail" in a comment (lead: port these hunks if another branch also replaces this function):
+--   1. Step 6: sums items' offer_discount_paise (must be <= the line's discount_paise).
+--   2. Step 7: the role's discount limit applies to the discount minus offers (offers are re-checked
+--      by the app server in lib/retail/verify.ts before they are marked as offers).
+--   3. Step 11: a style (products.is_style) cannot be billed; a line sold in a pack unit
+--      (product_units) is price-checked against the pack price and moves factor x quantity of stock.
+--   4. Step 11: lines store offer_discount_paise and unit_factor.
+--   5. After the lines: record_sale_offers() keeps which offer gave how much on which line.
+
+create or replace function public.post_sales_invoice(p_actor uuid, p jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_business_id uuid := (p ->> 'business_id')::uuid;
+  v_outlet_id uuid := (p ->> 'outlet_id')::uuid;
+  v_client_uuid uuid := (p ->> 'client_uuid')::uuid;
+  v_source text := p ->> 'source';
+  v_device_id uuid := nullif(p ->> 'device_id', '')::uuid;
+  v_offline boolean := (p ->> 'source') = 'pos_offline';
+  v_doc_type text := p ->> 'document_type';
+  v_supply_type text := coalesce(p ->> 'supply_type', 'b2c');
+  v_customer_id uuid := nullif(p ->> 'customer_id', '')::uuid;
+  v_cust jsonb := coalesce(p -> 'customer', '{}'::jsonb);
+  v_pos_state text := p ->> 'place_of_supply_state';
+  v_inter boolean := coalesce((p ->> 'is_inter_state')::boolean, false);
+  v_subtotal bigint := (p ->> 'subtotal_paise')::bigint;
+  v_discount bigint := coalesce((p ->> 'discount_paise')::bigint, 0);
+  v_taxable bigint := (p ->> 'taxable_paise')::bigint;
+  v_cgst bigint := coalesce((p ->> 'cgst_paise')::bigint, 0);
+  v_sgst bigint := coalesce((p ->> 'sgst_paise')::bigint, 0);
+  v_igst bigint := coalesce((p ->> 'igst_paise')::bigint, 0);
+  v_cess bigint := coalesce((p ->> 'cess_paise')::bigint, 0);
+  v_round_off bigint := coalesce((p ->> 'round_off_paise')::bigint, 0);
+  v_total bigint := (p ->> 'total_paise')::bigint;
+  v_today date := public.ist_today();
+  v_date date;
+  v_fy text;
+  v_business public.businesses;
+  v_outlet public.outlets;
+  v_device public.pos_devices;
+  v_customer public.customers;
+  v_series public.invoice_series;
+  v_existing public.sales_invoices;
+  v_seller_gstin text;
+  v_seller_state text;
+  v_number text;
+  v_seq bigint;
+  v_invoice_id uuid;
+  v_item jsonb;
+  v_pay jsonb;
+  v_line integer := 0;
+  v_product public.products;
+  v_sum_taxable bigint := 0;
+  v_sum_cgst bigint := 0;
+  v_sum_sgst bigint := 0;
+  v_sum_igst bigint := 0;
+  v_sum_cess bigint := 0;
+  v_sum_discount bigint := 0;
+  v_paid bigint := 0;
+  v_due bigint := 0;
+  v_max_discount numeric;
+  v_discount_pct numeric;
+  v_warnings jsonb := '[]'::jsonb;
+  v_can_override boolean;
+  v_item_count integer;
+  -- retail (group M): offers, box/pack units, styles.
+  v_offer_discount bigint := 0;
+  v_unit public.product_units;
+  v_factor numeric;
+  v_list_price bigint;
+begin
+  -- 1. Idempotency: a retried request returns the invoice that was already posted.
+  select * into v_existing from public.sales_invoices where client_uuid = v_client_uuid;
+  if found then
+    if v_existing.business_id <> v_business_id then
+      raise exception 'Duplicate request id';
+    end if;
+    return jsonb_build_object('invoice_id', v_existing.id, 'invoice_number', v_existing.invoice_number,
+                              'public_token', v_existing.public_token, 'duplicate', true, 'warnings', '[]'::jsonb);
+  end if;
+
+  -- 2. Who and where.
+  select * into v_business from public.businesses where id = v_business_id;
+  select * into v_outlet from public.outlets where id = v_outlet_id;
+  if v_business.id is null or v_outlet.id is null or v_outlet.business_id <> v_business_id then
+    raise exception 'Outlet not found';
+  end if;
+  if not public.has_perm_for(p_actor, v_business_id, 'sales.create')
+     or not public.can_access_outlet_for(p_actor, v_outlet_id) then
+    raise exception 'You are not allowed to create bills for this outlet' using errcode = '42501';
+  end if;
+  if not v_outlet.is_active then
+    raise exception 'This outlet is not active';
+  end if;
+  if v_source not in ('pos_online', 'pos_offline', 'back_office') then
+    raise exception 'Unknown bill source';
+  end if;
+
+  v_item_count := jsonb_array_length(coalesce(p -> 'items', '[]'::jsonb));
+  if v_item_count = 0 then
+    raise exception 'A bill needs at least one item';
+  end if;
+
+  -- 3. Date and financial year. Online bills are always dated today (IST);
+  --    offline bills keep the date they were printed with.
+  v_date := case when v_offline then coalesce(nullif(p ->> 'invoice_date', '')::date, v_today) else v_today end;
+  if v_date > v_today then
+    raise exception 'The bill date cannot be in the future';
+  end if;
+  v_fy := public.financial_year(v_date);
+
+  -- 4. Seller identity and document type.
+  v_seller_gstin := case when v_business.gst_scheme = 'unregistered' then null
+                         else coalesce(v_outlet.gstin, v_business.gstin) end;
+  v_seller_state := coalesce(left(v_seller_gstin, 2), v_outlet.state_code);
+
+  if (v_business.gst_scheme = 'composition' and v_doc_type <> 'bill_of_supply')
+     or (v_business.gst_scheme = 'unregistered' and v_doc_type <> 'cash_memo')
+     or (v_business.gst_scheme = 'regular' and v_doc_type not in ('tax_invoice', 'bill_of_supply')) then
+    raise exception 'Document type % is not valid for a % business', v_doc_type, v_business.gst_scheme;
+  end if;
+  if v_inter is distinct from (v_seller_state <> v_pos_state) then
+    raise exception 'Inter-state flag does not match the place of supply';
+  end if;
+
+  -- 5. Customer.
+  if v_customer_id is not null then
+    select * into v_customer from public.customers where id = v_customer_id and business_id = v_business_id;
+    if not found then
+      raise exception 'Customer not found';
+    end if;
+  end if;
+  if v_supply_type = 'b2b' and nullif(v_cust ->> 'gstin', '') is null then
+    raise exception 'A B2B bill needs the customer''s GSTIN';
+  end if;
+
+  -- 6. Totals must be internally consistent (the CHECK constraints repeat this).
+  for v_item in select * from jsonb_array_elements(p -> 'items') loop
+    v_sum_taxable := v_sum_taxable + (v_item ->> 'taxable_paise')::bigint;
+    v_sum_cgst := v_sum_cgst + coalesce((v_item ->> 'cgst_paise')::bigint, 0);
+    v_sum_sgst := v_sum_sgst + coalesce((v_item ->> 'sgst_paise')::bigint, 0);
+    v_sum_igst := v_sum_igst + coalesce((v_item ->> 'igst_paise')::bigint, 0);
+    v_sum_cess := v_sum_cess + coalesce((v_item ->> 'cess_paise')::bigint, 0);
+    v_sum_discount := v_sum_discount + coalesce((v_item ->> 'discount_paise')::bigint, 0);
+    -- retail: the offer part of a line discount can never be more than the discount itself.
+    if coalesce((v_item ->> 'offer_discount_paise')::bigint, 0) < 0
+       or coalesce((v_item ->> 'offer_discount_paise')::bigint, 0) > coalesce((v_item ->> 'discount_paise')::bigint, 0) then
+      raise exception 'Offer discount on a line is not valid';
+    end if;
+    v_offer_discount := v_offer_discount + coalesce((v_item ->> 'offer_discount_paise')::bigint, 0);
+  end loop;
+  if v_sum_taxable <> v_taxable or v_sum_cgst <> v_cgst or v_sum_sgst <> v_sgst
+     or v_sum_igst <> v_igst or v_sum_cess <> v_cess or v_sum_discount <> v_discount then
+    raise exception 'Bill totals do not match its lines';
+  end if;
+
+  -- 7. Discount limit for the cashier's role. retail: offers (checked by the app server) are not the cashier's discount.
+  if v_discount - v_offer_discount > 0 then
+    v_max_discount := public.max_discount_for(p_actor, v_business_id);
+    v_discount_pct := case when v_subtotal > 0 then round((v_discount - v_offer_discount) * 100.0 / v_subtotal, 2) else 0 end;
+    if v_discount_pct > v_max_discount then
+      if v_offline then
+        -- The customer already has this bill, so it is accepted and flagged.
+        v_warnings := v_warnings || jsonb_build_object('code', 'discount_over_limit',
+          'message', format('Discount %s%% is above the role limit of %s%%', v_discount_pct, v_max_discount));
+        perform public.write_audit(v_business_id, p_actor, 'sale.offline_discount_over_limit', 'sales_invoices', null,
+          null, jsonb_build_object('client_uuid', v_client_uuid, 'discount_percent', v_discount_pct, 'limit', v_max_discount));
+      else
+        raise exception '%', format('Discount of %s%% is above your limit of %s%%', v_discount_pct, v_max_discount)
+          using hint = 'discount_over_limit';
+      end if;
+    end if;
+  end if;
+
+  -- 8. Payments: must add up to the bill total; "credit" needs a customer.
+  for v_pay in select * from jsonb_array_elements(coalesce(p -> 'payments', '[]'::jsonb)) loop
+    if (v_pay ->> 'amount_paise')::bigint <= 0 then
+      raise exception 'Payment amounts must be more than zero';
+    end if;
+    v_paid := v_paid + (v_pay ->> 'amount_paise')::bigint;
+    if v_pay ->> 'mode' = 'credit' then
+      v_due := v_due + (v_pay ->> 'amount_paise')::bigint;
+    end if;
+  end loop;
+  if v_paid <> v_total then
+    raise exception 'Payments (%) do not add up to the bill total (%)',
+      to_char(v_paid / 100.0, 'FM999999999990.00'), to_char(v_total / 100.0, 'FM999999999990.00');
+  end if;
+  if v_due > 0 and v_customer_id is null then
+    raise exception 'Select a customer to give credit';
+  end if;
+
+  -- 9. Number. Device series: the device issued the number and the server checks it.
+  --    Server series: allocate the next number under a row lock (no gaps, no duplicates).
+  if v_device_id is not null then
+    select * into v_device from public.pos_devices where id = v_device_id for update;
+    if not found or v_device.business_id <> v_business_id or v_device.outlet_id <> v_outlet_id then
+      raise exception 'This POS device is not registered for this outlet' using hint = 'device_invalid';
+    end if;
+    if not v_device.is_active then
+      raise exception 'This POS device has been deactivated' using hint = 'device_inactive';
+    end if;
+
+    v_series := public.lock_series(v_business_id, v_outlet_id, v_device_id, 'invoice', v_fy);
+    v_number := p ->> 'invoice_number';
+    -- The device renders numbers from the series format; read the running number back out of it.
+    v_seq := public.series_sequence_of(v_series.number_format, v_series.prefix, v_fy, v_number);
+    if v_seq is null then
+      raise exception 'Bill number % does not belong to this device''s series (%/%)',
+        coalesce(v_number, '(none)'), v_series.prefix, v_fy using hint = 'number_invalid';
+    end if;
+    if v_seq < 1 then
+      raise exception 'Bill number % is not valid', v_number using hint = 'number_invalid';
+    end if;
+    if exists (
+      select 1 from public.sales_invoices i
+      where i.business_id = v_business_id and coalesce(i.seller_gstin, '') = coalesce(v_seller_gstin, '')
+        and i.financial_year = v_fy and i.invoice_number = v_number
+    ) then
+      raise exception 'Bill number % has already been used', v_number using hint = 'number_conflict';
+    end if;
+
+    if v_seq > v_series.next_number then
+      v_warnings := v_warnings || jsonb_build_object('code', 'series_gap',
+        'message', format('Numbers %s to %s of series %s are missing', v_series.next_number, v_seq - 1, v_series.prefix));
+      perform public.write_audit(v_business_id, p_actor, 'series.gap', 'invoice_series', v_series.id, null,
+        jsonb_build_object('expected', v_series.next_number, 'received', v_seq, 'invoice_number', v_number,
+                           'device_id', v_device_id));
+    end if;
+    if v_seq >= v_series.next_number then
+      update public.invoice_series set next_number = v_seq + 1 where id = v_series.id;
+    end if;
+    update public.pos_devices set last_seen_at = now() where id = v_device_id;
+  else
+    v_series := public.lock_series(v_business_id, v_outlet_id, null, 'invoice', v_fy);
+    v_seq := v_series.next_number;
+    v_number := public.format_series_number(v_series.number_format, v_series.prefix, v_fy, v_seq);
+    update public.invoice_series set next_number = v_seq + 1 where id = v_series.id;
+  end if;
+
+  -- 10. Invoice header.
+  insert into public.sales_invoices (
+    business_id, outlet_id, series_id, pos_device_id, invoice_number, financial_year, document_type, invoice_date,
+    seller_gstin, seller_state_code,
+    customer_id, customer_name, customer_phone, customer_email, customer_gstin, customer_address,
+    customer_pincode, customer_state_code,
+    supply_type, place_of_supply_state, pos_override_reason, is_inter_state, reverse_charge,
+    subtotal_paise, discount_paise, taxable_paise, cgst_paise, sgst_paise, igst_paise, cess_paise,
+    round_off_paise, total_paise, amount_due_paise, amount_in_words, notes,
+    public_token, client_uuid, source, created_by
+  ) values (
+    v_business_id, v_outlet_id, v_series.id, v_device_id, v_number, v_fy, v_doc_type, v_date,
+    v_seller_gstin, v_seller_state,
+    v_customer_id,
+    nullif(trim(coalesce(v_cust ->> 'name', '')), ''),
+    nullif(v_cust ->> 'phone', ''),
+    nullif(lower(trim(coalesce(v_cust ->> 'email', ''))), ''),
+    nullif(upper(v_cust ->> 'gstin'), ''),
+    nullif(trim(coalesce(v_cust ->> 'address', '')), ''),
+    nullif(v_cust ->> 'pincode', ''),
+    nullif(v_cust ->> 'state_code', ''),
+    v_supply_type, v_pos_state, nullif(trim(coalesce(p ->> 'pos_override_reason', '')), ''), v_inter,
+    coalesce((p ->> 'reverse_charge')::boolean, false),
+    v_subtotal, v_discount, v_taxable, v_cgst, v_sgst, v_igst, v_cess,
+    v_round_off, v_total, v_due, p ->> 'amount_in_words', nullif(trim(coalesce(p ->> 'notes', '')), ''),
+    coalesce(nullif(p ->> 'public_token', ''), public.random_token()), v_client_uuid, v_source, p_actor
+  ) returning id into v_invoice_id;
+
+  -- 11. Lines + stock.
+  v_can_override := public.has_perm_for(p_actor, v_business_id, 'sales.price_override');
+  for v_item in select * from jsonb_array_elements(p -> 'items') loop
+    v_line := v_line + 1;
+    v_product := null;
+
+    if nullif(v_item ->> 'product_id', '') is not null then
+      select * into v_product from public.products
+      where id = (v_item ->> 'product_id')::uuid and business_id = v_business_id;
+      if not found then
+        raise exception 'Line %: product not found', v_line;
+      end if;
+      -- retail: a style is only the size grid; one of its sizes is billed.
+      if v_product.is_style then
+        raise exception 'Line %: pick a size or colour of "%"', v_line, v_product.name;
+      end if;
+    end if;
+
+    -- retail: a box/pack line is priced and counted by its pack size (stock stays in the product's own unit).
+    v_factor := 1;
+    v_list_price := v_product.sale_price_paise;
+    if v_product.id is not null and coalesce(nullif(v_item ->> 'unit_code', ''), v_product.unit_code) <> v_product.unit_code then
+      select * into v_unit from public.product_units
+      where product_id = v_product.id and unit_code = v_item ->> 'unit_code' and is_active;
+      if found then
+        v_factor := v_unit.factor;
+        v_list_price := v_unit.price_paise;
+      end if;
+    end if;
+
+    if v_product.id is not null then
+      if (v_item ->> 'unit_price_paise')::bigint <> v_list_price then
+        if v_offline then
+          -- Offline prices are what the customer paid; accept and log the difference.
+          perform public.write_audit(v_business_id, p_actor, 'sale.offline_price_mismatch', 'sales_invoices', v_invoice_id,
+            jsonb_build_object('product_id', v_product.id, 'price_paise', v_list_price),
+            jsonb_build_object('price_paise', (v_item ->> 'unit_price_paise')::bigint, 'invoice_number', v_number,
+                               'product', v_product.name));
+        elsif not v_can_override then
+          raise exception 'Line %: you are not allowed to change the price of "%"', v_line, v_product.name
+            using hint = 'price_override_denied';
+        else
+          perform public.write_audit(v_business_id, p_actor, 'sale.price_override', 'sales_invoices', v_invoice_id,
+            jsonb_build_object('product_id', v_product.id, 'price_paise', v_list_price),
+            jsonb_build_object('price_paise', (v_item ->> 'unit_price_paise')::bigint, 'invoice_number', v_number,
+                               'product', v_product.name));
+        end if;
+      end if;
+    end if;
+
+    insert into public.sales_invoice_items (
+      invoice_id, business_id, line_no, product_id, description, hsn_code, quantity, unit_code,
+      unit_price_paise, price_includes_tax, discount_paise, taxable_paise, gst_rate, cess_rate,
+      cgst_paise, sgst_paise, igst_paise, cess_paise, total_paise,
+      offer_discount_paise, unit_factor
+    ) values (
+      v_invoice_id, v_business_id, v_line, v_product.id,
+      coalesce(nullif(trim(coalesce(v_item ->> 'description', '')), ''), v_product.name),
+      nullif(v_item ->> 'hsn_code', ''),
+      (v_item ->> 'quantity')::numeric,
+      coalesce(nullif(v_item ->> 'unit_code', ''), 'PCS'),
+      (v_item ->> 'unit_price_paise')::bigint,
+      coalesce((v_item ->> 'price_includes_tax')::boolean, true),
+      coalesce((v_item ->> 'discount_paise')::bigint, 0),
+      (v_item ->> 'taxable_paise')::bigint,
+      coalesce((v_item ->> 'gst_rate')::numeric, 0),
+      coalesce((v_item ->> 'cess_rate')::numeric, 0),
+      coalesce((v_item ->> 'cgst_paise')::bigint, 0),
+      coalesce((v_item ->> 'sgst_paise')::bigint, 0),
+      coalesce((v_item ->> 'igst_paise')::bigint, 0),
+      coalesce((v_item ->> 'cess_paise')::bigint, 0),
+      (v_item ->> 'total_paise')::bigint,
+      coalesce((v_item ->> 'offer_discount_paise')::bigint, 0),
+      v_factor
+    );
+
+    if v_product.id is not null and v_product.track_inventory then
+      insert into public.stock_movements (business_id, outlet_id, product_id, quantity_delta, movement_type,
+                                          source_table, source_id, note, created_by)
+      values (v_business_id, v_outlet_id, v_product.id, -round((v_item ->> 'quantity')::numeric * v_factor, 3), 'sale',
+              'sales_invoices', v_invoice_id, 'Sale ' || v_number, p_actor);
+
+      if v_offline then
+        if (select quantity < 0 from public.stock_levels where product_id = v_product.id and outlet_id = v_outlet_id)
+           and not v_business.allow_negative_stock then
+          v_warnings := v_warnings || jsonb_build_object('code', 'negative_stock',
+            'message', format('Stock of "%s" went below zero', v_product.name));
+        end if;
+      else
+        perform public.assert_stock_available(v_business_id, v_outlet_id, v_product.id);
+      end if;
+    end if;
+  end loop;
+
+  -- retail: which offer gave how much on which line (offer report, supplier claims).
+  perform public.record_sale_offers(v_invoice_id, v_business_id, p -> 'offers');
+
+  -- 12. Payments.
+  insert into public.sales_payments (invoice_id, business_id, mode, amount_paise, reference, received_on, created_by)
+  select v_invoice_id, v_business_id, x ->> 'mode', (x ->> 'amount_paise')::bigint,
+         nullif(trim(coalesce(x ->> 'reference', '')), ''), v_date, p_actor
+  from jsonb_array_elements(coalesce(p -> 'payments', '[]'::jsonb)) x;
+
+  -- 13. WhatsApp consent captured at the counter.
+  if v_customer_id is not null and coalesce((p ->> 'whatsapp_opt_in')::boolean, false) and not v_customer.whatsapp_opt_in then
+    update public.customers set whatsapp_opt_in = true where id = v_customer_id;
+    v_customer.whatsapp_opt_in := true;
+  end if;
+
+  -- 14. Receipts (transactional outbox).
+  if coalesce((p -> 'notify' ->> 'email')::boolean, false) and v_business.notify_email_enabled
+     and nullif(v_cust ->> 'email', '') is not null then
+    perform public.queue_invoice_notification(v_invoice_id, 'email', lower(trim(v_cust ->> 'email')), p_actor);
+  end if;
+  if coalesce((p -> 'notify' ->> 'whatsapp')::boolean, false) and v_business.notify_whatsapp_enabled
+     and v_customer_id is not null and v_customer.whatsapp_opt_in and nullif(v_cust ->> 'phone', '') is not null then
+    perform public.queue_invoice_notification(v_invoice_id, 'whatsapp', v_cust ->> 'phone', p_actor);
+  end if;
+
+  -- 15. Audit: place-of-supply override.
+  if nullif(trim(coalesce(p ->> 'pos_override_reason', '')), '') is not null then
+    perform public.write_audit(v_business_id, p_actor, 'sale.place_of_supply_override', 'sales_invoices', v_invoice_id,
+      null, jsonb_build_object('place_of_supply_state', v_pos_state, 'reason', p ->> 'pos_override_reason',
+                               'invoice_number', v_number));
+  end if;
+
+  return jsonb_build_object('invoice_id', v_invoice_id, 'invoice_number', v_number,
+                            'public_token', (select public_token from public.sales_invoices where id = v_invoice_id),
+                            'duplicate', false, 'warnings', v_warnings);
+end;
+$$;
+revoke execute on function public.post_sales_invoice(uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.post_sales_invoice(uuid, jsonb) to service_role;
