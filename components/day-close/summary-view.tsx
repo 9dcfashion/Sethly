@@ -86,10 +86,15 @@ export function RunningOrdersAlert({ summary, canOpenOrders }: { summary: DaySum
   );
 }
 
-/** Money received by mode: on today's bills and as tab payments collected today. */
+/**
+ * Money received by mode: on today's bills, as tab / khata payments and as advances
+ * taken today. Bills paid with an advance or a credit note are listed under the
+ * total: no money came in for them today.
+ */
 export function PaymentsCard({ summary }: { summary: DaySummary }) {
-  const { modes, received_paise, bills_paise, collections_paise } = summary.payments;
-  const showSplit = collections_paise > 0;
+  const { modes, received_paise, bills_paise, collections_paise, advances_paise, settled } = summary.payments;
+  const showSplit = collections_paise > 0 || advances_paise !== 0;
+  const showAdvances = advances_paise !== 0;
   return (
     <DashCard title="Payments" description="Money received, by how it was paid.">
       {modes.length === 0 ? (
@@ -101,6 +106,7 @@ export function PaymentsCard({ summary }: { summary: DaySummary }) {
               <th className="pb-2 text-left font-medium">Mode</th>
               {showSplit ? <th className="hidden pb-2 text-right font-medium sm:table-cell">On bills</th> : null}
               {showSplit ? <th className="hidden pb-2 text-right font-medium sm:table-cell">Tab payments</th> : null}
+              {showAdvances ? <th className="hidden pb-2 text-right font-medium sm:table-cell">Advances</th> : null}
               <th className="pb-2 text-right font-medium">Total</th>
             </tr>
           </thead>
@@ -109,15 +115,20 @@ export function PaymentsCard({ summary }: { summary: DaySummary }) {
               <tr key={m.mode}>
                 <td className="py-2.5 pr-3">
                   <span className="font-medium">{paymentModeName(m.mode)}</span>
-                  {m.collections_paise > 0 ? (
+                  {m.collections_paise > 0 || m.advances_paise !== 0 ? (
                     <span className="tabular block text-xs text-muted-foreground sm:hidden">
-                      {formatINR(m.bills_paise)} on bills + {formatINR(m.collections_paise)} tab payments
+                      {formatINR(m.bills_paise)} on bills
+                      {m.collections_paise > 0 ? ` + ${formatINR(m.collections_paise)} tab payments` : ""}
+                      {m.advances_paise !== 0 ? ` + ${formatINR(m.advances_paise)} advances` : ""}
                     </span>
                   ) : null}
                 </td>
                 {showSplit ? <td className="tabular hidden py-2.5 text-right sm:table-cell">{formatINR(m.bills_paise)}</td> : null}
                 {showSplit ? (
                   <td className="tabular hidden py-2.5 text-right sm:table-cell">{formatINR(m.collections_paise)}</td>
+                ) : null}
+                {showAdvances ? (
+                  <td className="tabular hidden py-2.5 text-right sm:table-cell">{formatINR(m.advances_paise)}</td>
                 ) : null}
                 <td className="tabular py-2.5 text-right font-semibold">{formatINR(m.total_paise)}</td>
               </tr>
@@ -128,12 +139,22 @@ export function PaymentsCard({ summary }: { summary: DaySummary }) {
               <td className="pt-2.5">Total received</td>
               {showSplit ? <td className="tabular hidden pt-2.5 text-right sm:table-cell">{formatINR(bills_paise)}</td> : null}
               {showSplit ? <td className="tabular hidden pt-2.5 text-right sm:table-cell">{formatINR(collections_paise)}</td> : null}
+              {showAdvances ? <td className="tabular hidden pt-2.5 text-right sm:table-cell">{formatINR(advances_paise)}</td> : null}
               <td className="tabular pt-2.5 text-right">{formatINR(received_paise)}</td>
             </tr>
           </tfoot>
         </table>
       )}
       <dl className="mt-3 grid gap-2 text-sm">
+        {settled.map((m) => (
+          <div key={`settled-${m.mode}`} className="flex items-baseline justify-between gap-3 rounded-lg bg-muted px-3 py-2">
+            <dt>
+              Paid with {m.mode === "advance" ? "an advance taken earlier" : "a credit note"} ({plural(m.count, "bill", "bills")}).{" "}
+              <span className="text-muted-foreground">No money came in today.</span>
+            </dt>
+            <dd className="tabular font-medium">{formatINR(m.total_paise)}</dd>
+          </div>
+        ))}
         {summary.tabs.total_paise > 0 ? (
           <div className="flex items-baseline justify-between gap-3 rounded-lg bg-muted px-3 py-2">
             <dt>Put on tabs ({plural(summary.tabs.count, "bill", "bills")})</dt>
@@ -360,7 +381,9 @@ export function CashBreakdown({ summary, className }: { summary: DaySummary; cla
   const c = summary.cash;
   const rows = [
     { label: "Cash on the day's bills", value: formatINR(c.bills_paise) },
-    ...(c.collections_paise > 0 ? [{ label: "Tab payments in cash", value: formatINR(c.collections_paise) }] : []),
+    ...(c.collections_paise > 0 ? [{ label: "Tab and khata payments in cash", value: formatINR(c.collections_paise) }] : []),
+    ...(c.advances_paise !== 0 ? [{ label: "Advances in cash", value: c.advances_paise < 0 ? `− ${formatINR(-c.advances_paise)}` : formatINR(c.advances_paise) }] : []),
+    ...(c.tips_paise > 0 ? [{ label: "Tips in cash", value: formatINR(c.tips_paise) }] : []),
     ...(c.refunds_paise > 0 ? [{ label: "Cash refunds", value: `− ${formatINR(c.refunds_paise)}` }] : []),
   ];
   return (

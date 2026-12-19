@@ -48,9 +48,12 @@ export async function postExchangeAction(input: unknown): Promise<ActionResult<E
       refund_mode: data.refund_mode,
       override_reason: data.override_reason,
       note: data.note,
-      // SEAM (manager PIN): set to the approving manager's user id once their PIN is checked here.
+      // Never trusted from the client: post_exchange_approved checks the manager's approval
+      // (their PIN was checked when it was granted) and fills in approved_by itself.
       approved_by: null,
+      ...(data.approval_id ? { approval_id: data.approval_id } : {}),
     };
+    const rpc = data.approval_id ? "post_exchange_approved" : "post_exchange";
     const admin = createAdminClient();
 
     let duplicate = false;
@@ -59,12 +62,12 @@ export async function postExchangeAction(input: unknown): Promise<ActionResult<E
       if (!ctx.can("sales.create")) throw new ActionError("You are not allowed to create bills");
       // Exchange bills use the outlet's server series (never a device's offline numbers).
       const sale = { ...data.sale, device: null, invoice_number: null, invoice_date: null };
-      const posted = await postInvoice(ctx, sale, "pos_online", { rpc: "post_exchange", extra: { exchange } });
+      const posted = await postInvoice(ctx, sale, "pos_online", { rpc, extra: { exchange } });
       if (!posted.ok) throw new ActionError(posted.message);
       duplicate = posted.duplicate;
       warnings = posted.warnings;
     } else {
-      const { data: result, error } = await admin.rpc("post_exchange", {
+      const { data: result, error } = await admin.rpc(rpc, {
         p_actor: ctx.user.id,
         p: { business_id: ctx.business.id, outlet_id: ctx.outlet?.id ?? null, client_uuid: data.client_uuid, exchange },
       });

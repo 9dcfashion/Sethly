@@ -377,6 +377,7 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
                       orderFoodPaise={foodPaise}
                       maxPercent={perms.maxDiscountPercent}
                       wholeOrderAllowed={!locked}
+                      outletId={order.outlet_id}
                     />
                   ) : perms.discount && !locked ? (
                     <DiscountDialog orderId={order.id} outletId={order.outlet_id} discount={order.discount} foodPaise={foodPaise} maxPercent={perms.maxDiscountPercent} />

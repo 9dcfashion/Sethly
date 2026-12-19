@@ -17,7 +17,7 @@ import {
   recordCashMovementAction,
   voidCashMovementAction,
 } from "@/lib/cash/actions";
-import { PAID_OUT_CATEGORIES, PAYMENT_MODE_WORDS, PICKUP_CATEGORIES, needsReason, sourceLabel, variance } from "@/lib/cash/drawer";
+import { PAID_OUT_CATEGORIES, PAYMENT_MODE_WORDS, PICKUP_CATEGORIES, entryHref, needsReason, sourceLabel, variance } from "@/lib/cash/drawer";
 import type { CashMovement, DrawerDay, DrawerEntry, ShiftReport } from "@/lib/cash/types";
 import { formatINR, rupeesToPaise } from "@/lib/money";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
@@ -241,12 +241,14 @@ export function DrawerBreakdown({
             {open ? (
               <ul className="mb-2 ml-4 divide-y rounded-lg border bg-background text-xs">
                 {entries.length === 0 ? <li className="px-2 py-1.5 text-muted-foreground">Too many to list here. See Sales.</li> : null}
-                {entries.map((e) => (
+                {entries.map((e) => {
+                  const href = entryHref(e);
+                  return (
                   <li key={`${e.source}-${e.ref_id}`} className="flex items-center gap-2 px-2 py-1.5">
                     <span className="tabular w-14 shrink-0 text-muted-foreground">{time(e.happened_at)}</span>
                     <span className="min-w-0 flex-1 truncate">
-                      {e.invoice_id ? (
-                        <Link href={`/app/sales/${e.invoice_id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                      {href ? (
+                        <Link href={href} className="font-medium text-primary underline-offset-4 hover:underline">
                           {e.label}
                         </Link>
                       ) : (
@@ -262,7 +264,8 @@ export function DrawerBreakdown({
                       </Button>
                     ) : null}
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             ) : null}
           </div>

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { uuid, uuidOptional } from "@/lib/validation/common";
-import { orderDiscountSchema, reasonText } from "@/lib/validation/restaurant";
+import { orderDiscountSchema, orderQuantity, reasonText } from "@/lib/validation/restaurant";
 import { APPROVAL_DOCUMENT_TYPES, APPROVAL_KINDS, isValidPin, isWeakPin } from "./types";
 
 export const pinText = z
@@ -43,7 +43,13 @@ export const grantApprovalSchema = z.object({
 
 export const approvalId = uuid;
 
-export const voidItemApprovedSchema = z.object({ item_id: uuid, reason: reasonText, approval_id: approvalId });
+export const voidItemApprovedSchema = z.object({
+  item_id: uuid,
+  reason: reasonText,
+  approval_id: approvalId,
+  /** Cancel only this many ("1 of 2 cappuccinos"). Unset = the whole line. */
+  quantity: orderQuantity.nullish().transform((v) => v ?? null),
+});
 export const compItemApprovedSchema = z.object({ item_id: uuid, comp: z.boolean(), reason: reasonText, approval_id: approvalId });
 export const cancelOrderApprovedSchema = z.object({ order_id: uuid, reason: reasonText, approval_id: approvalId });
 export const cancelBillApprovedSchema = z.object({

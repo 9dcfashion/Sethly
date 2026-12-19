@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
-import { AlertTriangle, BookUser } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, BookUser, ShieldCheck } from "lucide-react";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
+import { Button } from "@/components/ui/button";
 import { creditLimitCheck } from "@/lib/khata/logic";
 import type { KhataStatus } from "@/lib/khata/types";
 import { formatINR } from "@/lib/money";
@@ -21,8 +23,11 @@ export interface KhataLimitState {
  * what the customer owes now, the limit, and a warning when this bill takes
  * them over it. Blocking is done by the database; this only explains it.
  *
- * `onLimit` is the seam for manager approval: it reports whether the bill is
- * over the limit (and refused), so an approval step can be offered.
+ * When the business refuses bills over the limit, "Ask manager" lets a manager
+ * approve this one on the spot with their PIN (lib/approvals, kind credit_limit,
+ * for this customer up to the khata total shown); the database then lets the
+ * bill through once. `onLimit` reports whether the bill is over the limit (and
+ * still refused).
  */
 export function KhataCreditNote({
   customerId,
@@ -30,16 +35,39 @@ export function KhataCreditNote({
   creditPaise,
   className,
   onLimit,
+  outletId,
 }: {
   customerId?: string | null;
   phone?: string | null;
   creditPaise: number;
   className?: string;
   onLimit?: (state: KhataLimitState | null) => void;
+  /** Where a manager approves a bill over the limit (default: the outlet the user bills at). */
+  outletId?: string | null;
 }) {
   const status = useKhataStatus(customerId, phone);
   const check = status ? creditLimitCheck(status.balancePaise, status.limitPaise, creditPaise) : null;
-  const blocked = !!status && !!check?.over && status.blockOverLimit && !status.canOverride;
+  const approval = useApproval();
+  const [granted, setGranted] = useState<{ customerId: string; afterPaise: number; by: string } | null>(null);
+  // Approved for this customer up to this khata total (a bigger bill asks again).
+  const approved = !!granted && !!status && !!check && granted.customerId === status.customerId && check.afterPaise <= granted.afterPaise;
+  const blocked = !!status && !!check?.over && status.blockOverLimit && !status.canOverride && !approved;
+  const approvalOutlet = outletId ?? status?.outletId ?? null;
+
+  async function askManager() {
+    if (!status || !check || !approvalOutlet) return;
+    const ok = await approval.request("credit_limit", {
+      outletId: approvalOutlet,
+      amountPaise: check.afterPaise,
+      documentType: "customer",
+      documentId: status.customerId,
+      documentLabel: status.name,
+      summary: `Put ${formatINR(creditPaise)} on ${status.name}'s khata. It goes to ${formatINR(check.afterPaise)}, ${formatINR(check.overByPaise)} over the limit${
+        status.limitPaise !== null ? ` of ${formatINR(status.limitPaise)}` : ""
+      }.`,
+    });
+    if (ok) setGranted({ customerId: status.customerId, afterPaise: check.afterPaise, by: ok.approverName });
+  }
 
   useEffect(() => {
     if (!onLimit) return;
@@ -83,12 +111,27 @@ export function KhataCreditNote({
         <p className="mt-1 font-medium">
           {formatINR(check.overByPaise)} over the limit.{" "}
           {blocked
-            ? "The bill will be refused: take that much more now, or ask the owner or a manager to make the bill."
-            : status.blockOverLimit
-              ? "You may still save it."
-              : "Take more now if you can."}
+            ? approvalOutlet
+              ? "The bill will be refused: take that much more now, or ask a manager to approve it."
+              : "The bill will be refused: take that much more now, or ask the owner or a manager to make the bill."
+            : approved
+              ? null
+              : status.blockOverLimit
+                ? "You may still save it."
+                : "Take more now if you can."}
         </p>
       ) : null}
+      {check.over && approved && granted ? (
+        <p className="mt-1 flex items-center gap-1.5 text-xs font-medium">
+          <ShieldCheck className="size-3.5 shrink-0" aria-hidden /> Approved by {granted.by}. You can save the bill.
+        </p>
+      ) : null}
+      {blocked && approvalOutlet ? (
+        <Button type="button" variant="outline" size="sm" className="mt-2 h-10 bg-background" onClick={() => void askManager()}>
+          <ShieldCheck aria-hidden /> Ask manager
+        </Button>
+      ) : null}
+      {approval.dialog}
     </div>
   );
 }

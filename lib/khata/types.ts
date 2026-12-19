@@ -42,7 +42,18 @@ export interface KhataSummary {
   open_items: OpenItem[];
 }
 
-export type StatementKind = "opening" | "debit" | "credit" | "bill" | "return" | "bill_payment" | "receipt";
+export type StatementKind =
+  | "opening"
+  | "debit"
+  | "credit"
+  | "bill"
+  | "return"
+  | "bill_payment"
+  | "receipt"
+  /** Store credit made from the customer's return (exchange): used on the new bill or kept. */
+  | "store_credit"
+  /** A bill paid with store credit. */
+  | "store_credit_used";
 
 export interface StatementRow {
   date: string;
@@ -153,6 +164,8 @@ export interface KhataStatus {
   blockOverLimit: boolean;
   /** This user may put a bill over the limit even when the business blocks it. */
   canOverride: boolean;
+  /** The outlet this user bills at: a manager approves a bill over the limit there (PIN). */
+  outletId?: string | null;
   /** For the receipt message when money is received from billing. */
   shopName: string;
 }

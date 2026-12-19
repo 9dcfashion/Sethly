@@ -22,11 +22,13 @@ export const APPROVAL_KINDS = [
   "cash_variance",
   "day_unlock",
   "other",
+  "return_override",
+  "credit_limit",
 ] as const;
 
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
-export const APPROVAL_DOCUMENT_TYPES = ["bill", "order", "order_item", "cart", "payment", "shift", "cash_movement", "day"] as const;
+export const APPROVAL_DOCUMENT_TYPES = ["bill", "order", "order_item", "cart", "payment", "shift", "cash_movement", "day", "customer"] as const;
 export type ApprovalDocumentType = (typeof APPROVAL_DOCUMENT_TYPES)[number];
 
 /** What the manager is asked to approve. */
@@ -79,6 +81,8 @@ export const APPROVAL_KIND_LABELS: Record<ApprovalKind, string> = {
   cash_variance: "Cash difference",
   day_unlock: "Closed day changed",
   other: "Approval",
+  return_override: "Return after the return window",
+  credit_limit: "Khata over the credit limit",
 };
 
 /** Messages for the hints the approval RPCs raise. */

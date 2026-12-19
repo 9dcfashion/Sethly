@@ -10,6 +10,7 @@ import type {
   DayItemEvents,
   DayPaymentMode,
   DayRunningOrder,
+  DaySettledMode,
   DayStaffEvents,
   DayStaffShare,
   DaySummary,
@@ -21,9 +22,15 @@ export const PAYMENT_MODE_NAMES: Readonly<Record<string, string>> = {
   upi: "UPI",
   card: "Card",
   bank_transfer: "Bank transfer",
+  cheque: "Cheque",
   // Paid with a credit note's balance: no money came in that day.
   store_credit: "Credit note (no money in)",
+  // Paid with an advance taken earlier (receipt voucher): no money came in that day.
+  advance: "Advance paid earlier (no money in)",
 };
+
+/** Payment modes that settle a bill with money taken earlier: never money received that day. */
+export const NO_MONEY_MODES: ReadonlySet<string> = new Set(["advance", "store_credit"]);
 
 export function paymentModeName(mode: string): string {
   return PAYMENT_MODE_NAMES[mode] ?? mode;
@@ -120,25 +127,14 @@ export function normalizeSummary(raw: unknown, fallback: { date: string; outletI
       due_paise: num(sales.due_paise),
     },
     cancelled_bills: { count: num(cancelledBills.count), total_paise: num(cancelledBills.total_paise) },
-    payments: {
-      modes: arr(payments.modes).map(
-        (m): DayPaymentMode => ({
-          mode: str(m.mode) ?? "other",
-          bills_paise: num(m.bills_paise),
-          collections_paise: num(m.collections_paise),
-          total_paise: num(m.total_paise),
-          count: num(m.count),
-        }),
-      ),
-      received_paise: num(payments.received_paise),
-      bills_paise: num(payments.bills_paise),
-      collections_paise: num(payments.collections_paise),
-    },
+    payments: paymentsOf(payments),
     tabs: { count: num(tabs.count), total_paise: num(tabs.total_paise) },
     cash: {
       bills_paise: num(cash.bills_paise),
       collections_paise: num(cash.collections_paise),
       received_paise: num(cash.received_paise),
+      advances_paise: num(cash.advances_paise),
+      tips_paise: num(cash.tips_paise),
       refunds_paise: num(cash.refunds_paise),
       expected_paise: num(cash.expected_paise),
     },
@@ -204,6 +200,39 @@ export function normalizeSummary(raw: unknown, fallback: { date: string; outletI
         total_paise: num(d.total_paise),
       }),
     ),
+  };
+}
+
+/**
+ * Money received by mode. Payments by an advance or a credit note are not money
+ * received that day: they are listed apart (`settled`) and kept out of the totals,
+ * also in a snapshot taken before the database listed them apart.
+ */
+function paymentsOf(payments: Json): DaySummary["payments"] {
+  const all = arr(payments.modes).map(
+    (m): DayPaymentMode => ({
+      mode: str(m.mode) ?? "other",
+      bills_paise: num(m.bills_paise),
+      collections_paise: num(m.collections_paise),
+      advances_paise: num(m.advances_paise),
+      total_paise: num(m.total_paise),
+      count: num(m.count),
+    }),
+  );
+  const modes = all.filter((m) => !NO_MONEY_MODES.has(m.mode));
+  const old = all.filter((m) => NO_MONEY_MODES.has(m.mode));
+  const settled: DaySettledMode[] = [
+    ...arr(payments.settled).map((m) => ({ mode: str(m.mode) ?? "other", total_paise: num(m.total_paise), count: num(m.count) })),
+    ...old.map((m) => ({ mode: m.mode, total_paise: m.total_paise, count: m.count })),
+  ];
+  const sum = (pick: (m: DayPaymentMode) => number) => modes.reduce((s, m) => s + pick(m), 0);
+  return {
+    modes,
+    received_paise: sum((m) => m.total_paise),
+    bills_paise: sum((m) => m.bills_paise),
+    collections_paise: sum((m) => m.collections_paise),
+    advances_paise: sum((m) => m.advances_paise),
+    settled,
   };
 }
 

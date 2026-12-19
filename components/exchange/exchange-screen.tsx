@@ -2,10 +2,12 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, Loader2, Printer, RotateCcw, ScanBarcode } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, Loader2, Printer, RotateCcw, ScanBarcode, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { GrantedApproval } from "@/lib/approvals/types";
 import { loadReturnBillAction, postExchangeAction } from "@/lib/exchange/actions";
 import { buildExchangeInput, cartForBill, exchangeView, type ExchangeView, type GiveBackMode, type PayMode, type ReturnChoice } from "@/lib/exchange/build";
 import { remainingQuantity, windowWarning } from "@/lib/exchange/math";
@@ -77,6 +79,9 @@ export function ExchangeScreen({
   const [payMode, setPayMode] = useState<PayMode>("cash");
   const [giveBack, setGiveBack] = useState<GiveBackMode>("cash");
   const [overrideReason, setOverrideReason] = useState("");
+  // A manager's PIN for a bill past the return window (cashiers without sales.return_override).
+  const [granted, setGranted] = useState<GrantedApproval | null>(null);
+  const approval = useApproval();
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ExchangeResult | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -93,6 +98,7 @@ export function ExchangeScreen({
         setChoices(startingChoices(r.data));
         setCart(cartForBill(emptyCart(clientUuid), r.data));
         setOverrideReason("");
+        setGranted(null);
       },
       () => {
         setOpening(null);
@@ -110,6 +116,7 @@ export function ExchangeScreen({
     setPayMode("cash");
     setGiveBack("cash");
     setOverrideReason("");
+    setGranted(null);
     setError(null);
     setResult(null);
   }
@@ -126,14 +133,30 @@ export function ExchangeScreen({
     }
   }
   const warning = bill ? windowWarning(bill.daysSinceSale, bill.windowDays) : null;
-  const blockedByWindow = !!warning && (!canOverrideWindow || overrideReason.trim().length < 3);
+  // Past the window a reason is needed; a cashier's confirm then asks a manager for their PIN.
+  const blockedByWindow = !!warning && overrideReason.trim().length < 3;
+  const needsManager = !!warning && !canOverrideWindow && !granted;
   // A ticked line whose quantity is still being typed must not be dropped silently.
   const typingQty = Object.values(choices).some((c) => !!c && !(/^\d+(\.\d{1,3})?$/.test(c.quantity.trim()) && Number(c.quantity) > 0));
   const canConfirm = !!bill && !!view && view.returning > 0 && !typingQty && !blockedByWindow && !saving;
   const customerOnBill = !!cart.customer?.id;
 
-  function confirm() {
+  async function confirm() {
     if (!bill || saving) return;
+    let approvalId = granted?.id ?? null;
+    if (warning && !canOverrideWindow && !approvalId) {
+      const ok = await approval.request("return_override", {
+        outletId: context.outletId,
+        reason: overrideReason.trim(),
+        documentType: "bill",
+        documentId: bill.id,
+        documentLabel: bill.invoiceNumber,
+        summary: `Take back items on bill ${bill.invoiceNumber}. ${warning}`,
+      });
+      if (!ok) return;
+      setGranted(ok);
+      approvalId = ok.id;
+    }
     const built = buildExchangeInput({
       clientUuid,
       bill,
@@ -146,11 +169,16 @@ export function ExchangeScreen({
     });
     if (!built.ok) return setError(built.error);
     setError(null);
+    const input = approvalId ? { ...built.input, approval_id: approvalId } : built.input;
     startSaving(async () => {
       try {
-        const r = await postExchangeAction(built.input);
+        const r = await postExchangeAction(input);
         if (r.ok) setResult(r.data);
-        else setError(r.error);
+        else {
+          setError(r.error);
+          // An approval that ran out or was used: the next confirm asks the manager again.
+          if (/approv/i.test(r.error)) setGranted(null);
+        }
       } catch {
         setError("Could not reach the server. Nothing is lost: press Confirm again. It cannot be saved twice.");
       }
@@ -167,6 +195,8 @@ export function ExchangeScreen({
         : { label: "Even exchange: nothing to pay", amount: 0, tone: "even" as const };
   const confirmLabel = saving
     ? "Saving…"
+    : needsManager && view && view.returning > 0
+      ? "Ask manager and confirm"
     : !view || view.returning === 0
       ? "Confirm"
       : view.newItems > 0
@@ -235,17 +265,20 @@ export function ExchangeScreen({
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
             {warning}
           </p>
-          {canOverrideWindow ? (
-            <Input
-              aria-label="Why this return is accepted after the return window"
-              placeholder="Why you are accepting it (saved in the log)"
-              value={overrideReason}
-              maxLength={200}
-              onChange={(e) => setOverrideReason(e.target.value)}
-              className="bg-background"
-            />
+          <Input
+            aria-label="Why this return is accepted after the return window"
+            placeholder="Why you are accepting it (saved in the log)"
+            value={overrideReason}
+            maxLength={200}
+            onChange={(e) => setOverrideReason(e.target.value)}
+            className="bg-background"
+          />
+          {canOverrideWindow ? null : granted ? (
+            <p className="flex items-center gap-1.5 text-xs font-medium">
+              <ShieldCheck className="size-3.5" aria-hidden /> Approved by {granted.approverName}
+            </p>
           ) : (
-            <p className="text-xs">Ask the owner or a manager to take this return.</p>
+            <p className="text-xs">A manager approves it with their PIN on this screen when you confirm.</p>
           )}
         </div>
       ) : null}
@@ -253,8 +286,8 @@ export function ExchangeScreen({
   ) : null;
 
   const confirmButton = (className?: string) => (
-    <Button type="button" size="lg" className={cn("h-12 w-full text-base", className)} disabled={!canConfirm} onClick={confirm} aria-busy={saving}>
-      {saving ? <Loader2 className="animate-spin" aria-hidden /> : null}
+    <Button type="button" size="lg" className={cn("h-12 w-full text-base", className)} disabled={!canConfirm} onClick={() => void confirm()} aria-busy={saving}>
+      {saving ? <Loader2 className="animate-spin" aria-hidden /> : needsManager && canConfirm ? <ShieldCheck aria-hidden /> : null}
       {confirmLabel}
     </Button>
   );
@@ -351,6 +384,7 @@ export function ExchangeScreen({
           {confirmButton()}
         </div>
       ) : null}
+      {approval.dialog}
     </div>
   );
 }

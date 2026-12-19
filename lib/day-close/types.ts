@@ -13,6 +13,15 @@ export interface DayPaymentMode {
   mode: PaymentMode | string;
   bills_paise: number;
   collections_paise: number;
+  /** Advances taken on pre-orders and bookings, less those given back. */
+  advances_paise: number;
+  total_paise: number;
+  count: number;
+}
+
+/** Bills paid with an advance taken earlier or a credit note: no money came in for these. */
+export interface DaySettledMode {
+  mode: string;
   total_paise: number;
   count: number;
 }
@@ -107,6 +116,9 @@ export interface DaySummary {
     received_paise: number;
     bills_paise: number;
     collections_paise: number;
+    advances_paise: number;
+    /** Paid with an advance or a credit note (not in received_paise). */
+    settled: DaySettledMode[];
   };
   /** Bills (or parts of bills) put on a guest's tab today. */
   tabs: { count: number; total_paise: number };
@@ -114,6 +126,10 @@ export interface DaySummary {
     bills_paise: number;
     collections_paise: number;
     received_paise: number;
+    /** Cash advances taken on pre-orders / bookings, less those given back. */
+    advances_paise: number;
+    /** Tips left in cash (not part of the bills). */
+    tips_paise: number;
     /** Cash handed back on returns (credit notes). */
     refunds_paise: number;
     /** What should be in the drawer: received − refunds. */

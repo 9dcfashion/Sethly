@@ -194,7 +194,7 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
   // Posting checks the discount against the role of whoever takes the payment.
   // Say so before anything goes to the kitchen (the screen already disables Pay).
   // A manager's approval of the order's discount (lib/approvals) lets anyone take it.
-  const discountApproval = await findOrderDiscountApproval(ctx, order);
+  const discountApproval = await findOrderDiscountApproval(ctx, order, [extras.billDiscounts[data.bill_no]]);
   const discountLimit = discountApproval ? 100 : ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) || 0 : 0;
   const blocked = discountBlockMessage(bill, discountLimit);
   if (blocked) throw new ActionError(blocked);

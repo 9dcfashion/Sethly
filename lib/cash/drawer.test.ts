@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatINR } from "@/lib/money";
-import { cleanCounts, countTotalPaise, needsReason, parseCount, sourceLabel, suggestedClosingFloat, variance } from "./drawer";
+import { cleanCounts, countTotalPaise, entryHref, needsReason, parseCount, sourceLabel, suggestedClosingFloat, variance } from "./drawer";
 
 describe("counting the drawer by notes", () => {
   it("adds up notes and coins in paise", () => {
@@ -57,5 +57,18 @@ describe("cash sources", () => {
     expect(sourceLabel("pickup")).toBe("Taken out (owner / bank)");
     expect(sourceLabel("khata_receipt")).toBe("Khata payments in cash");
     expect(sourceLabel("gift_voucher_sale")).toBe("Gift voucher sale");
+  });
+});
+
+describe("drawer lines from the other features", () => {
+  it("names them and opens the receipt, voucher or bill each came from", () => {
+    expect(sourceLabel("khata_receipt")).toBe("Khata payments in cash");
+    expect(sourceLabel("advance_receipt")).toBe("Advances in cash");
+    expect(sourceLabel("refund_voucher")).toBe("Advance refunds in cash");
+    expect(sourceLabel("cash_tip")).toBe("Tips in cash");
+    expect(entryHref({ source: "khata_receipt", ref_id: "r1", invoice_id: null })).toBe("/app/khata/receipts/r1");
+    expect(entryHref({ source: "advance_receipt", ref_id: "v1", invoice_id: null })).toBe("/app/preorders/vouchers/v1/print");
+    expect(entryHref({ source: "cash_tip", ref_id: "t1", invoice_id: "i1" })).toBe("/app/sales/i1");
+    expect(entryHref({ source: "paid_out", ref_id: "m1", invoice_id: null })).toBeNull();
   });
 });

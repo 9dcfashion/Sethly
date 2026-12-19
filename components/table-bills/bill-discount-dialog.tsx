@@ -1,17 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { Percent } from "lucide-react";
+import { Percent, ShieldCheck } from "lucide-react";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { Field, MoneyInput } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { updateOrderDiscountApprovedAction } from "@/lib/approvals/actions";
 import { discountPercent, percentOf } from "@/lib/gst";
 import { formatINR, rupeesToPaise } from "@/lib/money";
 import { updateOrderAction } from "@/lib/restaurant/actions";
 import type { OrderDiscount } from "@/lib/restaurant/types";
 import { rupeesInput } from "@/lib/settle/payments";
-import { setBillDiscountAction } from "@/lib/table-bills/actions";
+import { setBillDiscountAction, setBillDiscountApprovedAction } from "@/lib/table-bills/actions";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 
@@ -29,9 +31,10 @@ function limitText(percent: number): string {
  * on the whole order as before. A bill's own discount replaces the order
  * discount on that bill. The role's limit applies to either.
  *
- * `onOverLimit` is the seam for a manager's approval on the spot (a PIN): when
- * it is given, a discount above the limit offers "Ask a manager" instead of
- * only saying no.
+ * Above the limit, with `outletId`, the button becomes "Ask manager": the
+ * manager approves it on this screen with their PIN (lib/approvals, kind
+ * discount for the order) and it is saved. `onOverLimit` (without outletId)
+ * only reports it.
  */
 export function BillDiscountDialog({
   orderId,
@@ -42,10 +45,13 @@ export function BillDiscountDialog({
   orderFoodPaise,
   maxPercent,
   wholeOrderAllowed,
+  outletId,
   onOverLimit,
 }: {
   orderId: string;
   billNo: number;
+  /** The order's outlet: a discount above the limit is approved there by a manager's PIN. */
+  outletId?: string;
   /** This bill's own discount, if it has one. */
   billDiscount: OrderDiscount | null;
   orderDiscount: OrderDiscount | null;
@@ -81,6 +87,7 @@ export function BillDiscountDialog({
               orderFoodPaise={orderFoodPaise}
               maxPercent={maxPercent}
               wholeOrderAllowed={wholeOrderAllowed}
+              outletId={outletId}
               onOverLimit={onOverLimit}
               onDone={() => setOpen(false)}
             />
@@ -100,6 +107,7 @@ function DiscountForm({
   orderFoodPaise,
   maxPercent,
   wholeOrderAllowed,
+  outletId,
   onOverLimit,
   onDone,
 }: {
@@ -111,10 +119,12 @@ function DiscountForm({
   orderFoodPaise: number;
   maxPercent: number;
   wholeOrderAllowed: boolean;
+  outletId?: string;
   onOverLimit?: (request: { scope: Scope; discount: OrderDiscount; percent: number }) => void;
   onDone: () => void;
 }) {
   const { run, pending } = useAction();
+  const approval = useApproval();
   const [scope, setScope] = useState<Scope>(billDiscount || !orderDiscount || !wholeOrderAllowed ? "bill" : "order");
   const start = scope === "bill" ? billDiscount : orderDiscount;
   const [kind, setKind] = useState<Kind>(start?.kind ?? "percent");
@@ -173,9 +183,37 @@ function DiscountForm({
     });
   }
 
+  async function askManager(discount: OrderDiscount) {
+    if (!outletId) return;
+    const granted = await approval.request("discount", {
+      outletId,
+      percent: Math.min(100, Math.ceil(asPercent * 100) / 100),
+      amountPaise: discount.kind === "amount" ? discount.paise : offPaise,
+      documentType: "order",
+      documentId: orderId,
+      documentLabel: scope === "bill" ? `Bill ${billNo}` : null,
+      summary: `${formatINR(offPaise)} off ${scope === "bill" ? `bill ${billNo}'s food` : "the food"} (${limitText(asPercent)}). ${
+        maxPercent > 0 ? `Your limit is ${limitText(maxPercent)}.` : "Your role needs a manager for discounts."
+      }`,
+    });
+    if (!granted) return;
+    const action =
+      scope === "bill"
+        ? () => setBillDiscountApprovedAction({ order_id: orderId, bill_no: billNo, discount, approval_id: granted.id })
+        : () => updateOrderDiscountApprovedAction({ order_id: orderId, discount, approval_id: granted.id });
+    run(action, {
+      success: `Discount approved by ${granted.approverName}`,
+      onSuccess: onDone,
+      onError: (message) => setError(message),
+      silentError: true,
+    });
+  }
+
   function submit() {
     const why = problem();
     if (why) {
+      // Above the limit: the manager approves it here with their PIN, then it is saved.
+      if (why.overLimit && outletId) return void askManager(next());
       setError(why.message);
       if (why.overLimit && onOverLimit) onOverLimit({ scope, discount: next(), percent: asPercent });
       return;
@@ -281,7 +319,7 @@ function DiscountForm({
 
         {kind === "percent" ? (
           <div className="flex flex-wrap gap-2">
-            {QUICK_PERCENTS.filter((p) => p <= Math.max(maxPercent, onOverLimit ? 100 : 0)).map((p) => (
+            {QUICK_PERCENTS.filter((p) => p <= Math.max(maxPercent, onOverLimit || outletId ? 100 : 0)).map((p) => (
               <Button
                 key={p}
                 type="button"
@@ -322,9 +360,11 @@ function DiscountForm({
           <span />
         )}
         <Button type="submit" variant="brand" className="h-11 min-w-36" disabled={pending}>
-          {pending ? "Saving…" : "Save discount"}
+          {outletId && asPercent > maxPercent ? <ShieldCheck aria-hidden /> : null}
+          {pending ? "Saving…" : outletId && asPercent > maxPercent ? "Ask manager" : "Save discount"}
         </Button>
       </DialogFooter>
+      {approval.dialog}
     </form>
   );
 }

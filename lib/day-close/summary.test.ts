@@ -55,11 +55,47 @@ describe("normalizeSummary", () => {
     expect(s.date).toBe("2026-12-07");
     expect(s.outlet.name).toBe("Indiranagar");
     expect(s.sales.total_paise).toBe(135000);
-    expect(s.payments.modes[0]).toEqual({ mode: "cash", bills_paise: 52000, collections_paise: 10000, total_paise: 62000, count: 5 });
+    expect(s.payments.modes[0]).toEqual({ mode: "cash", bills_paise: 52000, collections_paise: 10000, advances_paise: 0, total_paise: 62000, count: 5 });
     expect(s.voids.items[0]).toMatchObject({ name: "Cappuccino", variant_label: "Large", quantity: 2, by_name: "Ravi", order_no: 12 });
     expect(s.orders.cancelled.list[0]).toMatchObject({ order_no: 4, rejected: true, reason: null, items_sent: 0 });
     expect(s.orders.running.list[0]).toMatchObject({ status: "billed", table_name: "T4", order_date: "2026-12-08" });
     expect(s.top_dishes[0].quantity).toBe(21);
+  });
+});
+
+describe("normalizeSummary: bills paid with an advance or a credit note", () => {
+  it("keeps them out of the money received and lists them apart, also in an older snapshot", () => {
+    const fresh = normalizeSummary(
+      {
+        payments: {
+          modes: [{ mode: "cash", bills_paise: 1700_00, collections_paise: 1000_00, advances_paise: 500_00, total_paise: 3200_00, count: 6 }],
+          received_paise: 3200_00,
+          settled: [{ mode: "advance", total_paise: 500_00, count: 1 }],
+        },
+      },
+      fallback,
+    );
+    expect(fresh.payments).toMatchObject({ received_paise: 3200_00, bills_paise: 1700_00, collections_paise: 1000_00, advances_paise: 500_00 });
+    expect(fresh.payments.settled).toEqual([{ mode: "advance", total_paise: 500_00, count: 1 }]);
+
+    // A snapshot that still listed a credit note as a mode: moved out, totals without it.
+    const old = normalizeSummary(
+      {
+        payments: {
+          modes: [
+            { mode: "cash", bills_paise: 1000_00, collections_paise: 0, total_paise: 1000_00, count: 2 },
+            { mode: "store_credit", bills_paise: 799_00, collections_paise: 0, total_paise: 799_00, count: 1 },
+          ],
+          received_paise: 1799_00,
+          bills_paise: 1799_00,
+        },
+      },
+      fallback,
+    );
+    expect(old.payments.modes.map((m) => m.mode)).toEqual(["cash"]);
+    expect(old.payments).toMatchObject({ received_paise: 1000_00, bills_paise: 1000_00 });
+    expect(old.payments.settled).toEqual([{ mode: "store_credit", total_paise: 799_00, count: 1 }]);
+    expect(paymentModeName("advance")).toBe("Advance paid earlier (no money in)");
   });
 });
 

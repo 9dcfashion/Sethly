@@ -168,14 +168,31 @@ function refreshOrders() {
   revalidatePath("/app/pickup");
 }
 
-/** Cancel a dish after the KOT, approved by a manager's PIN. */
-export async function voidOrderItemApprovedAction(input: unknown): Promise<ActionResult<null>> {
+/**
+ * Cancel a dish after the KOT, approved by a manager's PIN. With a quantity only that
+ * many are cancelled ("1 of 2 cappuccinos"): the rest stays on the order. Returns the
+ * cancelled line (for the kitchen's cancel slip).
+ */
+export async function voidOrderItemApprovedAction(input: unknown): Promise<ActionResult<{ void_item_id: string }>> {
   return runAction(voidItemApprovedSchema, input, { perm: "orders.take" }, async (data, ctx) => {
-    rpcResult(
-      await ctx.supabase.rpc("void_order_item_approved", { p_item_id: data.item_id, p_reason: data.reason, p_approval_id: data.approval_id }),
-    );
+    let voidItemId = data.item_id;
+    if (data.quantity) {
+      const result = rpcResult(
+        await ctx.supabase.rpc("void_order_item_part_approved", {
+          p_item_id: data.item_id,
+          p_quantity: Number(data.quantity),
+          p_reason: data.reason,
+          p_approval_id: data.approval_id,
+        }),
+      ) as { void_item_id?: string } | null;
+      if (result?.void_item_id) voidItemId = result.void_item_id;
+    } else {
+      rpcResult(
+        await ctx.supabase.rpc("void_order_item_approved", { p_item_id: data.item_id, p_reason: data.reason, p_approval_id: data.approval_id }),
+      );
+    }
     refreshOrders();
-    return null;
+    return { void_item_id: voidItemId };
   });
 }
 

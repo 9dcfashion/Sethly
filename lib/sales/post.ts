@@ -77,7 +77,8 @@ const HINT_CODES: Record<string, PostErrorCode> = {
  * exchange: `post_exchange` with `exchange: {...}`).
  */
 export interface PostInvoiceOptions {
-  rpc?: "post_exchange";
+  /** post_exchange_approved: the same, with a manager's approval for a late return. */
+  rpc?: "post_exchange" | "post_exchange_approved";
   extra?: Record<string, unknown>;
 }
 
