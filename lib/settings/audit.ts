@@ -26,6 +26,11 @@ export const AUDIT_GROUPS = [
   { value: "shift", label: "Cash shifts" },
   { value: "cash", label: "Cash drawer" },
   { value: "payment", label: "Payment fixes" },
+  { value: "settings", label: "Settings" },
+  { value: "serial", label: "Serial / IMEI numbers" },
+  { value: "partner_due", label: "Finance and bank dues" },
+  { value: "voucher", label: "Gift vouchers" },
+  { value: "metal_rate", label: "Gold and silver rates" },
 ] as const;
 
 export const STAFF_AUDIT_GROUPS = ["member", "role"] as const;
@@ -142,6 +147,17 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "product.pack_size_changed": "Box or pack size changed",
   "product.pack_size_removed": "Box or pack size removed",
   "business.shop_extras_saved": "Shop extras settings changed",
+  // Specialist trades (lib/trade)
+  "settings.trade_tools": "Tools for your trade changed",
+  "serial.received": "Serial numbers received",
+  "serial.added_to_bill": "Serial number added to a bill",
+  "serial.replaced": "Faulty piece swapped",
+  "sale.trade_payments": "Old item, finance or bank offer on a bill",
+  "partner_due.received": "Finance or bank due received",
+  "voucher.sold": "Gift vouchers sold",
+  "voucher.cancelled": "Gift voucher cancelled",
+  "product.kit_saved": "Kit or hamper items saved",
+  "metal_rate.set": "Gold or silver rate set",
 };
 
 export const ENTITY_LABELS: Readonly<Record<string, string>> = {
@@ -184,6 +200,11 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   manager_approvals: "Manager approval",
   cash_shifts: "Cash shift",
   cash_movements: "Cash entry",
+  serial_replacements: "Piece swap",
+  partner_dues: "Finance or bank due",
+  gift_voucher_sales: "Gift voucher sale",
+  gift_vouchers: "Gift voucher",
+  metal_rates: "Gold or silver rate",
   offers: "Offer",
   product_units: "Box or pack size",
   retail_settings: "Shop extras settings",

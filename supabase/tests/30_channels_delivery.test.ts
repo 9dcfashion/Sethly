@@ -269,10 +269,9 @@ describe("a Swiggy order (C11)", () => {
     const again = await openAppOrder(cashier, { channel_order_ref: "#123456789" });
     expect(again).toMatchObject({ id: order.id, existing: true });
 
-    await addDishes(cashier, order.id, [
-      { product_id: biryani, quantity: 2 },
-      { product_id: roll, quantity: 1 },
-    ]);
+    // One call per dish: lines added in one call share created_at, and the list is read in that order.
+    await addDishes(cashier, order.id, [{ product_id: biryani, quantity: 2 }]);
+    await addDishes(cashier, order.id, [{ product_id: roll, quantity: 1 }]);
     await addShelf(cashier, order.id, [{ product_id: cola, quantity: 1 }]);
     const items = await orderItems(order.id);
     // Biryani from the Swiggy price list, the roll with the 15% markup (₹179 → ₹206), the cola at its own price.
