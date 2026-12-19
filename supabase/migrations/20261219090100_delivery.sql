@@ -198,7 +198,7 @@ begin
     raise exception 'Enter a delivery charge between ₹0 and ₹10,000' using hint = 'invalid';
   end if;
   update public.outlets set delivery_charge_paise = p_paise where id = p_outlet_id;
-  perform public.write_audit(v_outlet.business_id, auth.uid(), 'outlet.delivery_charge', 'outlets', p_outlet_id,
+  perform public.write_audit(v_outlet.business_id, auth.uid(), 'menu.delivery_charge', 'outlets', p_outlet_id,
     jsonb_build_object('delivery_charge_paise', v_outlet.delivery_charge_paise), jsonb_build_object('delivery_charge_paise', p_paise));
 end;
 $$;
@@ -479,7 +479,7 @@ begin
 
   update public.orders set rider_handover_id = v_handover where id = any (v_ids);
 
-  perform public.write_audit(v_outlet.business_id, v_user, 'rider.handover', 'rider_handovers', v_handover, null,
+  perform public.write_audit(v_outlet.business_id, v_user, 'day.rider_handover', 'rider_handovers', v_handover, null,
     jsonb_build_object('rider', v_rider.name, 'orders', cardinality(v_ids), 'expected_cash_paise', v_cash_due,
                        'expected_rider_upi_paise', v_upi_due, 'cash_paise', v_cash::bigint,
                        'rider_upi_paise', v_upi::bigint, 'float_paise', v_float::bigint, 'short_paise', v_short));
