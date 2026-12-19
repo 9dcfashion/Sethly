@@ -8,6 +8,8 @@ import type { DocumentType, GstScheme } from "@/lib/gst/config";
 import type { PaymentMode, PrintFormat } from "@/lib/types/db";
 import type { SaleInput } from "@/lib/validation/sales";
 import type { GstSlab, OfferApplication, OfferHint, PackUnit, RetailPosData, SlabNote } from "@/lib/retail/types";
+import type { TradePaymentDetails } from "@/lib/trade/sale-schema";
+import type { PosTrade } from "@/lib/trade/pos";
 
 /** Everything billing needs to know about a product, online or offline. */
 export interface CatalogProduct {
@@ -48,6 +50,10 @@ export interface CatalogProduct {
   is_style?: boolean;
   /** Found by barcode or SKU only (sizes of a style are picked from the style's grid). */
   search_hidden?: boolean;
+  /** Every piece has its own serial / IMEI: the POS asks for it (lib/trade). Optional like the fields above. */
+  track_serials?: boolean;
+  /** A kit / hamper made of other products; `stock` is then how many the components make. */
+  is_kit?: boolean;
 }
 
 /** A discount typed by the cashier, as an amount or a percentage. */
@@ -102,6 +108,8 @@ export interface CartLine {
   ownStock?: number | null;
   /** A slab line in the ₹2,625–₹2,950 band: the cashier discount (paise) that brings it to ₹2,625 a piece, 5 %. */
   slabFixPaise?: number | null;
+  /** Serial-tracked product: one serial (IMEI) per piece, so quantity = serials.length (lib/trade/cart). */
+  serials?: string[];
 }
 
 /** The customer on the bill. `id` is null for a walk-in whose details were only typed in. */
@@ -181,6 +189,8 @@ export interface PosSettings {
   units: Array<{ code: string; name: string; allow_decimal: boolean }>;
   /** Preset "quick item" buttons (Settings → Quick billing items), in display order. */
   quickItems: QuickItem[];
+  /** Specialist trades (lib/trade): tools turned on, finance companies, gold rates. Absent offline and when none is on. */
+  trade?: PosTrade;
 }
 
 /**
@@ -218,6 +228,8 @@ export interface PaymentEntry {
   mode: PaymentMode;
   amountPaise: number;
   reference: string;
+  /** Exchange / finance / bank offer: what was taken in or who pays (lib/trade). */
+  details?: TradePaymentDetails;
 }
 
 export type CartResult = { ok: true; cart: CartState } | { ok: false; error: string };

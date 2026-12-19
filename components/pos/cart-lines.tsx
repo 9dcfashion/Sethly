@@ -153,6 +153,7 @@ function Line({
             {manual ? <StatusBadge tone="indigo" label="Not in product list" /> : null}
             {line.sku ? <span className="truncate">{line.sku}</span> : null}
             <span>GST {formatRate(line.gstRate)}{line.priceIncludesTax ? " incl." : " extra"}</span>
+            {line.serials?.length ? <span className="font-mono text-foreground">S/N {line.serials.join(", ")}</span> : null}
             {/* Weighed or measured items: the quantity and price are per kg, litre… */}
             {line.allowDecimal ? <span>per {unitShort(line.unitCode)}</span> : null}
             {line.mrpPaise && line.mrpPaise !== line.unitPricePaise ? (

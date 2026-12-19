@@ -28,6 +28,7 @@ import { clearanceFor, type ClearanceMatch } from "@/lib/clearance/rules";
 import { Decimal } from "@/lib/money";
 import { applyRetailPricing } from "@/lib/retail/pricing";
 import { offerPayload, syncRetailLine } from "@/lib/retail/catalog";
+import { serialIssue } from "@/lib/trade/serials";
 import type { SaleInput } from "@/lib/validation/sales";
 import type {
   CartCustomer,
@@ -604,6 +605,8 @@ export function cartIssues(cartIn: CartState, ctx: PosContext, summary: CartSumm
   for (const line of cart.lines) {
     const error = stockError(line, ctx);
     if (error) issues.push({ code: "insufficient_stock", message: error, lineKey: line.key });
+    const serials = serialIssue(line);
+    if (serials) issues.push({ code: "invalid_line", message: serials, lineKey: line.key });
     if (line.unitPricePaise !== line.listPricePaise && !ctx.canOverridePrice) {
       issues.push({
         code: "price_override_denied",
@@ -778,12 +781,13 @@ export function buildSaleInput(cartIn: CartState, ctx: PosContext, payments: Pay
       gst_rate: l.gstRate,
       cess_rate: l.cessRate,
       offer_discount_paise: Math.min(l.offerDiscountPaise ?? 0, summary.lineDiscountsPaise[i]),
+      ...(l.serials?.length ? { serials: l.serials } : {}),
     })),
     offers: offerPayload(cart),
     bill_discount_paise: summary.billDiscountPaise,
     payments: payments
       .filter((p) => p.amountPaise > 0)
-      .map((p) => ({ mode: p.mode, amount_paise: p.amountPaise, reference: p.reference.trim() || null })),
+      .map((p) => ({ mode: p.mode, amount_paise: p.amountPaise, reference: p.reference.trim() || null, ...(p.details ? { details: p.details } : {}) })),
     notify: { email: notifyEmail, whatsapp: !!options.notifyWhatsapp && canWhatsapp },
     whatsapp_opt_in: !!options.whatsappOptIn && !!customer?.id && !customer.whatsapp_opt_in,
     notes: cart.notes.trim() || null,

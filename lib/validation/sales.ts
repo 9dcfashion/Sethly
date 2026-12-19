@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isValidGstin, isValidStateCode, normaliseGstin, normaliseMobile } from "@/lib/gst";
 import { isoDate, quantityRequired, uuid, uuidOptional } from "./common";
+import { TRADE_PAYMENT_MODES, tradeLineFields, tradePaymentDetailsSchema } from "@/lib/trade/sale-schema";
 
 const paise = z.number().int("Amounts must be whole paise").min(0).max(99_99_99_99_999);
 const rate = z.coerce.number().min(0).max(100);
@@ -13,7 +14,7 @@ const blankToNull = (max: number) =>
     .transform((v) => (v ? v : null));
 
 /** "advance" must name a receipt voucher with that much advance left (the database checks it). */
-export const PAYMENT_MODES = ["cash", "upi", "card", "bank_transfer", "credit", "advance", "store_credit"] as const;
+export const PAYMENT_MODES = ["cash", "upi", "card", "bank_transfer", "credit", "advance", "store_credit", ...TRADE_PAYMENT_MODES] as const;
 
 export const saleLineSchema = z.object({
   /** Null for a free-text line that is not in the product master. */
@@ -28,6 +29,8 @@ export const saleLineSchema = z.object({
   discount_paise: paise.default(0),
   gst_rate: rate,
   cess_rate: rate.default(0),
+  /** Specialist trades: serial numbers of the pieces, or a second-hand piece's margin-scheme line. */
+  ...tradeLineFields,
   /** Retail: the part of discount_paise that came from offers (not counted against the cashier's limit). */
   offer_discount_paise: paise.default(0),
 });
@@ -73,6 +76,8 @@ export const salePaymentSchema = z.object({
   mode: z.enum(PAYMENT_MODES),
   amount_paise: z.number().int().positive("Payment amount must be more than zero"),
   reference: blankToNull(100),
+  /** exchange / finance / bank_offer: what was taken in, or who pays (lib/trade). */
+  details: tradePaymentDetailsSchema,
 });
 
 /** Totals as computed by the client with the shared GST engine. The server recomputes and compares. */

@@ -38,6 +38,9 @@ interface ProductRow {
   variant_size: string | null;
   variant_colour: string | null;
   is_style: boolean;
+  /** Specialist trades (lib/trade). */
+  track_serials?: boolean;
+  is_kit?: boolean;
 }
 
 async function loadProducts(ctx: AppContext): Promise<ProductRow[]> {
@@ -45,9 +48,11 @@ async function loadProducts(ctx: AppContext): Promise<ProductRow[]> {
   for (let page = 0; page < MAX_PAGES; page++) {
     const { data, error } = await ctx.supabase
       .from("products")
-      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label, category_id, gst_slab, tare_grams, scale_code, variant_of, variant_size, variant_colour, is_style")
+      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label, category_id, gst_slab, tare_grams, scale_code, variant_of, variant_size, variant_colour, is_style, track_serials, is_kit")
       .eq("business_id", ctx.business.id)
       .eq("is_active", true)
+      // Second-hand pieces are sold one by one under the margin scheme (Serials & vouchers → Old items).
+      .eq("is_second_hand", false)
       // A dish with sizes is only a menu card; each size is sold as its own product.
       // A style (clothing sizes/colours) comes along: it opens the size grid in billing.
       .or("has_variants.eq.false,is_style.eq.true")
@@ -80,6 +85,23 @@ async function loadStock(ctx: AppContext, outletId: string): Promise<Map<string,
   return stock;
 }
 
+/** How many of each kit the components in stock make (components without stock tracking do not limit it). */
+async function loadKitStock(ctx: AppContext, products: ProductRow[], stock: Map<string, number>): Promise<Map<string, number>> {
+  const kitIds = products.filter((p) => p.is_kit).map((p) => p.id);
+  const result = new Map<string, number>();
+  if (kitIds.length === 0) return result;
+  const { data } = await ctx.supabase
+    .from("kit_components")
+    .select("kit_id, component_id, quantity, component:products!kit_components_component_id_fkey(track_inventory)")
+    .in("kit_id", kitIds);
+  for (const row of (data ?? []) as unknown as Array<{ kit_id: string; component_id: string; quantity: number; component: { track_inventory: boolean } | null }>) {
+    if (!row.component?.track_inventory || Number(row.quantity) <= 0) continue;
+    const can = Math.max(0, Math.floor((stock.get(row.component_id) ?? 0) / Number(row.quantity)));
+    result.set(row.kit_id, Math.min(result.get(row.kit_id) ?? can, can));
+  }
+  return result;
+}
+
 export async function loadPosCatalog(ctx: AppContext, outletId: string): Promise<CatalogProduct[]> {
   if (!ctx.can("products.view")) return [];
   const showStock = ctx.can("inventory.view");
@@ -90,6 +112,7 @@ export async function loadPosCatalog(ctx: AppContext, outletId: string): Promise
     loadPacks(ctx.supabase, ctx.business.id),
   ]);
   const styles = new Set(products.filter((p) => p.is_style).map((p) => p.id));
+  const kitStock = await loadKitStock(ctx, products, stock);
   const decimalUnits = new Set(
     ((unitsResult.data ?? []) as Array<{ code: string; allow_decimal: boolean }>).filter((u) => u.allow_decimal).map((u) => u.code),
   );
@@ -123,5 +146,13 @@ export async function loadPosCatalog(ctx: AppContext, outletId: string): Promise
     variant_colour: p.variant_colour,
     // A size of a style is picked from the style's grid (or scanned), not listed on its own.
     search_hidden: !!p.variant_of && styles.has(p.variant_of),
+    ...(p.track_serials ? { track_serials: true } : {}),
+    ...(p.is_kit ? kitFields(p.id) : {}),
   }));
+
+  /** A kit has no stock of its own: it shows (and stops at) how many its components make. */
+  function kitFields(id: string): Pick<CatalogProduct, "is_kit" | "track_inventory" | "stock"> {
+    const makes = kitStock.get(id);
+    return showStock && makes !== undefined ? { is_kit: true, track_inventory: true, stock: makes } : { is_kit: true, track_inventory: false, stock: null };
+  }
 }

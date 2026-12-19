@@ -25,6 +25,7 @@ export function ProductSearch({
   onAdjustSelected,
   onAddManual,
   onScanCode,
+  onUnknownCode,
 }: {
   index: CatalogIndex;
   inputRef: React.RefObject<HTMLInputElement | null>;
@@ -40,6 +41,8 @@ export function ProductSearch({
   onAddManual: (name: string) => void;
   /** Retail: a scale label or a box barcode, tried before the normal lookup. True = handled. */
   onScanCode?: (code: string) => boolean;
+  /** A scanned code that is no product: maybe a serial / IMEI (lib/trade). Resolves false when it is not one either. */
+  onUnknownCode?: (code: string) => Promise<boolean>;
 }) {
   const [query, setQuery] = useState("");
   /** -1 until the cashier presses an arrow key or Enter opens the list. */
@@ -74,6 +77,17 @@ export function ProductSearch({
     if (scan.kind === "choose") {
       setClosed(false);
       setHighlight(0);
+      return;
+    }
+    // Nothing matched: a serial / IMEI of a piece in stock adds that piece (specialist trades).
+    const code = query.trim();
+    if (onUnknownCode && /^[A-Za-z0-9][A-Za-z0-9/._:-]{3,59}$/.test(code.replace(/\s+/g, ""))) {
+      reset();
+      void onUnknownCode(code).then((found) => {
+        if (found) return;
+        if (/^\d{6,}$/.test(code)) toast.error(`No item found for "${code}"`);
+        else onAddManual(code);
+      });
       return;
     }
     // Nothing matched: offer to bill it as a manual item. A barcode-looking string is more likely a scan of an unknown code.

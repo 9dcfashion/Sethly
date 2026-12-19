@@ -50,6 +50,7 @@ function LineCard({ line, ctx, handlers }: { line: CartLine; ctx: PosContext; ha
           <p className="tabular mt-0.5 text-sm text-muted-foreground">
             {formatINR(line.unitPricePaise)} each{line.unitCode !== "PCS" ? ` (per ${line.unitCode})` : ""}
           </p>
+          {line.serials?.length ? <p className="mt-0.5 font-mono text-xs [overflow-wrap:anywhere]">S/N {line.serials.join(", ")}</p> : null}
           {manual || overStock || overridden ? (
             <div className="mt-1 flex flex-wrap gap-1">
               {manual ? <StatusBadge tone="indigo" label="Not in list" /> : null}

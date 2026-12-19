@@ -18,6 +18,8 @@ import type { PaymentMode } from "@/lib/types/db";
 import { cn } from "@/lib/utils";
 import { KhataCreditNote } from "@/components/khata/khata-credit-note";
 import { Kbd } from "./shortcut-legend";
+import { ExtraTenders } from "@/components/trade/extra-tenders";
+import { cashLimitWarning } from "@/lib/trade/money";
 
 const MODES: Array<{ mode: PaymentMode; label: string; reference?: string }> = [
   { mode: "cash", label: "Cash" },
@@ -52,7 +54,9 @@ export interface PayError {
   message: string;
 }
 
-const blank = (): Record<PaymentMode, string> => ({ cash: "", upi: "", card: "", bank_transfer: "", credit: "", advance: "", store_credit: "" });
+const blank = (): Record<PaymentMode, string> => ({
+  cash: "", upi: "", card: "", bank_transfer: "", credit: "", advance: "", store_credit: "", exchange: "", finance: "", bank_offer: "", voucher: "",
+});
 
 export function errorHelp(code: string): { hint: string; refresh?: boolean } {
   switch (code) {
@@ -144,6 +148,10 @@ function PaymentForm({
   const [formError, setFormError] = useState<string | null>(null);
   const online = useOnline();
   const [showCreditNote, setShowCreditNote] = useState(false);
+  // Specialist trades (components/trade): old item, finance, bank offer, gift voucher.
+  const [extras, setExtras] = useState<PaymentEntry[]>([]);
+  const [extrasProblem, setExtrasProblem] = useState<string | null>(null);
+  const extrasPaise = extras.reduce((sum, e) => sum + e.amountPaise, 0);
 
   const parsed = ALL_MODES.map(({ mode }) => {
     const text = amounts[mode].trim();
@@ -151,7 +159,7 @@ function PaymentForm({
     return { mode, paise, valid: paise !== null && paise >= 0 };
   });
   const invalidAmount = parsed.some((p) => !p.valid);
-  const entries: PaymentEntry[] = parsed.map((p) => ({ mode: p.mode, amountPaise: p.paise ?? 0, reference: references[p.mode] }));
+  const entries: PaymentEntry[] = [...parsed.map((p) => ({ mode: p.mode, amountPaise: p.paise ?? 0, reference: references[p.mode] })), ...extras];
   const check = checkPayments(total, entries, { hasCustomerRecord: hasRecord });
   const paiseOf = (mode: PaymentMode) => entries.find((e) => e.mode === mode)?.amountPaise ?? 0;
 
@@ -167,8 +175,9 @@ function PaymentForm({
       : null;
 
   function setOnly(mode: PaymentMode) {
-    setAmounts({ ...blank(), [mode]: total > 0 ? paiseToRupees(total) : "" });
-    setCashAuto(mode === "cash" && total > 0);
+    const rest = total - extrasPaise;
+    setAmounts({ ...blank(), [mode]: rest > 0 ? paiseToRupees(rest) : "" });
+    setCashAuto(mode === "cash" && rest > 0);
     setTendered("");
     setFormError(null);
   }
@@ -189,7 +198,7 @@ function PaymentForm({
   function putStoreCredit(code: string, amountPaise: number) {
     const next = { ...amounts, store_credit: paiseToRupees(amountPaise) };
     if (cashAuto) {
-      const others = ALL_MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), 0);
+      const others = ALL_MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), extrasPaise);
       next.cash = total - others > 0 ? paiseToRupees(total - others) : "";
     }
     setAmounts(next);
@@ -201,6 +210,9 @@ function PaymentForm({
     if (posting) return;
     if (invalidAmount) return setFormError("Enter valid payment amounts");
     if (paiseOf("store_credit") > 0 && !references.store_credit.trim()) return setFormError("Enter the credit note number");
+    if (extrasProblem) return setFormError(extrasProblem);
+    // Jewellers: s.269ST, no cash of ₹2 lakh or more for one sale.
+    if (settings.trade?.tools.includes("jewellery") && cashLimitWarning(cashPaise)) return setFormError(cashLimitWarning(cashPaise));
     if (!check.ok) return setFormError(check.error);
     if (cashPaise > 0 && tenderedInvalid) return setFormError("Enter a valid cash amount received");
     if (cashPaise > 0 && settlement.shortPaise > 0) return setFormError(`Cash received is short by ${formatINR(settlement.shortPaise)}`);
@@ -272,7 +284,7 @@ function PaymentForm({
                       const next = { ...amounts, [mode]: e.target.value };
                       if (mode === "cash") setCashAuto(false);
                       else if (cashAuto) {
-                        const others = ALL_MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), 0);
+                        const others = ALL_MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), extrasPaise);
                         next.cash = total - others > 0 ? paiseToRupees(total - others) : "";
                       }
                       setAmounts(next);
@@ -326,7 +338,7 @@ function PaymentForm({
                   onChange={(e) => {
                     const next = { ...amounts, store_credit: e.target.value };
                     if (cashAuto) {
-                      const others = ALL_MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), 0);
+                      const others = ALL_MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(next[m.mode].trim() || "0") ?? 0)), extrasPaise);
                       next.cash = total - others > 0 ? paiseToRupees(total - others) : "";
                     }
                     setAmounts(next);
@@ -363,6 +375,22 @@ function PaymentForm({
                 Pay with a credit note (store credit)
               </Button>
             )}
+            {settings.trade ? (
+              <ExtraTenders
+                trade={settings.trade}
+                remainingPaise={check.remainingPaise + (cashAuto ? cashPaise : 0)}
+                onChange={(next, problem) => {
+                  setExtras(next);
+                  setExtrasProblem(problem);
+                  setFormError(null);
+                  if (cashAuto) {
+                    const others = ALL_MODES.reduce((sum, m) => (m.mode === "cash" ? sum : sum + (rupeesToPaise(amounts[m.mode].trim() || "0") ?? 0)), 0);
+                    const rest = total - others - next.reduce((sum, e) => sum + e.amountPaise, 0);
+                    setAmounts({ ...amounts, cash: rest > 0 ? paiseToRupees(rest) : "" });
+                  }
+                }}
+              />
+            ) : null}
             <p
               className={cn("tabular h-5 text-right text-sm font-medium", check.remainingPaise === 0 ? "text-emerald-700" : "text-destructive")}
               aria-live="polite"

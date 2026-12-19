@@ -10,6 +10,7 @@ import type { PaymentMode } from "@/lib/types/db";
 import { lineSavingPaise, mrpSavingsPaise } from "./savings";
 import { invoiceOperatorNote } from "@/lib/channels/gst";
 import type { InvoiceBundle } from "./types";
+import { applyTradeExtras } from "@/lib/trade/invoice";
 
 export interface InvoiceViewParty {
   name: string | null;
@@ -201,6 +202,10 @@ export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = {
   credit: "Credit (to be paid)",
   advance: "Advance paid earlier",
   store_credit: "Credit note",
+  exchange: "Old item in exchange",
+  finance: "Finance (EMI)",
+  bank_offer: "Bank offer",
+  voucher: "Gift voucher",
 };
 
 function clean(value: string | null | undefined): string | null {
@@ -445,7 +450,8 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
   const showCess = showTax && (invoice.cess_paise > 0 || items.some((i) => i.cess_paise > 0));
   const taxPaise = showTax ? invoice.cgst_paise + invoice.sgst_paise + invoice.igst_paise + invoice.cess_paise : 0;
 
-  return {
+  // Specialist trades (serials, margin scheme, kits) adjust the finished view; unchanged without them.
+  return applyTradeExtras({
     id: invoice.id,
     documentType,
     title: DOCUMENT_TITLES[documentType],
@@ -516,5 +522,5 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
     declaration: business.gst_scheme === "composition" ? COMPOSITION_DECLARATION : null,
     signatoryFor: `For ${sellerName}`,
     signatoryLabel: clean(business.signatory_label) ?? DEFAULT_SIGNATORY_LABEL,
-  };
+  }, bundle);
 }

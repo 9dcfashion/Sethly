@@ -64,6 +64,11 @@ import { BillSummary } from "./bill-summary";
 import { CameraScanner, type ScanOutcome } from "./camera-scanner";
 import { CartLines, lineElementId, type CartLineHandlers } from "./cart-lines";
 import { AddToOrder } from "@/components/both/add-to-order";
+import { JewelleryDialog } from "@/components/trade/jewellery-dialog";
+import { SerialPickDialog } from "@/components/trade/serial-pick-dialog";
+import { scanSerialAtPosAction } from "@/lib/trade/actions";
+import { addSerialPiece, removeSerialPiece } from "@/lib/trade/pos";
+import { hasTool } from "@/lib/trade/tools";
 import { CustomerDialog } from "./customer-dialog";
 import { DiscountDialog } from "./discount-dialog";
 import { ManualItemDialog } from "./manual-item-dialog";
@@ -145,6 +150,10 @@ export function PosScreen({
   const [weighing, setWeighing] = useState<CatalogProduct | null>(null);
   const [styleGrid, setStyleGrid] = useState<CatalogProduct | null>(null);
   const offersShown = useRef<{ uuid: string; names: Set<string> }>({ uuid: "", names: new Set() });
+  // Specialist trades (components/trade): the product waiting for its serial, the gold piece dialog.
+  const [serialFor, setSerialFor] = useState<CatalogProduct | null>(null);
+  const [goldOpen, setGoldOpen] = useState(false);
+  const serialsOn = !!settings.trade && hasTool(settings.trade.tools, "serials");
 
   // ── Derived state ─────────────────────────────────────────────────────────
   const index = buildCatalogIndex(catalog);
@@ -194,6 +203,11 @@ export function PosScreen({
   // ── Cart actions ──────────────────────────────────────────────────────────
   /** Add one of a product. Returns why it could not be added, or null. */
   function tryAddProduct(product: CatalogProduct): string | null {
+    // A serial-tracked piece goes on the bill with its serial: ask for it first.
+    if (serialsOn && product.track_serials) {
+      setSerialFor(product);
+      return null;
+    }
     // A style opens its size grid; a kg/gram item asks for the weight (and the container).
     if (product.is_style) {
       setStyleGrid(product);
@@ -262,6 +276,46 @@ export function PosScreen({
     return error ? { ok: false, message: error } : { ok: true, message: `${product.name} added to the bill.` };
   }
 
+  /** One piece of a serial-tracked product, by its serial. Returns an error message, or null when it was added. */
+  function addSerial(product: CatalogProduct, serial: string): string | null {
+    const result = addSerialPiece(cart, { ...product, stock: stockOf(product) }, serial, ctx);
+    if (!result.ok) return result.error;
+    setRawCart(result.cart);
+    setSelectedKey(product.id);
+    return null;
+  }
+
+  /** A scanned code that is no product: a serial / IMEI of a piece in stock adds that piece. */
+  async function lookupSerial(code: string): Promise<boolean> {
+    const r = await scanSerialAtPosAction({ code }).catch(() => null);
+    if (!r || !r.ok || !r.data) return false;
+    if ("error" in r.data) {
+      toast.error(r.data.error);
+      return true;
+    }
+    const product = index.byId.get(r.data.productId);
+    if (!product) {
+      toast.error("This piece's product is not in the catalog on this screen. Refresh the catalog.");
+      return true;
+    }
+    const problem = addSerial(product, r.data.serial);
+    if (problem) toast.error(problem);
+    else toast.success(`${product.name} (${r.data.serial}) added`);
+    return true;
+  }
+
+  /** Several lines at once (a gold piece: metal, making, stones, hallmarking). */
+  function addManualLines(inputs: ManualItemInput[]): string | null {
+    let next = cart;
+    for (const input of inputs) {
+      const result = addManualItem(next, input, ctx);
+      if (!result.ok) return result.error;
+      next = result.cart;
+    }
+    setRawCart(next);
+    return null;
+  }
+
   /** An item that is not in the product list. Returns an error message, or null when it was added. */
   function addManual(input: ManualItemInput): string | null {
     const result = addManualItem(cart, input, ctx);
@@ -287,7 +341,16 @@ export function PosScreen({
   const lineHandlers: CartLineHandlers = {
     onSelect: setSelectedKey,
     onSetQuantity: (key, quantity) => apply(setQuantity(cart, key, quantity, ctx)),
-    onChangeQuantity: (key, delta) => void apply(changeQuantity(cart, key, delta, ctx)),
+    onChangeQuantity: (key, delta) => {
+      // A piece with a serial: one more means scanning its serial; one less takes the last piece off.
+      const line = cart.lines.find((l) => l.key === key);
+      if (line?.serials?.length && line.productId) {
+        const product = index.byId.get(line.productId);
+        if (delta > 0) return void (product && setSerialFor(product));
+        return void setRawCart(removeSerialPiece(cart, line.productId, line.serials[line.serials.length - 1]));
+      }
+      void apply(changeQuantity(cart, key, delta, ctx));
+    },
     onSetPrice: (key, paise) => apply(setUnitPrice(cart, key, paise, ctx)),
     onSetDiscount: (key, discount) => apply(setLineDiscount(cart, key, discount, ctx)),
     onRemove: (key) => {
@@ -586,8 +649,16 @@ export function PosScreen({
             onAdjustSelected={adjustSelected}
             onAddManual={openManual}
             onScanCode={onScanCode}
+            onUnknownCode={serialsOn ? lookupSerial : undefined}
           />
           <OfferStrip cart={cart} className="mt-2" />
+          {settings.trade && hasTool(settings.trade.tools, "jewellery") ? (
+            <div className="mt-2 flex items-center gap-1.5">
+              <Button type="button" variant="outline" size="sm" onClick={() => setGoldOpen(true)}>
+                Gold piece (by weight)
+              </Button>
+            </div>
+          ) : null}
           {settings.quickItems.length > 0 ? (
             <div className="mt-2 flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Quick items">
               <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground">
@@ -783,6 +854,17 @@ export function PosScreen({
         }
         onClosed={afterDialog}
       />
+      <SerialPickDialog
+        product={serialFor}
+        outletId={ctx.outletId}
+        onSerial={addSerial}
+        onOpenChange={(open) => !open && setSerialFor(null)}
+        onClosed={afterDialog}
+        taken={cart.lines.flatMap((l) => l.serials ?? [])}
+      />
+      {settings.trade ? (
+        <JewelleryDialog open={goldOpen} onOpenChange={setGoldOpen} trade={settings.trade} onAdd={addManualLines} onClosed={afterDialog} />
+      ) : null}
       <ManualItemDialog
         open={dialog === "manual"}
         initialName={manualName}

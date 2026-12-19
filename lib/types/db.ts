@@ -372,7 +372,12 @@ export interface InvoiceSeries {
 
 /** advance: an advance taken earlier on a receipt voucher (pre-orders, bookings), used on this bill.
  * store_credit: a credit note (return/exchange) spent on this bill. */
-export type PaymentMode = "cash" | "upi" | "card" | "bank_transfer" | "credit" | "advance" | "store_credit";
+export type PaymentMode = "cash" | "upi" | "card" | "bank_transfer" | "credit" | "advance" | "store_credit" | TradePaymentMode;
+/**
+ * Specialist trades (lib/trade): an old item taken in exchange, the part a finance company pays,
+ * an offer funded by a bank, a gift voucher. None of them lowers the taxable value of the bill.
+ */
+export type TradePaymentMode = "exchange" | "finance" | "bank_offer" | "voucher";
 export type InvoiceSource = "pos_online" | "pos_offline" | "back_office";
 
 export interface SalesInvoice {

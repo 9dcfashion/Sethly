@@ -35,6 +35,7 @@ export type PostErrorCode =
   | "discount_over_limit"
   | "price_override_denied"
   | "series_missing"
+  | "serial_unavailable"
   | "server_error";
 
 export interface PostWarning {
@@ -72,6 +73,7 @@ const HINT_CODES: Record<string, PostErrorCode> = {
   discount_over_limit: "discount_over_limit",
   price_override_denied: "price_override_denied",
   series_missing: "series_missing",
+  serial_unavailable: "serial_unavailable",
 };
 
 /**
@@ -381,18 +383,33 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
         cess_paise: c.cessPaise,
         total_paise: c.totalPaise,
         offer_discount_paise: Math.min(retail.offerPaise[i] ?? 0, c.discountPaise),
+        // Specialist trades (lib/trade): pieces by serial, second-hand margin-scheme lines.
+        ...(line.serials?.length ? { serials: line.serials } : {}),
+        ...(line.margin ? { margin: line.margin } : {}),
       };
     }),
     offers: retail.offers,
-    payments: data.payments.map((p) => ({ mode: p.mode, amount_paise: p.amount_paise, reference: p.reference })),
+    payments: data.payments.map((p) => ({
+      mode: p.mode,
+      amount_paise: p.amount_paise,
+      reference: p.reference,
+      ...(p.details ? { details: p.details } : {}),
+    })),
     notify: data.notify,
     whatsapp_opt_in: data.whatsapp_opt_in,
   };
 
-  // An offline bill is already printed: it is accepted (and flagged) without the approval.
-  const { data: result, error } = data.approval_id && !offline && !opts.rpc
-    ? await admin.rpc("post_sales_invoice_approved", { p_actor: ctx.user.id, p: { ...payload, ...opts.extra }, p_approval_id: data.approval_id })
-    : await admin.rpc(opts.rpc ?? "post_sales_invoice", { p_actor: ctx.user.id, p: { ...payload, ...opts.extra } });
+  // post_sales_invoice_trade wraps post_sales_invoice (same payload) and, in the same transaction,
+  // records serial numbers, second-hand margin lines and exchange / finance / bank-offer details.
+  // With a manager's approval: post_sales_invoice_approved checks it, then goes through the same
+  // wrapper. An offline bill is already printed: accepted (and flagged) without the approval.
+  // The one-screen exchange posts through its own function (opts.rpc).
+  const body = { ...payload, ...opts.extra };
+  const { data: result, error } = opts.rpc
+    ? await admin.rpc(opts.rpc, { p_actor: ctx.user.id, p: body })
+    : data.approval_id && !offline
+      ? await admin.rpc("post_sales_invoice_approved", { p_actor: ctx.user.id, p: body, p_approval_id: data.approval_id })
+      : await admin.rpc("post_sales_invoice_trade", { p_actor: ctx.user.id, p: body });
   if (error) {
     const code = HINT_CODES[error.hint ?? ""] ?? (error.code === "42501" ? "forbidden" : error.code === "P0001" ? "invalid" : "server_error");
     if (code === "server_error") {

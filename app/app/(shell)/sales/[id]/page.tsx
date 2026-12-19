@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { InvoiceSerials } from "@/components/trade/invoice-serials";
 import { notFound } from "next/navigation";
 import { Ban } from "lucide-react";
 import { z } from "zod";
@@ -445,6 +446,11 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
 
       <div className="mt-4 empty:hidden">
         <InvoiceGstPanel ctx={ctx} invoice={invoice} hsnCodes={items.map((i) => i.hsn_code)} />
+      </div>
+
+      {/* Specialist trades: serials of the pieces on this bill (swap, take back, add a missing one). */}
+      <div className="mt-4 empty:hidden">
+        <InvoiceSerials ctx={ctx} invoiceId={invoice.id} cancelled={cancelled} />
       </div>
 
       <div className="mt-4">
