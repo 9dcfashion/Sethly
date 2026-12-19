@@ -68,7 +68,7 @@ export const ROLE_PRESETS: RolePreset[] = [
   {
     key: "accountant",
     name: "Accountant",
-    summary: "Sees all sales, purchases and reports. Changes nothing.",
+    summary: "Sees sales, purchases, reports and the monthly GST returns, and downloads them. Cannot bill or change anything.",
     for: "all",
     permissions: ACCOUNTS,
     maxDiscountPercent: 0,

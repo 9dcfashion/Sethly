@@ -84,6 +84,7 @@ function SlipLine({ line, options }: { line: InvoiceViewLine; options: LineOptio
           <Row left={`  ${qty} x ${money(line.unitPricePaise)}`} right={money(line.totalPaise)} />
           <Detail
             parts={[
+              line.mrpPaise ? `MRP ${money(line.mrpPaise)}` : null,
               options.hsn && line.hsn ? `HSN ${line.hsn}` : null,
               options.gst && line.gstRate ? `GST ${line.gstRate}` : null,
               cess,
@@ -200,6 +201,9 @@ export function ThermalReceipt({
         <span className="thermal-amount">{formatINR(t.totalPaise)}</span>
       </div>
       <Rule />
+      {view.savedPaise && view.savedPaise > 0 ? (
+        <p className="thermal-center thermal-bold">You saved {formatINR(view.savedPaise)} on MRP</p>
+      ) : null}
 
       {view.taxSummary.length > 0 ? (
         <div className="thermal-small">

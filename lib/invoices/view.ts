@@ -7,6 +7,7 @@ import { displayHsn, maskAccountNumber } from "@/lib/gst/validators";
 import { amountInWords } from "@/lib/gst/words";
 import { Decimal, formatQty, roundPaise } from "@/lib/money";
 import type { PaymentMode } from "@/lib/types/db";
+import { lineSavingPaise, mrpSavingsPaise } from "./savings";
 import type { InvoiceBundle } from "./types";
 
 export interface InvoiceViewParty {
@@ -71,6 +72,8 @@ export interface InvoiceViewLine {
   igstPaise: number;
   cessPaise: number;
   totalPaise: number;
+  /** Printed MRP per unit, only when the line sold below it ("MRP 520.00" under the item). */
+  mrpPaise?: number | null;
 }
 
 export interface InvoiceViewPayment {
@@ -146,6 +149,8 @@ export interface InvoiceView {
     roundOffPaise: number;
     totalPaise: number;
   };
+  /** "You saved ₹40": paid below MRP over the lines that have one. 0 when nothing. Optional for saved slips. */
+  savedPaise?: number;
   /** Empty unless tax is shown. */
   taxSummary: Array<RateSummaryRow & { rateLabel: string }>;
   amountInWords: string;
@@ -376,6 +381,7 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
       igstPaise: showTax ? item.igst_paise : 0,
       cessPaise: showTax ? item.cess_paise : 0,
       totalPaise: item.total_paise,
+      mrpPaise: lineSavingPaise({ mrpPaise: item.mrp_paise, quantity: item.quantity, totalPaise: item.total_paise }) > 0 ? item.mrp_paise : null,
     };
   });
 
@@ -487,6 +493,7 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
       roundOffPaise: invoice.round_off_paise,
       totalPaise: invoice.total_paise,
     },
+    savedPaise: mrpSavingsPaise(items.map((i) => ({ mrpPaise: i.mrp_paise, quantity: i.quantity, totalPaise: i.total_paise }))),
     taxSummary,
     amountInWords: invoice.amount_in_words,
     taxAmountInWords: showTax ? amountInWords(taxPaise) : null,

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Ban } from "lucide-react";
 import { z } from "zod";
+import { InvoiceGstPanel } from "@/components/gst-return/invoice-gst-panel";
 import { DeliveryStatus } from "@/components/invoice/delivery-status";
 import { SalePhotos } from "@/components/sales/sale-photos";
 import { PageHeader } from "@/components/shared/page-header";
@@ -10,6 +11,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { requirePage } from "@/lib/auth/context";
 import { formatDate, formatDateTime, istDateString } from "@/lib/dates";
 import { DOCUMENT_TITLES, displayHsn, formatMobile, formatRate, stateLabel, summariseByRate } from "@/lib/gst";
+import { mrpSavingsPaise } from "@/lib/invoices/savings";
 import { formatINR, formatQty } from "@/lib/money";
 import type { CreditNote, Outlet, SalesInvoice, SalesInvoiceItem, SalesPayment } from "@/lib/types/db";
 import { SOURCE_LABELS, PAYMENT_MODE_LABELS } from "../labels";
@@ -107,6 +109,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
       )
     : [];
   const returnedTotal = creditNotes.reduce((sum, n) => sum + n.total_paise, 0);
+  const savedPaise = mrpSavingsPaise(items.map((i) => ({ mrpPaise: i.mrp_paise, quantity: i.quantity, totalPaise: i.total_paise })));
 
   const windowDays = business.cancel_window_days;
   const age = daysBetween(invoice.invoice_date, istDateString());
@@ -400,10 +403,15 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
             ) : null}
             {invoice.round_off_paise !== 0 ? <TotalRow label="Round off" value={formatINR(invoice.round_off_paise)} /> : null}
             <TotalRow label="Total" value={formatINR(invoice.total_paise)} strong />
+            {savedPaise > 0 ? <TotalRow label="Customer saved (below MRP)" value={formatINR(savedPaise)} /> : null}
             {returnedTotal > 0 ? <TotalRow label="Returned (credit notes)" value={`− ${formatINR(returnedTotal)}`} /> : null}
           </dl>
           <p className="mt-3 text-sm text-muted-foreground">{invoice.amount_in_words}</p>
         </section>
+      </div>
+
+      <div className="mt-4 empty:hidden">
+        <InvoiceGstPanel ctx={ctx} invoice={invoice} hsnCodes={items.map((i) => i.hsn_code)} />
       </div>
 
       <div className="mt-4">

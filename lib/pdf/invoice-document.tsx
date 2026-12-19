@@ -285,6 +285,7 @@ function Closing({ sheet, brand }: { sheet: InvoiceSheet; brand: string }) {
               Amount in words: <Text style={s.bold}>{sheet.totalInWords}</Text>
             </Text>
           ) : null}
+          {sheet.saved ? <Text style={[{ fontSize: 8.5 }, s.bold]}>{sheet.saved}</Text> : null}
         </Cell>
         {sheet.balanceDue ? (
           <>

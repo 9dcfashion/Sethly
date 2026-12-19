@@ -2,6 +2,7 @@
 
 import { AlertCircle, MapPin, Percent, UserRound } from "lucide-react";
 import { DOCUMENT_TITLES, formatRate, formatMobile } from "@/lib/gst";
+import { mrpSavingsPaise } from "@/lib/invoices/savings";
 import { formatINR } from "@/lib/money";
 import { isDiscountSet, type CartSummary } from "@/lib/pos/cart";
 import type { CartIssue, CartState, PosContext } from "@/lib/pos/types";
@@ -68,6 +69,10 @@ export function BillSummary({
   const customerIssue = issues.find((i) => i.code === "b2b_customer" || i.code === "override_reason");
   const discountIssue = issues.find((i) => i.code === "discount_over_limit" || i.code === "discount_not_allowed");
   const taxKind = summary.interState ? "IGST" : "CGST + SGST";
+  // "You saved ₹40": below the printed MRP, after discounts (the bill prints the same figure).
+  const savedPaise = mrpSavingsPaise(
+    cart.lines.map((l, i) => ({ mrpPaise: l.mrpPaise, quantity: l.quantity, totalPaise: totals.lines[i]?.totalPaise ?? 0 })),
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -166,6 +171,9 @@ export function BillSummary({
             {formatINR(totals.totalPaise)}
           </span>
         </div>
+        <p className={cn("tabular h-5 text-right text-sm font-medium text-emerald-700", savedPaise === 0 && "invisible")} aria-hidden={savedPaise === 0}>
+          Customer saves {formatINR(savedPaise)} on MRP
+        </p>
 
         {summary.chargeTax && summary.rateSummary.length > 0 ? (
           <table className="mt-3 w-full text-xs text-muted-foreground">

@@ -323,6 +323,7 @@ export function InvoiceSheet({
               Amount in words: <strong>{sheet.totalInWords}</strong>
             </span>
           ) : null}
+          {sheet.saved ? <strong style={{ display: "block" }}>{sheet.saved}</strong> : null}
         </Cell>
         {sheet.balanceDue ? (
           <>

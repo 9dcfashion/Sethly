@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronRight, Lock } from "lucide-react";
+import { ChevronRight, Landmark, Lock } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { requirePage } from "@/lib/auth/context";
 import { REPORTS } from "@/lib/reports/definitions";
@@ -20,6 +20,21 @@ export default async function ReportsPage() {
             : "Pick a report and choose the outlet and dates."
         }
       />
+      {ctx.business.gst_scheme !== "unregistered" ? (
+        <Link
+          href="/app/reports/gst"
+          className="mb-3 flex items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 outline-none transition-colors hover:bg-primary/10 focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <Landmark className="size-6 shrink-0 text-primary" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">GST returns for the month</span>
+            <span className="mt-0.5 block text-sm text-muted-foreground">
+              GSTR-1 tables and the JSON for the GST portal, GSTR-3B summary, HSN summary, one Excel for your accountant, and the month lock.
+            </span>
+          </span>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </Link>
+      ) : null}
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {REPORTS.map((report) => {
           const allowed = !report.requires || ctx.can(report.requires);
