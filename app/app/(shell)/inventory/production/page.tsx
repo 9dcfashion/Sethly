@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ClipboardCheck, Store } from "lucide-react";
+import { CalendarDays, ClipboardCheck, Store } from "lucide-react";
 import { OutletFilter } from "@/components/inventory/outlet-filter";
 import { CancelProductionDialog } from "@/components/production/cancel-production-dialog";
 import { ProductionForm } from "@/components/production/production-form";
@@ -42,6 +42,11 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
             <Button variant="outline" asChild>
               <Link href={`/app/inventory/count?outlet=${outlet.id}`}>
                 <ClipboardCheck aria-hidden /> Night count
+              </Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href={`/app/inventory/day-sheet?outlet=${outlet.id}`}>
+                <CalendarDays aria-hidden /> Day sheet
               </Link>
             </Button>
           </>
