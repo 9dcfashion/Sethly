@@ -13,6 +13,7 @@ import { lookupAdvanceCustomerAction, saveAdvanceOrderAction, searchAdvanceProdu
 import { fromIstInput, MONEY_MODE_LABELS, MONEY_MODES, todayAndTomorrow, toIstInput } from "@/lib/advances/format";
 import { advanceTax, lineAmount, orderEstimate, percentOfAdvance } from "@/lib/advances/money";
 import { saveAdvanceOrderSchema, type SaveAdvanceOrderInput } from "@/lib/advances/schema";
+import { RESTAURANT_SAC } from "@/lib/validation/menu";
 import type { AdvanceKind, AdvanceProductOption, Fulfilment, MoneyMode, SupplyKind, TableOption } from "@/lib/advances/types";
 import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { newClientUuid } from "@/lib/pos/uuid";
@@ -172,7 +173,8 @@ export function AdvanceOrderForm({
       key: newClientUuid(),
       product_id: null,
       description: "",
-      hsn_code: null,
+      // A table booking is restaurant service: its custom lines (package, food, a cancellation charge) carry the SAC, so the GST summary has no blank HSN row.
+      hsn_code: booking ? RESTAURANT_SAC : null,
       quantity: "1",
       unit_code: booking ? "NOS" : "KGS",
       price: "",
