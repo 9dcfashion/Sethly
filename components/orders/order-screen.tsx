@@ -593,10 +593,11 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     kotPrintHref: (kotId) => kotPrintUrl(order.id, kotId),
     // Reward points of the order's guest (give a reward before the bill). The panel shows
     // nothing while points are off for the business.
-    // Shelf lines show on every order that has them (also once it is paid).
-    shelfSection: shelfPart.renderSection(editable && !sending),
-    shelfCount: shelfPart.lineCount,
-    shelfQuantity: shelfPart.quantity,
+    // Shelf lines show on every order that has them (also once it is paid). A cancelled order's
+    // goods were never paid for and never left the stock: they are back on the shelf.
+    shelfSection: status === "cancelled" ? null : shelfPart.renderSection(editable && !sending),
+    shelfCount: status === "cancelled" ? 0 : shelfPart.lineCount,
+    shelfQuantity: status === "cancelled" ? 0 : shelfPart.quantity,
     rewards:
       status === "open" || status === "billed" ? (
         <RewardsPanel orderId={order.id} customerId={order.customer_id} paidBills={detail.bills.filter((b) => !!b.invoice_id).length} />

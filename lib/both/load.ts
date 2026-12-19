@@ -14,7 +14,6 @@ import { cancelReason, type CancelRow } from "./cancels";
 
 type Ctx = Pick<AppContext, "supabase" | "business" | "can">;
 
-const IN_CHUNK = 100;
 /** Same look-back as the kitchen screen. */
 const KITCHEN_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -43,7 +42,7 @@ interface ShelfRow {
 export async function loadShelfCatalog(ctx: Ctx, outletId: string): Promise<CatalogProduct[]> {
   if (!ctx.can("products.view")) return [];
   const showStock = ctx.can("inventory.view");
-  const [rows, unitsRes] = await Promise.all([
+  const [rows, unitsRes, stockRows] = await Promise.all([
     fetchAll<ShelfRow>((from, to) =>
       ctx.supabase
         .from("products")
@@ -59,24 +58,24 @@ export async function loadShelfCatalog(ctx: Ctx, outletId: string): Promise<Cata
         .then((r) => ({ data: (r.data as ShelfRow[] | null) ?? null, error: r.error })),
     ),
     ctx.supabase.from("units").select("code, allow_decimal"),
+    // Read alongside the products (not after them): one round trip less on every refresh of the order.
+    showStock
+      ? fetchAll<{ product_id: string; quantity: number }>((from, to) =>
+          ctx.supabase
+            .from("stock_levels")
+            .select("product_id, quantity")
+            .eq("business_id", ctx.business.id)
+            .eq("outlet_id", outletId)
+            .order("product_id", { ascending: true })
+            .range(from, to),
+        )
+      : Promise.resolve([] as Array<{ product_id: string; quantity: number }>),
   ]);
   const decimalUnits = new Set(
     ((unitsRes.data ?? []) as Array<{ code: string; allow_decimal: boolean }>).filter((u) => u.allow_decimal).map((u) => u.code),
   );
 
-  const stock = new Map<string, number>();
-  const tracked = rows.filter((r) => r.track_inventory).map((r) => r.id);
-  if (showStock && tracked.length > 0) {
-    for (let i = 0; i < tracked.length; i += IN_CHUNK) {
-      const { data } = await ctx.supabase
-        .from("stock_levels")
-        .select("product_id, quantity")
-        .eq("business_id", ctx.business.id)
-        .eq("outlet_id", outletId)
-        .in("product_id", tracked.slice(i, i + IN_CHUNK));
-      for (const s of (data ?? []) as Array<{ product_id: string; quantity: number }>) stock.set(s.product_id, Number(s.quantity));
-    }
-  }
+  const stock = new Map(stockRows.map((r) => [r.product_id, Number(r.quantity)]));
 
   return rows.map((p) => ({
     id: p.id,

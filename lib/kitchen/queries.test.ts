@@ -130,6 +130,26 @@ describe("loadKitchenBoard", () => {
     const { tickets } = await loadKitchenBoard(ctxFor(tables, ["products"]), OUTLET);
     expect(tickets[0].items.map((i) => i.food_type)).toEqual(["egg", null, null]);
   });
+
+  it("puts a dish cancelled after the KOT on its ticket, struck through until the kitchen has seen it", async () => {
+    const cancelled = kitchenItem("i-cancel", { food_type: "veg" }, {
+      status: "void",
+      void_reason: "guest changed mind",
+      voided_at: minutesAgo(1),
+      served_at: null,
+      void_seen_at: null,
+      name: "Cappuccino",
+      quantity: 1,
+      order: { id: "order-1", order_no: 41, order_type: "dine_in", channel: "captain", status: "open", customer_name: null, note: null, table: { name: "4" } },
+    });
+    const seen = kitchenItem("i-seen", null, { status: "void", voided_at: minutesAgo(1), served_at: null, void_seen_at: minutesAgo(0) });
+    const { tickets } = await loadKitchenBoard(ctxFor({ ...tables, order_items: [...tables.order_items, cancelled, seen] }), OUTLET);
+    expect(tickets).toHaveLength(1);
+    expect(tickets[0].items).toHaveLength(3);
+    expect(tickets[0].cancelled).toEqual([
+      expect.objectContaining({ id: "i-cancel", name: "Cappuccino", quantity: 1, reason: "guest changed mind", food_type: "veg" }),
+    ]);
+  });
 });
 
 describe("loadPickupOrders", () => {
