@@ -16,10 +16,11 @@
 --                   bill is posted (20261219070400).
 --   itc_eligible    GST input tax credit can be claimed on this line. False for
 --                   blocked credit (s.17(5): food, staff welfare, personal use…)
---                   and for anything the owner marks "no credit". GSTR-3B uses
---                   it: true → table 4(A)(5) "All other ITC"; false → 4(D)(2)
---                   "Ineligible ITC, others" (or 4(D)(1) for s.17(5) items). The
---                   tax is still part of the bill total either way.
+--                   and for anything the owner marks "no credit". GSTR-3B: all
+--                   purchase tax shows in 4(A)(5) "All other ITC"; the tax of
+--                   lines with false is reversed in 4(B)(1) ("rules 38, 42, 43
+--                   and section 17(5)"), so 4(C) net ITC leaves it out. The tax
+--                   is still part of the bill total either way.
 --   batch_no, expiry_date, mrp_paise
 --                   the batch printed on the pack. Each posted line with any of
 --                   them becomes a row in stock_batches.

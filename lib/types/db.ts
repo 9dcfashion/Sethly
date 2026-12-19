@@ -314,7 +314,7 @@ export interface PurchaseBillItem {
   free_quantity?: number | string;
   /** Billed but not received: claimed back on a shortage debit note. */
   short_quantity?: number | string;
-  /** GST input tax credit can be claimed on this line (GSTR-3B 4(A)(5)); false → 4(D). */
+  /** GST input tax credit can be claimed on this line. False: blocked credit, reversed in GSTR-3B 4(B)(1). */
   itc_eligible?: boolean;
   batch_no?: string | null;
   expiry_date?: string | null;
