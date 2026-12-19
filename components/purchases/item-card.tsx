@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import type { LineResult } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
 import { canDecreaseQuantity, stepQuantity } from "@/lib/purchases/flow";
+import { schemeCostPaise } from "@/lib/purchases/scheme";
 import type { GstRateOption, UnitOption } from "@/lib/purchases/types";
 import { cn } from "@/lib/utils";
 import type { PurchaseBillData, PurchaseBillInput } from "@/lib/validation/purchases";
@@ -39,6 +40,7 @@ export function ItemCard({
   gstRates,
   result,
   lastRatePaise,
+  tracksBatches = false,
   showAllErrors = false,
   onRemove,
 }: {
@@ -50,6 +52,8 @@ export function ItemCard({
   result: LineResult | null;
   /** Last purchase rate before GST, when known and the user may see it. */
   lastRatePaise: number | null;
+  /** The product asks for batch, expiry and MRP: those boxes show on the card itself. */
+  tracksBatches?: boolean;
   /** After a save or "Next" was tried: show every problem, even on fields not visited yet. */
   showAllErrors?: boolean;
   onRemove: () => void;
@@ -72,6 +76,11 @@ export function ItemCard({
     cess: shown(e?.cess_rate?.message, t?.cess_rate),
     hsn: shown(e?.hsn_code?.message, t?.hsn_code),
     unit: shown(e?.unit_code?.message, t?.unit_code),
+    free: shown(e?.free_quantity?.message, t?.free_quantity),
+    short: shown(e?.short_quantity?.message, t?.short_quantity),
+    batch: shown(e?.batch_no?.message, t?.batch_no),
+    expiry: shown(e?.expiry_date?.message, t?.expiry_date),
+    mrp: shown(e?.mrp?.message, t?.mrp),
   };
   const hasError = Object.values(err).some(Boolean);
   const p = `line-${fieldId}`;
@@ -82,10 +91,65 @@ export function ItemCard({
   const rateListed = gstRates.some((r) => String(r.rate) === rateNow);
   const unitListed = units.some((u) => u.code === unit);
   const includesTax = !!line?.price_includes_tax;
-  const moreHasError = !!(err.gst || err.hsn || err.discount || err.cess || err.unit || (!isExpense && err.description));
+  const batchHasError = !!(err.batch || err.expiry || err.mrp);
+  const moreHasError = !!(
+    err.gst || err.hsn || err.discount || err.cess || err.unit || err.free || err.short || (!isExpense && err.description) || (!tracksBatches && batchHasError)
+  );
   const open = moreOpen || moreHasError;
   const discount = String(line?.discount ?? "").trim();
   const cess = Number(line?.cess_rate ?? 0);
+  const free = Number(String(line?.free_quantity ?? "").trim() || 0);
+  const short = Number(String(line?.short_quantity ?? "").trim() || 0);
+  const noCredit = line?.itc_eligible === false;
+  const batchNo = String(line?.batch_no ?? "").trim();
+  const expiry = String(line?.expiry_date ?? "").trim();
+  // What one unit really costs once free goods and the short supply are counted.
+  const costAfterScheme =
+    result && !isExpense && (free > 0 || short > 0)
+      ? schemeCostPaise({ taxablePaise: result.taxablePaise, billed: String(line?.quantity ?? "0"), short: short || 0, free: free || 0 })
+      : null;
+  const extras = [
+    free > 0 ? `+${free} free` : null,
+    short > 0 ? `${short} short` : null,
+    noCredit ? "No GST credit" : null,
+    batchNo && !tracksBatches ? `Batch ${batchNo}` : null,
+    expiry && !tracksBatches ? `Exp ${expiry}` : null,
+  ].filter(Boolean);
+
+  const batchFields = (
+    <>
+      <div>
+        <Label htmlFor={`${p}-batch`} className="text-sm">
+          Batch no.
+        </Label>
+        <Input
+          id={`${p}-batch`}
+          autoComplete="off"
+          maxLength={40}
+          className={cn("mt-1", big)}
+          aria-invalid={!!err.batch || undefined}
+          {...form.register(`lines.${index}.batch_no`)}
+        />
+        <FieldError message={err.batch} />
+      </div>
+      <div>
+        <Label htmlFor={`${p}-exp`} className="text-sm">
+          Expiry
+        </Label>
+        <Input id={`${p}-exp`} type="date" className={cn("mt-1", big)} aria-invalid={!!err.expiry || undefined} {...form.register(`lines.${index}.expiry_date`)} />
+        <FieldError message={err.expiry} />
+      </div>
+      <div>
+        <Label htmlFor={`${p}-mrp`} className="text-sm">
+          MRP on pack
+        </Label>
+        <div className="mt-1">
+          <MoneyInput id={`${p}-mrp`} placeholder="0.00" className={big} aria-invalid={!!err.mrp || undefined} {...form.register(`lines.${index}.mrp`)} />
+        </div>
+        <FieldError message={err.mrp} />
+      </div>
+    </>
+  );
 
   function setQty(next: string) {
     form.setValue(`lines.${index}.quantity`, next, { shouldDirty: true, shouldValidate: !!err.quantity });
@@ -118,6 +182,7 @@ export function ItemCard({
                 {line?.hsn_code ? ` · HSN ${line.hsn_code}` : ""}
                 {discount ? ` · Discount ₹${discount}` : ""}
               </p>
+              {extras.length > 0 ? <p className="text-sm font-medium text-[#b85f00]">{extras.join(" · ")}</p> : null}
             </>
           )}
         </div>
@@ -199,6 +264,12 @@ export function ItemCard({
         </div>
       </div>
 
+      {tracksBatches && !isExpense ? (
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {batchFields}
+        </div>
+      ) : null}
+
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <Button
           type="button"
@@ -209,7 +280,7 @@ export function ItemCard({
           onClick={() => setMoreOpen(!open)}
         >
           <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
-          More: GST, HSN, discount
+          {isExpense ? "More: GST, HSN, discount" : "More: free qty, short, GST, discount"}
         </Button>
         <p className="tabular text-right">
           {result ? (
@@ -218,6 +289,11 @@ export function ItemCard({
               <span className="block text-xs text-muted-foreground">
                 {formatINR(result.taxablePaise)} + GST {formatINR(result.totalPaise - result.taxablePaise)}
               </span>
+              {costAfterScheme !== null ? (
+                <span className="block text-xs font-medium text-emerald-700">
+                  {formatINR(costAfterScheme)} per {unit || "unit"} after {free > 0 ? "free goods" : "the shortage"}
+                </span>
+              ) : null}
             </>
           ) : (
             <span className="text-sm text-muted-foreground">Fill qty and rate</span>
@@ -226,6 +302,40 @@ export function ItemCard({
       </div>
 
       <div id={`${p}-more`} hidden={!open} className="mt-2 grid gap-3 border-t pt-3 sm:grid-cols-2">
+        {!isExpense ? (
+          <>
+            <div>
+              <Label htmlFor={`${p}-free`} className="text-sm">
+                Free qty <span className="font-normal text-muted-foreground">(scheme, e.g. 10 + 1)</span>
+              </Label>
+              <Input
+                id={`${p}-free`}
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0"
+                className={cn("tabular mt-1", big)}
+                aria-invalid={!!err.free || undefined}
+                {...form.register(`lines.${index}.free_quantity`)}
+              />
+              {err.free ? <FieldError message={err.free} /> : <p className="mt-1 text-xs text-muted-foreground">Goes into stock at no cost.</p>}
+            </div>
+            <div>
+              <Label htmlFor={`${p}-short`} className="text-sm">
+                Short <span className="font-normal text-muted-foreground">(billed, not received)</span>
+              </Label>
+              <Input
+                id={`${p}-short`}
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0"
+                className={cn("tabular mt-1", big)}
+                aria-invalid={!!err.short || undefined}
+                {...form.register(`lines.${index}.short_quantity`)}
+              />
+              {err.short ? <FieldError message={err.short} /> : <p className="mt-1 text-xs text-muted-foreground">Claimed back from the supplier.</p>}
+            </div>
+          </>
+        ) : null}
         <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border bg-card px-3 py-2 text-base sm:col-span-2">
           <input type="checkbox" className="size-5 shrink-0 accent-[var(--primary)]" {...form.register(`lines.${index}.price_includes_tax`)} />
           <span>
@@ -299,6 +409,14 @@ export function ItemCard({
           </NativeSelect>
           <FieldError message={err.unit} />
         </div>
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border bg-card px-3 py-2 text-base sm:col-span-2">
+          <input type="checkbox" className="size-5 shrink-0 accent-[var(--primary)]" {...form.register(`lines.${index}.itc_eligible`)} />
+          <span>
+            GST credit (ITC) can be claimed
+            <span className="block text-sm text-muted-foreground">Untick for blocked credit: food, staff welfare, personal use.</span>
+          </span>
+        </label>
+        {!isExpense && !tracksBatches ? batchFields : null}
         {!isExpense ? (
           <div>
             <Label htmlFor={`${p}-desc`} className="text-sm">

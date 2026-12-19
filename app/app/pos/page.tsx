@@ -5,6 +5,7 @@ import { navModeOf } from "@/components/app/nav";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import { requirePage } from "@/lib/auth/context";
+import { loadClearanceRules } from "@/lib/clearance/server";
 import { buildPosContext } from "@/lib/pos/cart";
 import { loadPosCatalog } from "@/lib/pos/load";
 import { POS_SHELL_HEADER } from "@/lib/offline/protocol";
@@ -27,7 +28,7 @@ export default async function PosPage() {
 
   // The offline shell (the service worker asks for it with a header) carries no products: the till then runs from its saved catalog.
   const shell = (await headers()).get(POS_SHELL_HEADER) === "1";
-  const [seriesResult, catalog, ratesResult, unitsResult, quickResult] = await Promise.all([
+  const [seriesResult, catalog, ratesResult, unitsResult, quickResult, clearance] = await Promise.all([
     ctx.supabase
       .from("invoice_series")
       .select("id")
@@ -49,6 +50,8 @@ export default async function PosPage() {
       .eq("is_active", true)
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true }),
+    // Timed clearance prices ("50 % off after 8:30 pm"): the till applies them when an item is added.
+    loadClearanceRules(ctx, outlet.id),
   ]);
   if (seriesResult.error) throw new Error(`Could not check the bill number series: ${seriesResult.error.message}`);
 
@@ -110,15 +113,18 @@ export default async function PosPage() {
     defaultRatePaise: q.default_rate_paise === null ? null : Number(q.default_rate_paise) || null,
   }));
 
-  const context = buildPosContext({
-    business: ctx.business,
-    outlet,
-    // Anyone billing may offer a discount: above their limit (0% without sales.discount)
-    // the discount dialog asks a manager for their PIN (lib/approvals).
-    canDiscount: ctx.can("sales.discount") || ctx.can("sales.create"),
-    maxDiscountPercent: ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) : 0,
-    canOverridePrice: ctx.can("sales.price_override"),
-  });
+  const context = {
+    ...buildPosContext({
+      business: ctx.business,
+      outlet,
+      // Anyone billing may offer a discount: above their limit (0% without sales.discount)
+      // the discount dialog asks a manager for their PIN (lib/approvals).
+      canDiscount: ctx.can("sales.discount") || ctx.can("sales.create"),
+      maxDiscountPercent: ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) : 0,
+      canOverridePrice: ctx.can("sales.price_override"),
+    }),
+    clearance,
+  };
   const settings: PosSettings = {
     businessId: ctx.business.id,
     businessName: ctx.business.trade_name || ctx.business.legal_name,
