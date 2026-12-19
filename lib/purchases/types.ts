@@ -39,6 +39,8 @@ export interface PurchaseProductOption {
   cost_paise: number | null;
   /** Stock at the bill's outlet. Null when not tracked, unknown, or the user may not see stock. */
   stock: number | null;
+  /** Ask for batch, expiry and MRP when buying it (products.track_batches). */
+  track_batches?: boolean;
 }
 
 export interface ProductSuggestions {

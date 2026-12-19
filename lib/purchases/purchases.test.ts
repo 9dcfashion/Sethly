@@ -214,6 +214,7 @@ describe("draft prefill", () => {
       vendor_id: "",
       vendor_invoice_number: "",
       vendor_invoice_date: "",
+      due_date: "",
       is_inter_state: false,
       round_off: "",
       notes: "",

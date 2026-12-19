@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Loader2, Pencil } from "lucid
 import { useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 import { MoneyInput } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDate } from "@/lib/dates";
@@ -231,6 +232,14 @@ export function StepCheck({
               {roundOffError}
             </p>
           ) : null}
+        </div>
+
+        <div className="px-2">
+          <Label htmlFor="due_date" className="text-sm">
+            Pay by <span className="font-normal text-muted-foreground">(on credit)</span>
+          </Label>
+          <Input id="due_date" type="date" className="mt-1 h-12 text-base lg:h-10" {...form.register("due_date")} />
+          <p className="mt-1 text-xs text-muted-foreground">Leave blank to use the supplier&apos;s credit days, if set.</p>
         </div>
 
         <Button

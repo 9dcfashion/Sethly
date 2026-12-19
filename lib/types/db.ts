@@ -221,6 +221,8 @@ export interface Vendor {
   notes: string | null;
   is_active: boolean;
   created_at: string;
+  /** Default credit period for new bills (days); null = not set. */
+  credit_days?: number | null;
 }
 
 export type MovementType =
@@ -236,7 +238,12 @@ export type MovementType =
   | "consumption_reversal"
   | "wastage"
   | "transfer_out"
-  | "transfer_in";
+  | "transfer_in"
+  // stock operations: production (made here / ingredients used), debit notes to suppliers, staff meals
+  | "production"
+  | "production_use"
+  | "purchase_return"
+  | "staff_meal";
 
 export interface StockMovement {
   id: string;
@@ -281,6 +288,10 @@ export interface PurchaseBill {
   cancelled_at: string | null;
   cancel_reason: string | null;
   created_at: string;
+  /** When the supplier must be paid (bill date + credit days). */
+  due_date?: string | null;
+  /** Posted debit notes against this bill (returns + shortage claims). Still to pay = total − paid − returned. */
+  returned_paise?: number;
 }
 
 export interface PurchaseBillItem {
@@ -303,6 +314,15 @@ export interface PurchaseBillItem {
   igst_paise: number;
   cess_paise: number;
   total_paise: number;
+  /** Scheme goods at zero cost ("10 + 1 free"): into stock, not on the amount. */
+  free_quantity?: number | string;
+  /** Billed but not received: claimed back on a shortage debit note. */
+  short_quantity?: number | string;
+  /** GST input tax credit can be claimed on this line. False: blocked credit, reversed in GSTR-3B 4(B)(1). */
+  itc_eligible?: boolean;
+  batch_no?: string | null;
+  expiry_date?: string | null;
+  mrp_paise?: number | null;
 }
 
 export interface PurchasePayment {

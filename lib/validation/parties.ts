@@ -72,6 +72,19 @@ export const vendorSchema = z
     state_code: stateCodeOptional,
     notes: optionalText(1000),
     is_active: z.boolean().default(true),
+    /** Days of credit the supplier gives: a new bill is due on its date + these days. Blank = not set. */
+    credit_days: z
+      .union([z.string(), z.number()])
+      .nullish()
+      .transform((v, ctx) => {
+        const s = v === null || v === undefined ? "" : String(v).trim();
+        if (s === "") return null;
+        if (!/^\d{1,3}$/.test(s) || Number(s) > 365) {
+          ctx.addIssue({ code: "custom", message: "Enter 0 to 365 days" });
+          return z.NEVER;
+        }
+        return Number(s);
+      }),
   })
   .superRefine(checkGstinState)
   .transform(fillStateFromGstin);

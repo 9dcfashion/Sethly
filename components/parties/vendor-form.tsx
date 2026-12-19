@@ -46,6 +46,7 @@ export function VendorForm({ vendor, canManage = true, saveAction, deleteAction 
       state_code: vendor?.state_code ?? "",
       notes: vendor?.notes ?? "",
       is_active: vendor?.is_active ?? true,
+      credit_days: vendor?.credit_days === null || vendor?.credit_days === undefined ? "" : String(vendor.credit_days),
     },
   });
   const { errors } = form.formState;
@@ -109,6 +110,9 @@ export function VendorForm({ vendor, canManage = true, saveAction, deleteAction 
             </Field>
             <Field label="Email" htmlFor="email" error={errors.email?.message}>
               <Input id="email" type="email" autoComplete="off" aria-invalid={!!errors.email} {...form.register("email")} />
+            </Field>
+            <Field label="Credit days" htmlFor="credit_days" error={errors.credit_days?.message} hint="Bills from them are due this many days after the bill date">
+              <Input id="credit_days" inputMode="numeric" autoComplete="off" maxLength={3} placeholder="For example 14" className="tabular" aria-invalid={!!errors.credit_days} {...form.register("credit_days")} />
             </Field>
           </div>
         </section>

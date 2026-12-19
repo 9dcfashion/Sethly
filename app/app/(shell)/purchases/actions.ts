@@ -8,6 +8,7 @@ import { validateGstin } from "@/lib/gst";
 import { ilikeTerm } from "@/lib/list";
 import { PurchaseComputeError, buildPurchasePayload, isEmptyDraft, ourStateCode, postingProblems } from "@/lib/purchases/compute";
 import { rankRecentProducts } from "@/lib/purchases/flow";
+import { billBalancePaise } from "@/lib/purchases/scheme";
 import type { ProductSearchResult, ProductSuggestions, PurchaseProductOption, SaveBillResult, VendorOption } from "@/lib/purchases/types";
 import { BUCKETS } from "@/lib/storage";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -179,14 +180,14 @@ export async function recordPurchasePaymentAction(input: unknown) {
     const bill = unwrap(
       await ctx.supabase
         .from("purchase_bills")
-        .select("id, status, total_paise, amount_paid_paise")
+        .select("id, status, total_paise, amount_paid_paise, returned_paise")
         .eq("id", data.bill_id)
         .eq("business_id", ctx.business.id)
         .maybeSingle(),
-    ) as { id: string; status: string; total_paise: number; amount_paid_paise: number } | null;
+    ) as { id: string; status: string; total_paise: number; amount_paid_paise: number; returned_paise: number } | null;
     if (!bill) throw new ActionError("Purchase bill not found");
     if (bill.status !== "posted") throw new ActionError("Payments can only be recorded against a posted purchase bill");
-    if (data.amount > Number(bill.total_paise) - Number(bill.amount_paid_paise)) {
+    if (data.amount > billBalancePaise(bill)) {
       throw new ActionError("That is more than the amount still to be paid", { amount: ["More than the amount still to be paid"] });
     }
     // The trigger on purchase_payments keeps amount_paid_paise / payment_status in step and rejects overpayment.
@@ -207,6 +208,12 @@ export async function recordPurchasePaymentAction(input: unknown) {
 
 export async function deletePurchasePaymentAction(input: unknown) {
   return runAction(idSchema, input, { perm: "purchases.post" }, async ({ id }, ctx) => {
+    const payment = unwrap(
+      await ctx.supabase.from("purchase_payments").select("id, supplier_payment_id").eq("id", id).eq("business_id", ctx.business.id).maybeSingle(),
+    ) as { id: string; supplier_payment_id: string | null } | null;
+    if (payment?.supplier_payment_id) {
+      throw new ActionError("This was part of one payment to the supplier. Remove it from the supplier's page instead.");
+    }
     const deleted = unwrap(
       await ctx.supabase.from("purchase_payments").delete().eq("id", id).eq("business_id", ctx.business.id).select("purchase_bill_id"),
     ) as { purchase_bill_id: string }[] | null;
@@ -267,7 +274,7 @@ export async function createProductInlineAction(input: unknown) {
   });
 }
 
-const PRODUCT_COLUMNS = "id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, track_inventory";
+const PRODUCT_COLUMNS = "id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, track_inventory, track_batches";
 type ProductRow = Omit<PurchaseProductOption, "cost_paise" | "stock"> & { track_inventory: boolean };
 
 /**

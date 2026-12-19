@@ -180,6 +180,8 @@ function PurchaseFlow(
   const [vendorDialog, setVendorDialog] = useState<string | null>(null);
   const [productDialog, setProductDialog] = useState<string | null>(null);
   const [lastRates, setLastRates] = useState<Record<string, number | null>>({});
+  // Products that ask for batch / expiry / MRP when bought (products.track_batches).
+  const [batchTracked, setBatchTracked] = useState<Record<string, boolean>>({});
   // Set once the user asks to move on or save: from then on every item problem is shown, even on
   // fields not visited yet. Before that, a line just added does not turn red before anything is typed.
   const [checkedItems, setCheckedItems] = useState(false);
@@ -258,6 +260,7 @@ function PurchaseFlow(
   /** Add a product, or one more of it when it is already on the bill. Returns what happened, for the scanner. */
   function addProduct(product: PurchaseProductOption, scanned = false): string {
     setLastRates((rates) => ({ ...rates, [product.id]: product.cost_paise }));
+    if (product.track_batches) setBatchTracked((known) => ({ ...known, [product.id]: true }));
     const current = form.getValues("lines");
     const index = current.findIndex((l) => l.product_id === product.id);
     if (current.length === 0) form.clearErrors("lines"); // only the "add at least one item" message
@@ -606,6 +609,7 @@ function PurchaseFlow(
                       gstRates={gstRates}
                       result={totals.lines[i] ?? null}
                       lastRatePaise={lines?.[i]?.product_id ? (lastRates[String(lines[i].product_id)] ?? null) : null}
+                      tracksBatches={!!lines?.[i]?.product_id && !!batchTracked[String(lines[i].product_id)]}
                       showAllErrors={checkedItems}
                       onRemove={() => removeLine(i)}
                     />
