@@ -24,6 +24,7 @@ import {
   type SettleResult,
 } from "./sale";
 import { settleOrderBillSchema, type SettleOrderBillData } from "./schema";
+import { channelSettleSchema } from "@/lib/channels/schema";
 
 /**
  * Taking payment for one bill of a restaurant order (docs/RESTAURANTS.md §1,
@@ -232,7 +233,8 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
   const parsed = saleInputSchema.safeParse(input);
   if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? "Please check the bill");
 
-  const posted = await postInvoice(ctx, parsed.data, "pos_online");
+  // An app order (section 9(5)): the app pays the GST on its food lines (lib/channels).
+  const posted = await postInvoice(ctx, parsed.data, "pos_online", { operatorTaxedLines: bill.operatorTaxed });
   if (!posted.ok) {
     throw new ActionError(settleErrorMessage(posted.code, posted.message, { limitPercent: discountLimit }));
   }
@@ -324,4 +326,42 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
  */
 export async function settleOrderBillAction(input: unknown): Promise<ActionResult<SettleResult>> {
   return runAction(settleOrderBillSchema, input, { perm: "sales.create" }, settle);
+}
+
+/**
+ * Close an app order (Swiggy, Zomato…: lib/channels). The app collects from the guest and
+ * pays the restaurant later, so the bill is paid by bank transfer with the app and its order
+ * number as the reference; the payout screen checks the money when it arrives. One tap.
+ */
+export async function settleChannelOrderAction(input: unknown): Promise<ActionResult<SettleResult>> {
+  return runAction(channelSettleSchema, input, { perm: "sales.create" }, async (data, ctx) => {
+    const { data: row, error } = await ctx.supabase
+      .from("orders")
+      .select("sales_channel_id, channel_order_ref, channel:sales_channels!sales_channel_id(name)")
+      .eq("business_id", ctx.business.id)
+      .eq("id", data.order_id)
+      .maybeSingle();
+    if (error) throw new ActionError("Could not load the order. Please try again.");
+    const order = row as { sales_channel_id: string | null; channel_order_ref: string | null; channel: { name: string } | null } | null;
+    if (!order?.sales_channel_id) throw new ActionError("This is not an app order. Take the payment on the bill screen.");
+    const app = order.channel?.name ?? "App";
+    const reference = `${app} order${order.channel_order_ref ? ` ${order.channel_order_ref}` : ""}`.slice(0, 100);
+    const payments = (data.expected_total_paise > 0
+      ? [{ mode: "bank_transfer", amount_paise: data.expected_total_paise, reference }]
+      : []) as unknown as SettleOrderBillData["payments"];
+    return settle(
+      {
+        order_id: data.order_id,
+        bill_no: data.bill_no,
+        expected_total_paise: data.expected_total_paise,
+        payments,
+        customer: { name: null, phone: null },
+        email: null,
+        notify: { whatsapp: false, email: false },
+        whatsapp_opt_in: false,
+        marketing_opt_in: false,
+      },
+      ctx,
+    );
+  });
 }

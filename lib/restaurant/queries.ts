@@ -43,7 +43,11 @@ const ORDER_COLUMNS =
   "id, business_id, outlet_id, order_date, order_no, order_type, channel, status, table_id, guests, customer_id, " +
   "customer_name, customer_phone, delivery_address, note, discount, service_charge_percent, captain_id, ready_at, " +
   "handed_over_at, billed_at, settled_at, payment_claimed_at, cancelled_at, cancelled_by, cancel_reason, public_token, " +
-  "client_uuid, created_by, created_at, updated_at";
+  "client_uuid, created_by, created_at, updated_at, " +
+  // Online orders and own delivery (lib/channels).
+  "sales_channel_id, channel_order_ref, tax_by_operator, brand_id, packing_charge_paise, delivery_charge_paise, " +
+  "expected_compensation_paise, written_off_paise, rider_id, collect_mode, pay_with_paise, dispatched_at, delivered_at, " +
+  "refused_at, rider_handover_id";
 
 const ITEM_COLUMNS =
   "id, order_id, business_id, outlet_id, product_id, name, variant_label, unit_price_paise, price_includes_tax, gst_rate, " +
@@ -106,6 +110,10 @@ function toOrder(row: Raw): OrderRow {
     guests: numOrNull(r.guests),
     discount: toDiscount(r.discount),
     service_charge_percent: num(r.service_charge_percent),
+    tax_by_operator: r.tax_by_operator === true,
+    packing_charge_paise: num(r.packing_charge_paise),
+    delivery_charge_paise: num(r.delivery_charge_paise),
+    pay_with_paise: numOrNull(r.pay_with_paise),
   };
 }
 

@@ -89,8 +89,18 @@ function safeEqualHex(a: string, b: string): boolean {
  *     the number, writes invoice + lines + payments + stock + outbox in one transaction.
  *
  * `data` must already be parsed with saleInputSchema.
+ *
+ * `opts.operatorTaxedLines` (server code only, never from the client): lines of an app
+ * order on which the app pays GST under section 9(5) (lib/restaurant/bill.ts). They must
+ * carry GST 0 and skip the "rate of this product changed" check. The database marks the
+ * lines of an app order and refuses GST on them (migration 20261219090000).
  */
-export async function postInvoice(ctx: AppContext, data: SaleData, source: InvoiceSource): Promise<PostResult> {
+export async function postInvoice(
+  ctx: AppContext,
+  data: SaleData,
+  source: InvoiceSource,
+  opts: { operatorTaxedLines?: readonly boolean[] } = {},
+): Promise<PostResult> {
   if (!ctx.can("sales.create")) {
     return { ok: false, code: "forbidden", message: "You are not allowed to create bills" };
   }
@@ -228,6 +238,9 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
       let problem: string | null = null;
       if (!taxed) {
         // Composition and unregistered sellers charge no GST: rates on the lines do not matter.
+      } else if (opts.operatorTaxedLines?.[i]) {
+        // Section 9(5): the app pays the GST on this restaurant-service line.
+        if (Number(line.gst_rate) !== 0 || Number(line.cess_rate) !== 0) problem = `Line ${i + 1}: the app pays the GST on this item. Reload the bill and try again.`;
       } else if (line.product_id) {
         const p = products.get(line.product_id);
         // An unknown product is reported by the database with a clearer message.
