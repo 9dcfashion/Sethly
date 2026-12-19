@@ -248,6 +248,7 @@ export function BillSheet({
   onOpenParked,
   onClear,
   onPay,
+  extraAction,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -265,6 +266,8 @@ export function BillSheet({
   onOpenParked: () => void;
   onClear: () => void;
   onPay: () => void;
+  /** One more button next to Hold (a shop-and-café counter's "Add to a table"). */
+  extraAction?: React.ReactNode;
 }) {
   const inset = useKeyboardInset();
   const customer = cart.customer;
@@ -362,6 +365,7 @@ export function BillSheet({
                 <PauseCircle aria-hidden /> Hold bill
               </Button>
             ) : null}
+            {!empty ? extraAction : null}
             <Button type="button" variant="outline" className="h-11 flex-1 text-base" onClick={onOpenParked}>
               <ReceiptText aria-hidden /> Held bills
               <span className="tabular inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-muted px-1.5 text-sm">{parkedCount}</span>

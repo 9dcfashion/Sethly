@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Search, UtensilsCrossed, X } from "lucide-react";
+import { ScanBarcode, Search, UtensilsCrossed, X } from "lucide-react";
 import { VegMark } from "@/components/restaurant/veg-mark";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ export function MenuPicker({
   blocked,
   canManageMenu,
   onPick,
+  shelf,
 }: {
   categories: MenuCategory[];
   /** Dish id → how many the order holds (shown as a badge). */
@@ -31,6 +32,17 @@ export function MenuPicker({
   blocked: string | null;
   canManageMenu: boolean;
   onPick: (dish: MenuDish) => void;
+  /**
+   * Shelf goods on a shop-and-café counter (components/both/use-shelf.tsx): the search also
+   * finds packed goods, Enter adds a scanned barcode, and the scan button opens the camera.
+   */
+  shelf?: {
+    count: (query: string) => number;
+    results: (query: string) => React.ReactNode;
+    /** True when the typed or scanned code added an item (the box is cleared). */
+    onEnter: (query: string) => boolean;
+    onScan: () => void;
+  };
 }) {
   const [query, setQuery] = useState("");
   const [vegOnly, setVegOnly] = useState(false);
@@ -43,8 +55,9 @@ export function MenuPicker({
   const searching = query.trim().length > 0;
   const shown = filterMenu(categories, { category: activeCategory, query, vegOnly });
   const showHeadings = searching || activeCategory === ALL_CATEGORIES;
+  const shelfCount = shelf && searching ? shelf.count(query) : 0;
 
-  if (total === 0) {
+  if (total === 0 && !shelf) {
     return (
       <div className="p-3 sm:p-4">
         <EmptyState
@@ -74,10 +87,17 @@ export function MenuPicker({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search dishes"
-              aria-label="Search dishes"
+              placeholder={shelf ? "Search dishes or shelf items, or scan" : "Search dishes"}
+              aria-label={shelf ? "Search dishes or shelf items" : "Search dishes"}
               autoComplete="off"
               enterKeyHint="search"
+              onKeyDown={(e) => {
+                // A barcode scanner types the code and presses Enter.
+                if (e.key === "Enter" && shelf && query.trim() && shelf.onEnter(query)) {
+                  e.preventDefault();
+                  setQuery("");
+                }
+              }}
               className="h-11 rounded-xl pr-10 pl-9 text-base"
             />
             {query ? (
@@ -91,6 +111,16 @@ export function MenuPicker({
               </button>
             ) : null}
           </div>
+          {shelf ? (
+            <button
+              type="button"
+              onClick={shelf.onScan}
+              aria-label="Scan a barcode with the camera"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl border bg-background outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <ScanBarcode className="size-5" aria-hidden />
+            </button>
+          ) : null}
           <button
             type="button"
             aria-pressed={vegOnly}
@@ -120,10 +150,12 @@ export function MenuPicker({
       </div>
 
       <div className={cn("@container min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-3", blocked && "opacity-60")}>
-        {shown.length === 0 ? (
+        {total === 0 && !searching ? (
+          <EmptyState icon={UtensilsCrossed} title="No dishes on the menu yet" description="Search or scan shelf items above." className="bg-card" />
+        ) : shown.length === 0 && shelfCount === 0 ? (
           <EmptyState
             icon={Search}
-            title={searching ? `No dishes match "${query.trim()}"` : "No veg dishes here"}
+            title={searching ? `No ${shelf ? "dishes or shelf items" : "dishes"} match "${query.trim()}"` : "No veg dishes here"}
             description={vegOnly ? "Veg only is on. Turn it off to see every dish." : "Check the spelling, or try part of the name."}
             action={
               <Button variant="outline" size="lg" onClick={() => (searching ? setQuery("") : setVegOnly(false))}>
@@ -144,6 +176,7 @@ export function MenuPicker({
                 </div>
               </section>
             ))}
+            {shelf && shelfCount > 0 ? shelf.results(query) : null}
           </div>
         )}
       </div>

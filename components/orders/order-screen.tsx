@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { useShelf } from "@/components/both/use-shelf";
+import { VoidQuantity, asksVoidQuantity } from "@/components/both/void-quantity";
 import { RewardsPanel } from "@/components/loyalty/rewards-panel";
 import {
   ArrowLeft,
@@ -40,6 +42,7 @@ import { canEditItems, groupOrderItems, isUnsent, mergeableLine, orderTotals, re
 import { dishIndex, dishQuantities, foodTypeIndex, formatPrice, needsChoice } from "@/lib/orders/picker";
 import { formatClock, formatElapsed, minutesSince } from "@/lib/orders/time";
 import type { FloorTarget, MergeTarget } from "@/lib/orders/types";
+import type { CatalogProduct } from "@/lib/pos/types";
 import { newClientUuid } from "@/lib/pos/uuid";
 import {
   acceptOrderAction,
@@ -67,6 +70,7 @@ import { MenuPicker } from "./menu-picker";
 import { OfflineBanner } from "./offline-banner";
 import { DetailsDialog, MergeDialog, MoveTableDialog, NoteDialog } from "./order-dialogs";
 import { OrderPanel, type PanelHandlers, type PanelState } from "./order-panel";
+import { cancelSlipUrl } from "@/components/both/cancel-slip-url";
 import { closePrintWindow, kotPrintUrl, openBlankPrintWindow, showInPrintWindow } from "./print-window";
 import { REASONS, ReasonDialog } from "./reason-dialog";
 import { useNow, useOnline } from "./use-live";
@@ -100,6 +104,9 @@ const RECENT_LINE_MS = 20_000;
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
+/** No shelf goods: an outlet that is a café only. */
+const NO_SHELF: CatalogProduct[] = [];
+
 export interface OrderScreenProps {
   detail: OrderDetail;
   menu: OrderMenu;
@@ -109,6 +116,11 @@ export interface OrderScreenProps {
   /** Name of the order's outlet when it is not the active one (live updates follow the active outlet). */
   foreignOutlet: string | null;
   can: { void: boolean; settle: boolean; manageMenu: boolean };
+  /**
+   * Shelf goods a shop-and-café counter adds to the order (packed bread, cold drinks, sweets by
+   * weight): handed over at once, never sent to the kitchen, paid on the same bill. Null elsewhere.
+   */
+  shelf?: { catalog: CatalogProduct[]; allowNegativeStock: boolean } | null;
 }
 
 /**
@@ -117,7 +129,7 @@ export interface OrderScreenProps {
  * saved in order through one queue, so fast tapping never loses a dish and
  * "Send to kitchen" / "Pay" always wait for what is still being saved.
  */
-export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, can }: OrderScreenProps) {
+export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, can, shelf }: OrderScreenProps) {
   const { order, items, kots, table } = detail;
   const router = useAppRouter();
   const online = useOnline();
@@ -134,6 +146,8 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
   const [dialog, setDialog] = useState<DialogState>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [floor, setFloor] = useState<{ tables: FloorTarget[]; orders: MergeTarget[] } | null>(null);
+  /** How many of the dish being cancelled (a part cancel goes to the kitchen as "×1 CANCELLED"). */
+  const [voidQty, setVoidQty] = useState(1);
 
   // What queued work and timers read later (after more renders).
   const live = useRef({ items, status: order.status });
@@ -158,14 +172,26 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     }
   }, [items, order.status]);
 
+  // Shelf goods (shop-and-café counter): saved through the same queue as the dishes.
+  const shelfPart = useShelf({
+    orderId: order.id,
+    catalog: shelf?.catalog ?? NO_SHELF,
+    allowNegativeStock: shelf?.allowNegativeStock ?? true,
+    items,
+    getItems: () => live.current.items,
+    enqueue,
+    refuse,
+    report: act.report,
+  });
+
   // ── What the screen shows ──────────────────────────────────────────────────
-  const visible = items.filter((i) => !hidden[i.id]);
+  const visible = items.filter((i) => !hidden[i.id] && !shelfPart.isHidden(i.id));
   const quantityOf = (item: OrderItemRow): number => {
     const d = drafts[item.id];
     return d && (d.pending || d.seen === item.updated_at) ? d.qty : item.quantity;
   };
   const shownQuantities: Record<string, number> = {};
-  for (const i of visible) shownQuantities[i.id] = quantityOf(i);
+  for (const i of visible) shownQuantities[i.id] = i.is_shelf ? shelfPart.quantityOf(i) : quantityOf(i);
 
   const grouped = groupOrderItems(visible, kots);
   const totals = orderTotals(visible, order, business, shownQuantities);
@@ -423,7 +449,10 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     },
     onRemove: remove,
     onNote: (item) => setDialog({ kind: "note", item }),
-    onVoid: (item) => setDialog({ kind: "void", item }),
+    onVoid: (item) => {
+      setVoidQty(asksVoidQuantity(item.quantity) ? 1 : item.quantity);
+      setDialog({ kind: "void", item });
+    },
     onComp: (item) => setDialog({ kind: "comp", item }),
     onUncomp: (item) =>
       act.run(() => compOrderItemAction({ item_id: item.id, comp: false }), {
@@ -564,6 +593,10 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     kotPrintHref: (kotId) => kotPrintUrl(order.id, kotId),
     // Reward points of the order's guest (give a reward before the bill). The panel shows
     // nothing while points are off for the business.
+    // Shelf lines show on every order that has them (also once it is paid).
+    shelfSection: shelfPart.renderSection(editable && !sending),
+    shelfCount: shelfPart.lineCount,
+    shelfQuantity: shelfPart.quantity,
     rewards:
       status === "open" || status === "billed" ? (
         <RewardsPanel orderId={order.id} customerId={order.customer_id} paidBills={detail.bills.filter((b) => !!b.invoice_id).length} />
@@ -691,7 +724,14 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
       {showPicker ? (
         <div className="flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
-            <MenuPicker categories={menu.categories} quantities={quantities} blocked={blocked} canManageMenu={can.manageMenu} onPick={pick} />
+            <MenuPicker
+              categories={menu.categories}
+              quantities={quantities}
+              blocked={blocked}
+              canManageMenu={can.manageMenu}
+              onPick={pick}
+              shelf={shelf ? shelfPart.pickerFor(blocked) : undefined}
+            />
           </div>
           <aside aria-label="Order" className="hidden w-[340px] shrink-0 flex-col border-l bg-background md:flex lg:w-[400px]">
             <OrderPanel state={panelState} handlers={handlers} />
@@ -745,6 +785,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
 
       {/* ── Dialogs ── */}
       <DishDialog dish={dish} groups={menu.modifier_groups} onOpenChange={(open) => !open && setDish(null)} onAdd={addEntry} />
+      {shelf ? shelfPart.dialogs : null}
       <NoteDialog
         item={dialog?.kind === "note" ? dialog.item : null}
         currentNote={dialog?.kind === "note" ? (visible.find((i) => i.id === dialog.item.id)?.note ?? dialog.item.note) : null}
@@ -767,7 +808,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
         }
         title={
           reasonDialog?.kind === "void"
-            ? `Cancel ${formatQty(reasonDialog.item.quantity)} × ${itemDisplayName(reasonDialog.item)}?`
+            ? `Cancel ${formatQty(voidQty)} × ${itemDisplayName(reasonDialog.item)}?`
             : reasonDialog?.kind === "comp"
               ? `Give ${itemDisplayName(reasonDialog.item)} free?`
               : reasonDialog?.kind === "reject"
@@ -776,7 +817,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
         }
         description={
           reasonDialog?.kind === "void"
-            ? "The kitchen stops making it and it comes off the bill. The owner sees who cancelled it and why."
+            ? "The kitchen sees it struck through as cancelled, and it comes off the bill. The owner sees who cancelled it and why."
             : reasonDialog?.kind === "comp"
               ? "It stays on the bill at ₹0. The owner sees who gave it free and why."
               : reasonDialog?.kind === "reject"
@@ -796,10 +837,17 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
           if (!reasonDialog) return;
           if (reasonDialog.kind === "void") {
             const item = reasonDialog.item;
-            act.run(() => voidOrderItemAction({ item_id: item.id, reason }), {
-              success: `${itemDisplayName(item)} cancelled`,
+            const part = voidQty < item.quantity;
+            // A cancel slip for the kitchen printer, opened inside the tap so the browser allows it.
+            const win = kotPrint && item.kot_id ? openBlankPrintWindow("Preparing the cancel slip…") : null;
+            act.run(() => voidOrderItemAction({ item_id: item.id, reason, quantity: part ? String(voidQty) : null }), {
+              success: `${part ? `${formatQty(voidQty)} × ` : ""}${itemDisplayName(item)} cancelled. The kitchen sees it.`,
               context: "item",
-              onSuccess: closeDialog,
+              onSuccess: (data) => {
+                closeDialog();
+                if (win) showInPrintWindow(win, cancelSlipUrl(order.id, data.void_item_id), (url) => router.push(url), "cancel slip");
+              },
+              onError: () => closePrintWindow(win),
             });
           } else if (reasonDialog.kind === "comp") {
             const item = reasonDialog.item;
@@ -820,7 +868,12 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
             });
           }
         }}
-      />
+      >
+        {/* Cancelling part of a line: "1 of 2 cappuccinos". */}
+        {reasonDialog?.kind === "void" && asksVoidQuantity(reasonDialog.item.quantity) ? (
+          <VoidQuantity value={voidQty} max={reasonDialog.item.quantity} onChange={setVoidQty} />
+        ) : null}
+      </ReasonDialog>
       <MoveTableDialog
         open={dialog?.kind === "move"}
         onOpenChange={(open) => !open && closeDialog()}

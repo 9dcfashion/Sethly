@@ -131,6 +131,10 @@ export interface OrderItemRow {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** Shelf goods taken at the counter: handed over, never on a KOT (migration 20261219010000). */
+  is_shelf?: boolean;
+  /** A cancelled dish the kitchen has seen as cancelled (null = still on the kitchen screen). */
+  void_seen_at?: string | null;
 }
 
 export interface KotRow {

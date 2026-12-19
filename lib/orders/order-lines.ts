@@ -33,6 +33,8 @@ export interface GroupedItems {
   dropped: OrderItemRow[];
   /** Lines voided one by one after the KOT (not by cancelling the whole order). */
   voidCount: number;
+  /** Shelf goods taken at the counter (never on a KOT), not cancelled. */
+  shelf: OrderItemRow[];
 }
 
 /** Group an order's items for the panel. `kots` comes oldest first from loadOrder. */
@@ -41,10 +43,15 @@ export function groupOrderItems(items: readonly OrderItemRow[], kots: readonly K
   const byKot = new Map<string, OrderItemRow[]>();
   const orphans: OrderItemRow[] = [];
   const dropped: OrderItemRow[] = [];
+  const shelf: OrderItemRow[] = [];
   let voidCount = 0;
   const known = new Set(kots.map((k) => k.id));
 
   for (const item of items) {
+    if (item.is_shelf) {
+      if (item.status !== "void") shelf.push(item);
+      continue;
+    }
     if (isUnsent(item)) {
       unsent.push(item);
       continue;
@@ -65,7 +72,7 @@ export function groupOrderItems(items: readonly OrderItemRow[], kots: readonly K
 
   const groups: KotGroup[] = kots.filter((k) => byKot.has(k.id)).map((k) => ({ kot: k, items: byKot.get(k.id)! }));
   if (orphans.length > 0) groups.unshift({ kot: null, items: orphans });
-  return { unsent, kots: groups, dropped, voidCount };
+  return { unsent, kots: groups, dropped, voidCount, shelf };
 }
 
 /** The status new lines get on this order (`add_order_items`). */

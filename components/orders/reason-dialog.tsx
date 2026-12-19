@@ -31,6 +31,7 @@ export function ReasonDialog({
   presets,
   pending,
   onConfirm,
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -41,6 +42,8 @@ export function ReasonDialog({
   presets: readonly string[];
   pending: boolean;
   onConfirm: (reason: string) => void;
+  /** Extra controls above the reasons (how many to cancel). */
+  children?: React.ReactNode;
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
@@ -56,7 +59,9 @@ export function ReasonDialog({
             pending={pending}
             onCancel={() => onOpenChange(false)}
             onConfirm={onConfirm}
-          />
+          >
+            {children}
+          </ReasonForm>
         ) : null}
       </DialogContent>
     </Dialog>
@@ -72,6 +77,7 @@ function ReasonForm({
   pending,
   onCancel,
   onConfirm,
+  children,
 }: {
   title: string;
   description?: React.ReactNode;
@@ -81,6 +87,7 @@ function ReasonForm({
   pending: boolean;
   onCancel: () => void;
   onConfirm: (reason: string) => void;
+  children?: React.ReactNode;
 }) {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +112,7 @@ function ReasonForm({
         <DialogTitle>{title}</DialogTitle>
         {description ? <DialogDescription>{description}</DialogDescription> : null}
       </DialogHeader>
+      {children}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Common reasons">
         {presets.map((p) => (
           <button

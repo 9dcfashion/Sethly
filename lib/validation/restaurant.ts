@@ -181,7 +181,12 @@ export const updateOrderItemSchema = z.object({
 
 export const removeOrderItemSchema = z.object({ item_id: uuid });
 
-export const voidOrderItemSchema = z.object({ item_id: uuid, reason: reasonText });
+export const voidOrderItemSchema = z.object({
+  item_id: uuid,
+  reason: reasonText,
+  /** Cancel only this many ("1 of 2 cappuccinos"). Unset = the whole line. */
+  quantity: orderQuantity.nullish().transform((v) => v ?? null),
+});
 
 export const compOrderItemSchema = z
   .object({

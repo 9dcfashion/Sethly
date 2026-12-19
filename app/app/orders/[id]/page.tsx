@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
+import { navModeOf } from "@/components/app/nav";
 import { OrderScreen } from "@/components/orders/order-screen";
 import { requirePage } from "@/lib/auth/context";
+import { loadShelfCatalog } from "@/lib/both/load";
 import { loadOrder, loadOrderMenu } from "@/lib/restaurant/queries";
 
 export const metadata = { title: "Order" };
@@ -18,7 +20,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const { order } = detail;
   const orderOutlet = ctx.outlets.find((o) => o.id === order.outlet_id);
   if (!orderOutlet) notFound();
-  const menu = activeMenu && order.outlet_id === activeId ? activeMenu : await loadOrderMenu(ctx, order.outlet_id);
+  // A shop-and-café counter also sells shelf goods on the order (one bill, one payment).
+  const both = navModeOf(ctx.business.business_type, orderOutlet.kind) === "both";
+  const running = order.status === "open" || order.status === "billed" || order.status === "pending";
+  const [menu, shelf] = await Promise.all([
+    activeMenu && order.outlet_id === activeId ? activeMenu : loadOrderMenu(ctx, order.outlet_id),
+    both && running ? loadShelfCatalog(ctx, order.outlet_id) : null,
+  ]);
 
   return (
     <OrderScreen
@@ -30,6 +38,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       kotPrint={orderOutlet.kot_print_enabled}
       foreignOutlet={ctx.outlet && ctx.outlet.id !== order.outlet_id ? orderOutlet.name : null}
       can={{ void: ctx.can("orders.void"), settle: ctx.can("sales.create"), manageMenu: ctx.can("menu.manage") }}
+      shelf={shelf ? { catalog: shelf, allowNegativeStock: ctx.business.allow_negative_stock } : null}
     />
   );
 }

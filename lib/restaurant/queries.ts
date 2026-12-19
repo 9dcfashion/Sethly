@@ -48,12 +48,13 @@ const ORDER_COLUMNS =
 const ITEM_COLUMNS =
   "id, order_id, business_id, outlet_id, product_id, name, variant_label, unit_price_paise, price_includes_tax, gst_rate, " +
   "cess_rate, hsn_code, unit_code, quantity, modifiers, note, station_id, status, kot_id, bill_no, is_comp, comp_reason, " +
-  "void_reason, voided_by, voided_at, sent_at, ready_at, served_at, client_uuid, created_by, created_at, updated_at";
+  "void_reason, voided_by, voided_at, sent_at, ready_at, served_at, client_uuid, created_by, created_at, updated_at, " +
+  "is_shelf, void_seen_at";
 
 /** What a running total needs (see BillItem). */
 const BILL_ITEM_COLUMNS =
   "id, product_id, name, variant_label, unit_price_paise, price_includes_tax, gst_rate, cess_rate, hsn_code, unit_code, " +
-  "quantity, modifiers, status, bill_no, is_comp, created_at";
+  "quantity, modifiers, status, bill_no, is_comp, created_at, is_shelf";
 
 const KOT_COLUMNS = "id, business_id, outlet_id, order_id, kot_date, kot_no, created_by, created_at, printed_at";
 const BILL_COLUMNS = "id, business_id, outlet_id, order_id, bill_no, client_uuid, invoice_id, created_at, updated_at";
@@ -118,6 +119,8 @@ function toItem(row: Raw): OrderItemRow {
     quantity: num(r.quantity),
     modifiers: toModifiers(r.modifiers),
     bill_no: num(r.bill_no) || 1,
+    is_shelf: r.is_shelf === true,
+    void_seen_at: r.void_seen_at ?? null,
   };
 }
 
@@ -146,6 +149,7 @@ function toBillItem(row: Raw): BillItem & { created_at: string } {
     status: row.status as ItemStatus,
     bill_no: num(row.bill_no) || 1,
     is_comp: row.is_comp === true,
+    is_shelf: row.is_shelf === true,
     created_at: String(row.created_at ?? ""),
   };
 }

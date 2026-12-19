@@ -56,6 +56,8 @@ export interface BillItem {
   status: ItemStatus;
   bill_no: number;
   is_comp: boolean;
+  /** Shelf goods taken at the counter: own HSN and rate, no service charge on them. */
+  is_shelf?: boolean;
 }
 
 /** One invoice line, shaped for `saleInputSchema.lines` (a `SaleLineInput`). */
@@ -380,11 +382,13 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
     lines[i].discount_paise = share;
   });
 
-  // ── Service charge on the discounted taxable food value ──
+  // ── Service charge on the discounted taxable food value (shelf goods are not served: none on them) ──
   let serviceChargePaise = 0;
   const servicePercent = toPercent(opts.serviceChargePercent);
-  if (servicePercent > 0 && subtotalPaise > 0) {
-    const food = computeInvoice({ lines: engineLines(lines), chargeTax, isInterState, roundOff: false });
+  const shelfIds = new Set(selected.filter((i) => i.is_shelf).map((i) => i.id));
+  const foodLines = lines.filter((_, i) => !shelfIds.has(sources[i].itemId ?? ""));
+  if (servicePercent > 0 && subtotalPaise > 0 && foodLines.length > 0) {
+    const food = computeInvoice({ lines: engineLines(foodLines), chargeTax, isInterState, roundOff: false });
     serviceChargePaise = percentOf(food.taxablePaise, servicePercent);
     if (serviceChargePaise > 0) {
       lines.push(
@@ -393,7 +397,7 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
             description: `Service charge (${percentLabel(servicePercent)}%)`,
             quantity: "1",
             unitPricePaise: serviceChargePaise,
-            gstRate: toNumber(opts.serviceChargeGstRate ?? serviceChargeGstRateFor(selected)),
+            gstRate: toNumber(opts.serviceChargeGstRate ?? serviceChargeGstRateFor(selected.filter((i) => !i.is_shelf))),
             priceIncludesTax: false,
             hsnCode: SERVICE_CHARGE_SAC,
             unitCode: MANUAL_LINE_UNIT,

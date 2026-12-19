@@ -80,6 +80,11 @@ export interface PanelState {
   kotPrintHref: (kotId: string) => string;
   /** Shown under the dishes (the guest's reward points); renders nothing when empty. */
   rewards?: React.ReactNode;
+  /** Shelf goods on a shop-and-café counter (components/both/shelf-lines.tsx), above the KOTs. */
+  shelfSection?: React.ReactNode;
+  /** Shelf lines on the order (and on their way), and how many items they hold. */
+  shelfCount?: number;
+  shelfQuantity?: number;
 }
 
 /** The order itself: lines not sent yet, lines by KOT, totals and the main buttons. */
@@ -89,11 +94,12 @@ export function OrderPanel({ state, handlers, onClose }: { state: PanelState; ha
   const unsentHeading = useId();
   const closed = order.status === "settled" || order.status === "cancelled";
   const lineActions = state.canVoid && (order.status === "open" || order.status === "billed");
-  const empty = grouped.unsent.length === 0 && grouped.kots.length === 0 && grouped.dropped.length === 0 && state.adding.length === 0;
+  const empty =
+    grouped.unsent.length === 0 && grouped.kots.length === 0 && grouped.dropped.length === 0 && state.adding.length === 0 && !state.shelfCount;
   const pending = order.status === "pending";
   const dishCount = [...grouped.unsent, ...grouped.kots.flatMap((g) => g.items)]
     .filter((i) => i.status !== "void")
-    .reduce((sum, i) => sum + state.quantityOf(i), 0);
+    .reduce((sum, i) => sum + state.quantityOf(i), state.shelfQuantity ?? 0);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -159,6 +165,8 @@ export function OrderPanel({ state, handlers, onClose }: { state: PanelState; ha
             </ul>
           </section>
         ) : null}
+
+        {state.shelfSection}
 
         {grouped.kots.map((group) => (
           <section key={group.kot?.id ?? "earlier"} className="mb-4" aria-label={group.kot ? `KOT ${group.kot.kot_no}` : "Earlier items"}>
@@ -410,6 +418,9 @@ function SentLine({
         {item.note ? <p className="text-xs font-medium text-[#b85f00]">Note: {item.note}</p> : null}
         {item.is_comp ? <p className="text-xs font-medium text-emerald-700">Free{item.comp_reason ? `: ${item.comp_reason}` : ""}</p> : null}
         {voided && item.void_reason && !isOrderLevelVoid(item) ? <p className="text-xs text-red-700">Cancelled: {item.void_reason}</p> : null}
+        {voided && !item.served_at && item.void_seen_at !== undefined ? (
+          <p className="text-xs text-muted-foreground">{item.void_seen_at ? "The kitchen has seen it" : "Shown as cancelled in the kitchen until they tap Seen"}</p>
+        ) : null}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
         <StatusBadge label={status.label} tone={status.tone} />

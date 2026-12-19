@@ -1,4 +1,5 @@
-import { Gift } from "lucide-react";
+import { Gift, Package } from "lucide-react";
+import { formatRate } from "@/lib/gst";
 import { VegMark } from "@/components/restaurant/veg-mark";
 import { formatINR, formatQty } from "@/lib/money";
 import type { OrderBill } from "@/lib/restaurant/bill";
@@ -81,6 +82,8 @@ export function BillPreview({
 }) {
   const lines = billDisplayLines(bill, items);
   const b = billBreakdown(bill);
+  // Shelf goods (shop-and-café counter) keep their own GST rate: say so on the line.
+  const shelfRate = new Map(items.filter((i) => i.is_shelf).map((i) => [i.id, i.gst_rate]));
 
   return (
     <section className={cn("overflow-hidden rounded-xl border bg-card", className)} aria-label="Bill">
@@ -100,6 +103,12 @@ export function BillPreview({
                   </p>
                   {line.freeAddons.length > 0 ? <p className="text-xs text-muted-foreground">{line.freeAddons.join(", ")}</p> : null}
                   {line.note ? <p className="text-xs text-muted-foreground italic">“{line.note}”</p> : null}
+                  {shelfRate.has(line.itemId) ? (
+                    <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      <Package className="size-3.5" aria-hidden />
+                      From the shelf · GST {formatRate(shelfRate.get(line.itemId) ?? 0)}
+                    </p>
+                  ) : null}
                   {line.free ? (
                     <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
                       <Gift className="size-3.5" aria-hidden />
@@ -172,6 +181,9 @@ export function BillPreview({
                 : ` (CGST ${formatINR(b.cgstPaise)} + SGST ${formatINR(b.sgstPaise)})`}
               {b.taxIncludedPaise > 0 ? ". Menu prices already include GST." : "."}
             </p>
+          ) : null}
+          {b.rates.length > 1 ? (
+            <p className="tabular">GST by rate: {b.rates.map((r) => `${formatRate(r.gstRate)} ${formatINR(r.cgstPaise + r.sgstPaise + r.igstPaise + r.cessPaise)}`).join(" · ")}</p>
           ) : null}
           {b.compCount > 0 ? (
             <p className="tabular">

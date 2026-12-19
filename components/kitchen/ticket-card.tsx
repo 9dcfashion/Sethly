@@ -1,15 +1,17 @@
 "use client";
 
-import { AlarmClock, Check, CheckCheck, Flame, MessageSquareWarning, PackageCheck, Undo2 } from "lucide-react";
+import { AlarmClock, Ban, Check, CheckCheck, Eye, Flame, MessageSquareWarning, PackageCheck, Undo2 } from "lucide-react";
 import { VegMark } from "@/components/restaurant/veg-mark";
 import {
   bumpItemIds,
+  cancelledItemIds,
   formatElapsed,
   guestFirstName,
   splitItemName,
   ticketElapsedMs,
   ticketReadyAt,
   timerTone,
+  type KdsCancelledItem,
   type KdsItem,
   type KdsTicket,
   type TimerTone,
@@ -117,6 +119,34 @@ function ItemRow({ item, onTap }: { item: KdsItem; onTap: (item: KdsItem) => voi
   );
 }
 
+/** A dish cancelled after the kitchen got it: struck through, in red, with the reason, until "Seen". */
+function CancelledRow({ item }: { item: KdsCancelledItem }) {
+  const { name, size } = splitItemName(item);
+  const qty = formatQty(item.quantity);
+  return (
+    <li className="flex min-h-16 items-start gap-3 border-l-8 border-l-red-600 bg-red-50 px-3 py-2.5 text-red-950">
+      <span className="tabular min-w-11 text-2xl leading-tight font-black line-through decoration-2">{qty}×</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <VegMark type={item.food_type} size="md" />
+          <span className="text-xl leading-snug font-bold break-words line-through decoration-2">{name}</span>
+          {size ? (
+            <span className="rounded-md bg-red-900 px-2 py-0.5 text-sm font-extrabold tracking-wide text-white uppercase line-through">{size}</span>
+          ) : null}
+        </span>
+        {item.modifiers.length > 0 ? (
+          <span className="mt-0.5 block text-base leading-snug font-semibold line-through">{item.modifiers.map((m) => `+ ${m}`).join(", ")}</span>
+        ) : null}
+        {item.reason ? <span className="mt-1 block text-base leading-snug font-bold">{item.reason}</span> : null}
+      </span>
+      <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-xs font-black text-white uppercase">
+        <Ban className="size-3.5" aria-hidden />
+        Cancelled
+      </span>
+    </li>
+  );
+}
+
 /** One KOT on the board: tap an item to move it along, "All ready" to finish the ticket. */
 export function TicketCard({
   ticket,
@@ -125,6 +155,7 @@ export function TicketCard({
   fresh,
   onItemTap,
   onBump,
+  onSeen,
 }: {
   ticket: KdsTicket;
   now: number;
@@ -133,11 +164,15 @@ export function TicketCard({
   fresh: boolean;
   onItemTap: (item: KdsItem) => void;
   onBump: (ticket: KdsTicket) => void;
+  /** The cook saw the cancelled dishes of this ticket. */
+  onSeen?: (ticket: KdsTicket) => void;
 }) {
   const elapsed = ticketElapsedMs(ticket, now);
   const tone = timerTone(elapsed, alertMinutes);
   const toBump = bumpItemIds(ticket).length;
   const title = orderTitle(ticket);
+  const cancelled = ticket.cancelled ?? [];
+  const cancelCount = cancelledItemIds(ticket).length;
 
   return (
     <article
@@ -146,6 +181,7 @@ export function TicketCard({
         "flex flex-col overflow-hidden rounded-xl bg-white text-navy shadow-lg shadow-black/30",
         tone === "late" && "ring-4 ring-orange-500",
         fresh && "ring-4 ring-saffron",
+        cancelCount > 0 && "ring-4 ring-red-500",
       )}
     >
       <header className={cn("px-3 py-2.5", HEADER[tone])}>
@@ -167,6 +203,13 @@ export function TicketCard({
         </div>
       </header>
 
+      {ticket.order_cancelled ? (
+        <p className="flex items-center gap-1.5 border-b bg-red-600 px-3 py-2 text-lg leading-snug font-black text-white uppercase">
+          <Ban className="size-5 shrink-0" aria-hidden />
+          Order cancelled: stop
+        </p>
+      ) : null}
+
       {ticket.order_note ? (
         <p className="flex items-start gap-1.5 border-b bg-yellow-300 px-3 py-2 text-base leading-snug font-bold text-yellow-950">
           <MessageSquareWarning className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -175,10 +218,26 @@ export function TicketCard({
       ) : null}
 
       <ul className="divide-y divide-slate-200">
+        {cancelled.map((item) => (
+          <CancelledRow key={item.id} item={item} />
+        ))}
         {ticket.items.map((item) => (
           <ItemRow key={item.id} item={item} onTap={onItemTap} />
         ))}
       </ul>
+
+      {cancelCount > 0 && onSeen ? (
+        <div className="border-t border-slate-200 p-2">
+          <button
+            type="button"
+            onClick={() => onSeen(ticket)}
+            className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-lg bg-red-600 text-lg font-bold text-white outline-none hover:bg-red-700 focus-visible:ring-3 focus-visible:ring-saffron/70 active:translate-y-px"
+          >
+            <Eye className="size-6" aria-hidden />
+            Seen, not making {cancelCount === 1 ? "it" : "them"}
+          </button>
+        </div>
+      ) : null}
 
       {toBump > 0 ? (
         <div className="mt-auto border-t border-slate-200 p-2">

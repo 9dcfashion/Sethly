@@ -162,13 +162,28 @@ export async function removeOrderItemAction(input: unknown): Promise<ActionResul
   });
 }
 
-/** Cancel an item after its KOT went to the kitchen. Audited. */
-export async function voidOrderItemAction(input: unknown): Promise<ActionResult<null>> {
+/**
+ * Cancel an item after its KOT went to the kitchen, or only part of it (`quantity`). Audited.
+ * The kitchen screen shows the cancelled dish struck through until it taps "Seen".
+ * Returns the cancelled line (the cancel slip prints it).
+ *
+ * Seam (manager approval): every cancel after a KOT, whole or part, passes here, so a
+ * manager-PIN check for it belongs at the top of this function.
+ */
+export async function voidOrderItemAction(input: unknown): Promise<ActionResult<{ void_item_id: string }>> {
   return runAction(voidOrderItemSchema, input, { perm: "orders.void" }, async (data, ctx) => {
-    rpc(await ctx.supabase.rpc("void_order_item", { p_item_id: data.item_id, p_reason: data.reason }));
+    let voidItemId = data.item_id;
+    if (data.quantity) {
+      const result = rpc(
+        await ctx.supabase.rpc("void_order_item_part", { p_item_id: data.item_id, p_quantity: Number(data.quantity), p_reason: data.reason }),
+      ) as { void_item_id?: string } | null;
+      if (result?.void_item_id) voidItemId = result.void_item_id;
+    } else {
+      rpc(await ctx.supabase.rpc("void_order_item", { p_item_id: data.item_id, p_reason: data.reason }));
+    }
     refreshOrders();
     refreshKitchen();
-    return null;
+    return { void_item_id: voidItemId };
   });
 }
 

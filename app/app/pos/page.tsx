@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import Link from "next/link";
 import { PackageSearch, Settings, Store } from "lucide-react";
+import { navModeOf } from "@/components/app/nav";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import { requirePage } from "@/lib/auth/context";
@@ -187,6 +188,10 @@ export default async function PosPage() {
       settings={settings}
       scope={{ businessId: ctx.business.id, outletId: outlet.id }}
       seller={seller}
+      // A shop-and-café counter: a guest's packed goods can join their table's bill (one payment).
+      toOrder={
+        navModeOf(ctx.business.business_type, outlet.kind) === "both" && ctx.can("orders.take") ? { canSettle: ctx.can("sales.create") } : null
+      }
     />
   );
 }

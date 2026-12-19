@@ -7,9 +7,12 @@ import { Ban, ChefHat, CircleCheckBig, Tv } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
+import { ackKitchenCancelsAction } from "@/lib/both/actions";
 import {
+  applyCancelSeen,
   applyItemStatus,
   bumpItemIds,
+  cancelledItemIds,
   nextItemStatus,
   orderReadyItemIds,
   readyItemIds,
@@ -18,6 +21,7 @@ import {
   ticketElapsedMs,
   ticketsForStation,
   timerTone,
+  unseenCancelIds,
   unseenTicketIds,
   type KdsItem,
   type KdsStation,
@@ -47,6 +51,12 @@ interface StatusChange {
   ids: string[];
   status: SettableItemStatus;
   at: string;
+}
+
+/** The cook tapped "Seen" on cancelled dishes. */
+interface SeenChange {
+  ids: string[];
+  status: "seen";
 }
 
 /** Change one query parameter without a server round trip (Next keeps useSearchParams in step). */
@@ -108,13 +118,14 @@ export function KitchenBoard({ businessId, outlet, outlets, tickets, serverNow, 
   useWakeLock();
   const { live } = useOutletLive({ outletId: outlet.id, tables: LIVE_TABLES, onChange: () => router.refresh() });
 
-  const [board, applyChange] = useOptimistic(tickets, (state: KdsTicket[], change: StatusChange) =>
-    applyItemStatus(state, change.ids, change.status, change.at),
+  const [board, applyChange] = useOptimistic(tickets, (state: KdsTicket[], change: StatusChange | SeenChange) =>
+    change.status === "seen" ? applyCancelSeen(state, change.ids) : applyItemStatus(state, change.ids, change.status, change.at),
   );
   const { run } = useAction();
   const [panelOpen, setPanelOpen] = useState(soldOut.open);
   const flashRef = useRef<HTMLDivElement>(null);
   const seenRef = useRef<Set<string> | null>(null);
+  const seenCancelsRef = useRef<Set<string> | null>(null);
 
   // No station in the link: open the one this device used last.
   useEffect(() => {
@@ -141,6 +152,14 @@ export function KitchenBoard({ businessId, outlet, outlets, tickets, serverNow, 
     const fresh = new Set(unseenTicketIds(seen, tickets));
     if (fresh.size === 0) return;
     if (ticketsForStation(tickets, station, stations).some((t) => fresh.has(t.kot_id) && !t.all_ready)) announce();
+  }, [tickets, station, stations]);
+
+  // A dish cancelled after the kitchen got it (for this station): chime and flash, so the cook stops.
+  useEffect(() => {
+    const seen = seenCancelsRef.current;
+    seenCancelsRef.current = new Set(tickets.flatMap((t) => cancelledItemIds(t)));
+    if (!seen) return;
+    if (unseenCancelIds(seen, ticketsForStation(tickets, station, stations)).length > 0) announce();
   }, [tickets, station, stations]);
 
   function onError(error: string) {
@@ -178,6 +197,17 @@ export function KitchenBoard({ businessId, outlet, outlets, tickets, serverNow, 
     if (next) change([item.id], next);
   };
   const onBump = (ticket: KdsTicket) => change(bumpItemIds(ticket), "ready");
+  const onSeen = (ticket: KdsTicket) => {
+    const ids = cancelledItemIds(ticket);
+    if (ids.length === 0) return;
+    run(
+      () => {
+        applyChange({ ids, status: "seen" });
+        return ackKitchenCancelsAction({ item_ids: ids });
+      },
+      { silentError: true, onError },
+    );
+  };
   const onRecall = (ticket: KdsTicket) => change(readyItemIds(ticket), "preparing", `${orderTitle(ticket)} is back on the board`);
 
   /** A token order with nothing else of it still cooking anywhere in the kitchen. */
@@ -272,6 +302,7 @@ export function KitchenBoard({ businessId, outlet, outlets, tickets, serverNow, 
                   fresh={now > 0 && now - Date.parse(ticket.created_at) < FRESH_MS}
                   onItemTap={onItemTap}
                   onBump={onBump}
+                  onSeen={onSeen}
                 />
               ))}
             </div>

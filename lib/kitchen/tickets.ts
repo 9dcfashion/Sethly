@@ -16,6 +16,39 @@ export interface KdsItem extends KitchenTicketItem {
 /** One KOT on the kitchen screen (see `KitchenTicket`), items with veg marks. */
 export interface KdsTicket extends Omit<KitchenTicket, "items"> {
   items: KdsItem[];
+  /**
+   * Dishes of this KOT cancelled after the kitchen got them, not yet marked "Seen":
+   * shown struck through with the reason so the cook stops (lib/both/cancels.ts).
+   */
+  cancelled?: KdsCancelledItem[];
+  /** The whole order was cancelled. */
+  order_cancelled?: boolean;
+}
+
+/** A dish the kitchen had that was cancelled (or cut down: the cancelled part is its own line). */
+export interface KdsCancelledItem {
+  id: string;
+  name: string;
+  variant_label: string | null;
+  quantity: number;
+  unit_code: string;
+  modifiers: string[];
+  note: string | null;
+  station_id: string | null;
+  /** Why it was cancelled ("Guest changed their mind"), without the "Order cancelled:" prefix. */
+  reason: string | null;
+  voided_at: string | null;
+  food_type: FoodType | null;
+}
+
+/** The ticket has cancelled dishes the kitchen has not marked "Seen". */
+export function hasCancels(ticket: Pick<KdsTicket, "cancelled">): boolean {
+  return (ticket.cancelled?.length ?? 0) > 0;
+}
+
+/** Ids of the cancelled dishes on a ticket (what "Seen" marks). */
+export function cancelledItemIds(ticket: Pick<KdsTicket, "cancelled">): string[] {
+  return (ticket.cancelled ?? []).map((i) => i.id);
 }
 
 export interface KdsStation {
@@ -94,13 +127,14 @@ export function ticketsForStation<T extends KdsTicket>(
 ): T[] {
   if (!stationId) return [...tickets];
   const known = stations ? new Set(stations.map((s) => s.id)) : null;
-  const forStation = (i: KdsItem) =>
+  const forStation = (i: Pick<KdsItem, "station_id">) =>
     i.station_id === stationId || i.station_id === null || (known !== null && !known.has(i.station_id));
   const out: T[] = [];
   for (const ticket of tickets) {
     const items = ticket.items.filter(forStation);
-    if (items.length === 0) continue;
-    out.push({ ...ticket, items, all_ready: items.every((i) => i.status === "ready") });
+    const cancelled = (ticket.cancelled ?? []).filter(forStation);
+    if (items.length === 0 && cancelled.length === 0) continue;
+    out.push({ ...ticket, items, cancelled, all_ready: items.length > 0 && items.every((i) => i.status === "ready") });
   }
   return out;
 }
@@ -115,8 +149,9 @@ export function splitTickets<T extends KdsTicket>(tickets: readonly T[]): { cook
   const cooking: T[] = [];
   const ready: T[] = [];
   for (const ticket of tickets) {
-    if (ticket.items.length === 0) continue;
-    (ticket.items.every((i) => i.status === "ready") ? ready : cooking).push(ticket);
+    if (ticket.items.length === 0 && !hasCancels(ticket)) continue;
+    // A cancellation the kitchen has not seen keeps the ticket on the main board, where the cook looks.
+    (!hasCancels(ticket) && ticket.items.every((i) => i.status === "ready") ? ready : cooking).push(ticket);
   }
   cooking.sort((a, b) => compareText(a.created_at, b.created_at) || a.kot_no - b.kot_no);
   ready.sort(
@@ -183,10 +218,32 @@ export function applyItemStatus<T extends KdsTicket>(
         items.push({ ...item, status, ready_at: status === "ready" ? nowIso : null });
       }
     }
-    if (items.length === 0) continue;
-    out.push({ ...ticket, items, all_ready: items.every((i) => i.status === "ready") });
+    if (items.length === 0 && !hasCancels(ticket)) continue;
+    out.push({ ...ticket, items, all_ready: items.length > 0 && items.every((i) => i.status === "ready") });
   }
   return out;
+}
+
+/** The board after "Seen" on cancelled dishes, before the server confirms it. */
+export function applyCancelSeen<T extends KdsTicket>(tickets: readonly T[], itemIds: readonly string[]): T[] {
+  const ids = new Set(itemIds);
+  if (ids.size === 0) return [...tickets];
+  const out: T[] = [];
+  for (const ticket of tickets) {
+    if (!(ticket.cancelled ?? []).some((i) => ids.has(i.id))) {
+      out.push(ticket);
+      continue;
+    }
+    const cancelled = (ticket.cancelled ?? []).filter((i) => !ids.has(i.id));
+    if (ticket.items.length === 0 && cancelled.length === 0) continue;
+    out.push({ ...ticket, cancelled });
+  }
+  return out;
+}
+
+/** Cancelled dishes this screen has not seen before (for the chime). */
+export function unseenCancelIds(seen: ReadonlySet<string>, tickets: readonly Pick<KdsTicket, "cancelled">[]): string[] {
+  return tickets.flatMap((t) => cancelledItemIds(t)).filter((id) => !seen.has(id));
 }
 
 /** KOTs on the board that this screen has not seen before (for the new-ticket chime). */

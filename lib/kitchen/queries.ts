@@ -1,6 +1,8 @@
 import "server-only";
 import type { AppContext } from "@/lib/auth/context";
 import { addDays, istDateString } from "@/lib/dates";
+import { mergeCancels } from "@/lib/both/cancels";
+import { loadKitchenCancels } from "@/lib/both/load";
 import { loadKitchenTickets } from "@/lib/restaurant/queries";
 import { KITCHEN_ITEM_STATUSES, type FoodType, type ItemStatus, type OrderRow } from "@/lib/restaurant/types";
 import { countPickupItems, isTodaysPickup, pickupWindowStart, type PickupOrder } from "./pickup";
@@ -79,15 +81,21 @@ async function loadTicketFoodTypes(ctx: Ctx, outletId: string): Promise<Map<stri
   return marks;
 }
 
-/** Every ticket of the outlet still in the kitchen (all stations; the screen filters by station). */
+/**
+ * Every ticket of the outlet still in the kitchen (all stations; the screen filters by station),
+ * with the dishes cancelled since that the kitchen has not marked "Seen" (lib/both/cancels.ts).
+ */
 export async function loadKitchenBoard(ctx: Ctx, outletId: string): Promise<KitchenBoardData> {
-  const [tickets, marks] = await Promise.all([
+  const [tickets, marks, cancels] = await Promise.all([
     loadKitchenTickets(ctx, outletId),
     loadTicketFoodTypes(ctx, outletId).catch(() => new Map<string, FoodType | null>()),
+    loadKitchenCancels(ctx, outletId).catch(() => []),
   ]);
+  const now = Date.now();
+  const board = tickets.map((t) => ({ ...t, items: t.items.map((i) => ({ ...i, food_type: marks.get(i.id) ?? null })) }));
   return {
-    tickets: tickets.map((t) => ({ ...t, items: t.items.map((i) => ({ ...i, food_type: marks.get(i.id) ?? null })) })),
-    serverNow: Date.now(),
+    tickets: cancels.length > 0 ? mergeCancels(board, cancels, now) : board,
+    serverNow: now,
   };
 }
 

@@ -57,6 +57,7 @@ import { BillSheet, type BillSheetHandlers } from "./bill-sheet";
 import { BillSummary } from "./bill-summary";
 import { CameraScanner, type ScanOutcome } from "./camera-scanner";
 import { CartLines, lineElementId, type CartLineHandlers } from "./cart-lines";
+import { AddToOrder } from "@/components/both/add-to-order";
 import { CustomerDialog } from "./customer-dialog";
 import { DiscountDialog } from "./discount-dialog";
 import { ManualItemDialog } from "./manual-item-dialog";
@@ -102,6 +103,7 @@ export function PosScreen({
   services,
   onRefreshCatalog,
   refreshing = false,
+  toOrder = null,
 }: {
   catalog: CatalogProduct[];
   /** Changes whenever a fresh catalog arrives (stock sold since then is counted locally). */
@@ -111,6 +113,8 @@ export function PosScreen({
   services: PosServices;
   onRefreshCatalog?: () => void;
   refreshing?: boolean;
+  /** Shop-and-café counter, online: "Add to a table" moves this bill onto a running order (components/both). */
+  toOrder?: { canSettle: boolean } | null;
 }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const mobileSearchRef = useRef<HTMLInputElement>(null);
@@ -451,6 +455,20 @@ export function PosScreen({
 
   const closeDialog = (name: Exclude<DialogName, null>) => (open: boolean) => setDialog(open ? name : null);
 
+  const addToOrder = (className: string) =>
+    toOrder ? (
+      <AddToOrder
+        cart={cart}
+        outletId={ctx.outletId}
+        canSettle={toOrder.canSettle}
+        className={className}
+        onMoved={() => {
+          startNewBill();
+          setBillOpen(false);
+        }}
+      />
+    ) : null;
+
   const payButton = (className: string) => (
     <Button
       type="button"
@@ -528,6 +546,7 @@ export function PosScreen({
             <ReceiptText aria-hidden /> Held bills
             <span className="tabular inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-xs">{parkedCount}</span>
           </Button>
+          {addToOrder("")}
           <Button type="button" variant="ghost" onClick={requestClear} disabled={!dirty}>
             <Trash2 aria-hidden /> Clear <Kbd>Esc</Kbd>
           </Button>
@@ -597,6 +616,7 @@ export function PosScreen({
         onOpenParked={() => setDialog("parked")}
         onClear={requestClear}
         onPay={openPay}
+        extraAction={addToOrder("h-11 flex-1 text-base")}
       />
       <QuickPaySheet
         open={quickPayOpen}

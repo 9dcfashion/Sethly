@@ -109,6 +109,21 @@ describe("groupOrderItems", () => {
     expect(grouped.voidCount).toBe(0);
     expect(grouped.kots).toHaveLength(1);
   });
+
+  it("keeps shelf goods apart: never under a KOT, never waiting for the kitchen", () => {
+    const grouped = groupOrderItems(
+      [
+        item({ id: "dish", status: "sent", kot_id: "k1" }),
+        item({ id: "bread", status: "served", is_shelf: true }),
+        item({ id: "gone", status: "void", is_shelf: true }),
+      ],
+      [kot("k1", 1)],
+    );
+    expect(grouped.shelf.map((i) => i.id)).toEqual(["bread"]);
+    expect(grouped.kots.flatMap((g) => g.items.map((i) => i.id))).toEqual(["dish"]);
+    expect(grouped.unsent).toEqual([]);
+    expect(grouped.dropped).toEqual([]);
+  });
 });
 
 describe("mergeableLine", () => {
