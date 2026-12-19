@@ -87,7 +87,7 @@ describe("offers: tables, guards and RLS", () => {
       )
     ).id;
     const audit = await db.query<Row>(`select action from public.audit_log where entity = 'offers' and entity_id = $1`, [offerId]);
-    expect(audit.rows.map((r) => r.action)).toEqual(["offer_added"]);
+    expect(audit.rows.map((r) => r.action)).toEqual(["offer.added"]);
   });
 
   it("a cashier (billing) can read offers but not change them", async () => {

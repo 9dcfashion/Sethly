@@ -24,7 +24,8 @@ export function buildCatalogIndex(catalog: CatalogProduct[]): CatalogIndex {
   const index: CatalogIndex = { items: [], byId: new Map(), byBarcode: new Map(), bySku: new Map() };
   for (const product of catalog) {
     const item = { product, name: norm(product.name), sku: norm(product.sku), barcode: norm(product.barcode) };
-    index.items.push(item);
+    // A size of a style is found by barcode or SKU only; searching the style opens its size grid.
+    if (!product.search_hidden) index.items.push(item);
     index.byId.set(product.id, product);
     if (item.barcode && !index.byBarcode.has(item.barcode)) index.byBarcode.set(item.barcode, product);
     if (item.sku && !index.bySku.has(item.sku)) index.bySku.set(item.sku, product);

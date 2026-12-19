@@ -460,3 +460,21 @@ describe("Cashier discounts still follow the role limit with offers on the bill"
     expect(cartIssues(build(noDiscount, [[tee, 3]]), noDiscount)).toEqual([]);
   });
 });
+
+describe("Offers on a style cover all its sizes", () => {
+  it("Buy 2 Get 1 on the kurta design counts an L and two M as one group", () => {
+    const style = id();
+    const m = product({ name: "Kurta (M)", sale_price_paise: 999_00, style_id: style, search_hidden: true });
+    const l = product({ name: "Kurta (L)", sale_price_paise: 1099_00, style_id: style, search_hidden: true });
+    const b2g1 = offer({ name: "Kurtas B2G1", kind: "buy_get", buyQty: 2, getQty: 1, getPercent: 100, freeItem: "cheapest", productIds: [style] });
+    const ctx = withOffers([b2g1]);
+    const cart = build(ctx, [
+      [m, 2],
+      [l, 1],
+    ]);
+    const s = computeCart(cart, ctx);
+    // The cheapest (₹999) is free, spread over the three by price.
+    expect(s.offerDiscountPaise).toBe(999_00);
+    expect(s.totals.totalPaise).toBe(2098_00);
+  });
+});

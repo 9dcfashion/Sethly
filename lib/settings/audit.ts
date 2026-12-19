@@ -13,6 +13,8 @@ export const AUDIT_GROUPS = [
   { value: "campaign", label: "WhatsApp offers" },
   { value: "customer", label: "Customers" },
   { value: "loyalty", label: "Rewards" },
+  { value: "offer", label: "Offers" },
+  { value: "product", label: "Products" },
   { value: "series", label: "Invoice series" },
   { value: "device", label: "POS devices" },
   { value: "business", label: "Business" },
@@ -67,6 +69,13 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "loyalty.reward_removed": "Reward removed",
   "loyalty.redeemed": "Reward given on an order",
   "loyalty.points_adjusted": "Guest points adjusted",
+  "offer.added": "Offer added",
+  "offer.changed": "Offer changed",
+  "offer.removed": "Offer deleted",
+  "product.pack_size_added": "Box or pack size added",
+  "product.pack_size_changed": "Box or pack size changed",
+  "product.pack_size_removed": "Box or pack size removed",
+  "business.shop_extras_saved": "Shop extras settings changed",
 };
 
 export const ENTITY_LABELS: Readonly<Record<string, string>> = {
@@ -92,6 +101,9 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   campaigns: "WhatsApp offer",
   loyalty_programs: "Rewards settings",
   loyalty_rewards: "Reward",
+  offers: "Offer",
+  product_units: "Box or pack size",
+  retail_settings: "Shop extras settings",
 };
 
 function humanise(text: string): string {

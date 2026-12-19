@@ -132,6 +132,8 @@ create table public.offers (
 );
 
 create index offers_business_idx on public.offers (business_id) where is_active;
+create index offers_reward_product_idx on public.offers (reward_product_id) where reward_product_id is not null;
+create index offers_vendor_idx on public.offers (vendor_id) where vendor_id is not null;
 create trigger offers_set_updated_at before update on public.offers
   for each row execute function public.set_updated_at();
 
@@ -202,6 +204,8 @@ create table public.sales_invoice_offers (
 create index sales_invoice_offers_invoice_idx on public.sales_invoice_offers (invoice_id);
 create index sales_invoice_offers_offer_idx on public.sales_invoice_offers (offer_id);
 create index sales_invoice_offers_business_idx on public.sales_invoice_offers (business_id, created_at desc);
+create index sales_invoice_offers_item_idx on public.sales_invoice_offers (invoice_item_id);
+create index sales_invoice_offers_vendor_idx on public.sales_invoice_offers (vendor_id) where vendor_id is not null;
 create trigger sales_invoice_offers_immutable before update or delete on public.sales_invoice_offers
   for each row execute function public.forbid_change();
 
@@ -307,8 +311,14 @@ begin
   -- retail_settings has no id of its own: the business is the entity.
   v_id := coalesce(coalesce(v_new, v_old) ->> 'id', v_business::text)::uuid;
   perform public.write_audit(v_business, auth.uid(),
-    case tg_table_name when 'offers' then 'offer' when 'product_units' then 'product.pack_size' else 'settings.retail' end
-      || case tg_op when 'INSERT' then '_added' when 'UPDATE' then '_changed' else '_removed' end,
+    case tg_table_name || ':' || tg_op
+      when 'offers:INSERT' then 'offer.added'
+      when 'offers:UPDATE' then 'offer.changed'
+      when 'offers:DELETE' then 'offer.removed'
+      when 'product_units:INSERT' then 'product.pack_size_added'
+      when 'product_units:UPDATE' then 'product.pack_size_changed'
+      when 'product_units:DELETE' then 'product.pack_size_removed'
+      else 'business.shop_extras_saved' end,
     tg_table_name, v_id, v_old, v_new);
   return null;
 end;

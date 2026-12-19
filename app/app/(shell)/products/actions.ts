@@ -41,6 +41,10 @@ function unwrapProduct<T>(result: DbResult<T>): T {
     const text = `${result.error.message ?? ""} ${result.error.details ?? ""}`;
     if (/products_sku_uniq/.test(text)) throw new ActionError(message, { sku: [message] });
     if (/products_barcode_uniq/.test(text)) throw new ActionError(message, { barcode: [message] });
+    if (/products_scale_code_uniq/.test(text)) {
+      const scaleMessage = "Another product already uses this scale item code";
+      throw new ActionError(scaleMessage, { scale_code: [scaleMessage] });
+    }
     throw new ActionError(message);
   }
   return result.data;
@@ -116,6 +120,10 @@ export async function saveProductAction(input: unknown) {
       low_stock_threshold: data.track_inventory ? data.low_stock_threshold : null,
       is_active: data.is_active,
       image_path: data.image_path,
+      // Retail extras (20261219100000_retail_extras.sql).
+      gst_slab: data.gst_slab,
+      tare_grams: data.tare_grams,
+      scale_code: data.scale_code,
     };
 
     const warnings: string[] = [];

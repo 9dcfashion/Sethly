@@ -79,6 +79,8 @@ export interface CartLine {
   discount: Discount;
   // ── Retail extras (lib/retail). Optional, so held bills saved before them still load. ──
   categoryId?: string | null;
+  /** A size of a style: the style's product id (offers on the style cover it). */
+  styleId?: string | null;
   gstSlab?: GstSlab | null;
   /** The product's own GST rate (a slab item's gstRate is decided per piece). */
   baseGstRate?: number;
@@ -95,6 +97,8 @@ export interface CartLine {
   tareKg?: string | null;
   /** Outlet stock in the product's own unit; `stock` is this line's share when the product is on several lines. */
   ownStock?: number | null;
+  /** A slab line in the ₹2,625–₹2,950 band: the cashier discount (paise) that brings it to ₹2,625 a piece, 5 %. */
+  slabFixPaise?: number | null;
 }
 
 /** The customer on the bill. `id` is null for a walk-in whose details were only typed in. */

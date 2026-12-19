@@ -51,7 +51,16 @@ function grossOf(line: OfferLine): number {
 function inScope(offer: Offer, line: OfferLine): boolean {
   if (!line.productId) return false;
   if (offer.productIds.length === 0 && offer.categoryIds.length === 0) return true;
-  return offer.productIds.includes(line.productId) || (!!line.categoryId && offer.categoryIds.includes(line.categoryId));
+  return (
+    offer.productIds.includes(line.productId) ||
+    (!!line.styleId && offer.productIds.includes(line.styleId)) ||
+    (!!line.categoryId && offer.categoryIds.includes(line.categoryId))
+  );
+}
+
+/** A combo item: the product itself, or any size of a style. */
+function matches(line: OfferLine, productId: string): boolean {
+  return line.productId === productId || (!!line.styleId && line.styleId === productId);
 }
 
 /** Count of positions t in [0, n) that are a "get" unit in groups of (buy + get), buy first. */
@@ -113,7 +122,7 @@ export function evaluateOffers(
     if (need.size === 0) continue;
     let sets = Infinity;
     for (const [pid, q] of need) {
-      const have = lines.reduce((sum, l, i) => sum + (l.productId === pid ? remaining[i] : 0), 0);
+      const have = lines.reduce((sum, l, i) => sum + (matches(l, pid) ? remaining[i] : 0), 0);
       sets = Math.min(sets, Math.floor(have / q));
     }
     if (!Number.isFinite(sets) || sets <= 0) continue;
@@ -122,7 +131,7 @@ export function evaluateOffers(
     for (const [pid, q] of need) {
       let left = sets * q;
       lines.forEach((l, i) => {
-        if (left > 0 && l.productId === pid) {
+        if (left > 0 && matches(l, pid)) {
           const t = Math.min(remaining[i], left);
           take[i] += t;
           left -= t;

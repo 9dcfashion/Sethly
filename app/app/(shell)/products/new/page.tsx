@@ -38,6 +38,9 @@ export default async function NewProductPage() {
           is_active: true,
           image_path: "",
           opening_stock: ctx.outlets.map((o) => ({ outlet_id: o.id, quantity: "" })),
+          gst_slab: null,
+          tare_grams: "",
+          scale_code: "",
         }}
         categories={categoryOptions(categories)}
         units={activeUnits.map((u) => ({ code: u.code, name: u.name }))}

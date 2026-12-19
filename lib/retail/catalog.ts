@@ -13,6 +13,7 @@ import { packLineName } from "./units";
  */
 export function syncRetailLine(next: CartLine, line: CartLine, p: CatalogProduct, stock: number | null): void {
   next.categoryId = p.category_id ?? null;
+  next.styleId = p.style_id ?? null;
   next.gstSlab = p.gst_slab ?? null;
   next.baseGstRate = Number(p.gst_rate) || 0;
   next.ownStock = stock;

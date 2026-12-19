@@ -153,7 +153,7 @@ function stockError(line: CartLine, ctx: PosContext): string | null {
     : `"${line.name}" is out of stock`;
 }
 
-function lineFromProduct(product: CatalogProduct, quantity: string): CartLine {
+export function lineFromProduct(product: CatalogProduct, quantity: string): CartLine {
   return {
     key: product.id,
     productId: product.id,
@@ -175,6 +175,7 @@ function lineFromProduct(product: CatalogProduct, quantity: string): CartLine {
     discount: NO_DISCOUNT,
     // Retail extras (lib/retail): offers by category, the clothing slab, box/pack sizes.
     categoryId: product.category_id ?? null,
+    styleId: product.style_id ?? null,
     gstSlab: product.gst_slab ?? null,
     baseGstRate: Number(product.gst_rate) || 0,
     packs: product.packs,

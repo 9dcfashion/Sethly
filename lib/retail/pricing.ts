@@ -17,7 +17,7 @@ import { istDateString } from "@/lib/dates";
 import { allocateProportionally } from "@/lib/money";
 import type { CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { evaluateOffers } from "./offers";
-import { slabRate } from "./slab";
+import { slabLowCeiling, slabRate } from "./slab";
 import type { OfferLine, SlabNote } from "./types";
 import { fillPacks, isPackLine, shareStock } from "./units";
 
@@ -32,6 +32,7 @@ export function toOfferLine(line: CartLine): OfferLine {
     key: line.key,
     productId: line.productId,
     categoryId: line.categoryId ?? null,
+    styleId: line.styleId ?? null,
     isPack: isPackLine(line),
     quantity: line.quantity,
     unitPricePaise: line.unitPricePaise,
@@ -46,10 +47,11 @@ const sameSlab = (a: SlabNote | null | undefined, b: SlabNote | null) =>
  * Per-line slab rates from the line amounts after every discount. `lines` must
  * already carry their offer discounts. Shared with the server re-check.
  */
-export function slabNotes(
-  lines: Array<Pick<CartLine, "quantity" | "unitPricePaise" | "discount" | "offerDiscountPaise" | "priceIncludesTax" | "gstSlab">>,
+/** What each line is charged after offers, its own discount and its share of the bill discount. */
+function chargedNets(
+  lines: Array<Pick<CartLine, "quantity" | "unitPricePaise" | "discount" | "offerDiscountPaise">>,
   billDiscount: Discount,
-): Array<SlabNote | null> {
+): number[] {
   const gross = lines.map((l) => lineGross(l.quantity, l.unitPricePaise));
   const netBefore = lines.map((l, i) => {
     const offer = Math.min(l.offerDiscountPaise ?? 0, gross[i]);
@@ -57,8 +59,37 @@ export function slabNotes(
   });
   const bill = resolve(billDiscount, netBefore.reduce((a, b) => a + b, 0));
   const shares = allocateProportionally(bill, netBefore);
+  return netBefore.map((n, i) => n - shares[i]);
+}
+
+/**
+ * The cashier discount (an amount on the line) that brings a slab line down to
+ * ₹2,625 a piece incl. GST (5 %). Iterates because a smaller line takes a
+ * smaller share of a bill discount. Null when it cannot be done.
+ */
+export function slabFixDiscount(lines: CartLine[], billDiscount: Discount, index: number): number | null {
+  const line = lines[index];
+  const gross = lineGross(line.quantity, line.unitPricePaise);
+  const offer = Math.min(line.offerDiscountPaise ?? 0, gross);
+  const ceiling = slabLowCeiling(line.quantity, line.priceIncludesTax);
+  let amount = resolve(line.discount, gross - offer);
+  for (let round = 0; round < 8; round++) {
+    const trial = lines.map((l, i) => (i === index ? { ...l, discount: { kind: "amount" as const, paise: amount } } : l));
+    const over = chargedNets(trial, billDiscount)[index] - ceiling;
+    if (over <= 0) return amount;
+    amount += over;
+    if (amount > gross - offer) return null;
+  }
+  return null;
+}
+
+export function slabNotes(
+  lines: Array<Pick<CartLine, "quantity" | "unitPricePaise" | "discount" | "offerDiscountPaise" | "priceIncludesTax" | "gstSlab">>,
+  billDiscount: Discount,
+): Array<SlabNote | null> {
+  const nets = chargedNets(lines, billDiscount);
   return lines.map((l, i) =>
-    l.gstSlab ? slabRate({ netPaise: netBefore[i] - shares[i], quantity: l.quantity, priceIncludesTax: l.priceIncludesTax }) : null,
+    l.gstSlab ? slabRate({ netPaise: nets[i], quantity: l.quantity, priceIncludesTax: l.priceIncludesTax }) : null,
   );
 }
 
@@ -87,6 +118,12 @@ export function applyRetailPricing(cart: CartState, ctx: PosContext): CartState 
       const note = chargeTax ? notes[i] : null;
       const gstRate = note ? note.rate : (l.baseGstRate ?? l.gstRate);
       return sameSlab(l.slab, note) && l.gstRate === gstRate ? l : { ...l, slab: note, gstRate };
+    });
+    // In the ₹2,625–₹2,950 band: the one-tap price that makes it 5 %.
+    const priced = lines;
+    lines = priced.map((l, i) => {
+      const fix = l.slab?.deadZone ? slabFixDiscount(priced, cart.billDiscount, i) : null;
+      return (l.slabFixPaise ?? null) === fix ? l : { ...l, slabFixPaise: fix };
     });
   }
 

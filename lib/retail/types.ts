@@ -71,6 +71,8 @@ export interface OfferLine {
   /** Null for an item typed in at the counter: never part of an item offer, but counts towards a bill total. */
   productId: string | null;
   categoryId: string | null;
+  /** A size of a style: the style's id (an offer on the style covers all its sizes). */
+  styleId?: string | null;
   /** True when sold in a box/pack unit instead of the product's own unit (pack lines skip combos and buy-get). */
   isPack: boolean;
   quantity: string;

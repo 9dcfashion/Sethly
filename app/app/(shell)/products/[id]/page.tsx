@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { ProductForm } from "@/components/products/product-form";
 import { ProductStatusActions } from "@/components/products/product-status-actions";
+import { RetailProductPanels } from "@/components/retail/product-panels";
 import { requirePage } from "@/lib/auth/context";
 import { paiseToRupees } from "@/lib/money";
 import { categoryOptions, loadCategories, loadGstRates, loadUnits } from "@/lib/products/queries";
@@ -115,6 +116,9 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
           low_stock_threshold: product.low_stock_threshold === null ? "" : String(Number(product.low_stock_threshold)),
           is_active: product.is_active,
           image_path: product.image_path ?? "",
+          gst_slab: product.gst_slab ?? null,
+          tare_grams: product.tare_grams == null ? "" : String(product.tare_grams),
+          scale_code: product.scale_code ?? "",
         }}
         categories={categoryOptions(categories)}
         units={unitOptions}
@@ -125,6 +129,8 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         canViewCost={canViewCost}
         chargeTax={ctx.business.gst_scheme === "regular"}
       />
+      {/* Retail: box/pack sizes and sizes/colours (components/retail). */}
+      <RetailProductPanels ctx={ctx} product={product} />
       {canManage ? <ProductStatusActions id={product.id} name={product.name} isActive={product.is_active} /> : null}
     </div>
   );

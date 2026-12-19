@@ -7,6 +7,7 @@ import { requirePage } from "@/lib/auth/context";
 import { buildPosContext } from "@/lib/pos/cart";
 import { loadPosCatalog } from "@/lib/pos/load";
 import { POS_SHELL_HEADER } from "@/lib/offline/protocol";
+import { loadLiveOffers, loadScaleSettings } from "@/lib/retail/queries";
 import type { SellerSnapshot } from "@/lib/offline/receipt";
 import type { CatalogProduct, PosSettings, QuickItem } from "@/lib/pos/types";
 import { PosClient } from "./pos-client";
@@ -26,7 +27,7 @@ export default async function PosPage() {
 
   // The offline shell (the service worker asks for it with a header) carries no products: the till then runs from its saved catalog.
   const shell = (await headers()).get(POS_SHELL_HEADER) === "1";
-  const [seriesResult, catalog, ratesResult, unitsResult, quickResult] = await Promise.all([
+  const [seriesResult, catalog, ratesResult, unitsResult, quickResult, offers, scale] = await Promise.all([
     ctx.supabase
       .from("invoice_series")
       .select("id")
@@ -48,6 +49,9 @@ export default async function PosPage() {
       .eq("is_active", true)
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true }),
+    // Retail: offers (re-checked on every cart change) and the weighing-scale label layout. Small; the shell needs them too.
+    loadLiveOffers(ctx.supabase, ctx.business.id),
+    loadScaleSettings(ctx),
   ]);
   if (seriesResult.error) throw new Error(`Could not check the bill number series: ${seriesResult.error.message}`);
 
@@ -116,6 +120,7 @@ export default async function PosPage() {
     maxDiscountPercent: Number(ctx.role.max_discount_percent),
     canOverridePrice: ctx.can("sales.price_override"),
   });
+  context.retail = { offers, scale };
   const settings: PosSettings = {
     businessId: ctx.business.id,
     businessName: ctx.business.trade_name || ctx.business.legal_name,
