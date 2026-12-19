@@ -193,6 +193,7 @@ export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = {
   card: "Card",
   bank_transfer: "Bank transfer",
   credit: "Credit (to be paid)",
+  advance: "Advance paid earlier",
 };
 
 function clean(value: string | null | undefined): string | null {

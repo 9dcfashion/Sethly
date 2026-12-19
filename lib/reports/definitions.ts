@@ -33,6 +33,7 @@ export const PAYMENT_MODE_LABELS: Readonly<Record<string, string>> = {
   card: "Card",
   bank_transfer: "Bank transfer",
   credit: "Credit (due)",
+  advance: "Advance paid earlier",
 };
 
 const DOCUMENT_STATUS_LABELS = { posted: "Posted", cancelled: "Cancelled", draft: "Draft" } as const;

@@ -7,6 +7,7 @@ export const BUCKETS = {
   invoicePdfs: "invoice-pdfs",
   salePhotos: "sale-photos",
   productImages: "product-images",
+  orderPhotos: "order-photos",
 } as const;
 
 function publicUrl(bucket: string, path: string | null | undefined): string | null {
