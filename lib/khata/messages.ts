@@ -45,10 +45,13 @@ export function describeRow(row: StatementRow): RowWords {
     case "credit":
       return { title: "Taken off khata", detail: row.note };
     case "bill": {
+      // Paid only by an advance taken before (an NEFT weeks ago is not "at the counter").
+      const fromAdvance = !!row.modes && row.modes.split(",").every((m) => m.trim() === "advance");
+      const paidHow = fromAdvance ? "from the advance taken earlier" : `paid at the counter${row.modes ? ` (${modeWords(row.modes)})` : ""}`;
       const paidWords = row.credit_paise > 0
         ? row.credit_paise >= row.debit_paise
-          ? `Paid at the counter${row.modes ? ` (${modeWords(row.modes)})` : ""}`
-          : `${rupees(row.credit_paise)} paid at the counter${row.modes ? ` (${modeWords(row.modes)})` : ""}, ${rupees(row.debit_paise - row.credit_paise)} on khata`
+          ? fromAdvance ? "Paid from the advance taken earlier" : `Paid at the counter${row.modes ? ` (${modeWords(row.modes)})` : ""}`
+          : `${rupees(row.credit_paise)} ${paidHow}, ${rupees(row.debit_paise - row.credit_paise)} on khata`
         : "On khata";
       return {
         title: `Bill ${row.ref ?? ""}`.trim(),

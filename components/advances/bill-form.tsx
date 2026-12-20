@@ -299,7 +299,11 @@ export function AdvanceBillForm({
           <p className="mt-1 text-lg font-semibold">Bill {done.invoiceNumber} saved</p>
           <p className="tabular text-sm text-muted-foreground">
             {formatINR(done.totalPaise)} · advance {formatINR(done.advancePaise)}
-            {done.balancePaise > 0 ? ` · collected ${formatINR(done.balancePaise)}` : " · nothing more to collect"}
+            {done.balancePaise > 0
+              ? mode === "credit"
+                ? ` · ${formatINR(done.balancePaise)} on credit (khata)`
+                : ` · collected ${formatINR(done.balancePaise)}`
+              : " · nothing more to collect"}
           </p>
           {done.orderOpen ? <p className="mt-1 text-sm font-medium">The rest of the order is still open for the next delivery.</p> : null}
           {done.extraPaise > 0 && done.extraRefunded ? (

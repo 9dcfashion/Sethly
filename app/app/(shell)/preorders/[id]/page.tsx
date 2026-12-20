@@ -69,7 +69,11 @@ export default async function AdvanceOrderPage({ params, searchParams }: { param
     detail.restaurantOrder && ["pending", "open", "billed"].includes(detail.restaurantOrder.status)
       ? { id: detail.restaurantOrder.id, order_no: detail.restaurantOrder.order_no }
       : null;
-  const balance = Math.max(Number(order.estimate_paise) - money.availablePaise - money.usedPaise, 0);
+  // An order delivered in parts stays open: what its bills already cover (advance used and money taken on
+  // them) is not owed again. Left to bill = order total − posted bills; the advance still held comes off that.
+  const billedPaise = (progress?.bills ?? []).filter((b) => b.status === "posted").reduce((sum, b) => sum + b.total_paise, 0);
+  const toBillPaise = Math.max(Number(order.estimate_paise) - billedPaise, 0);
+  const balance = billedPaise > 0 ? Math.max(toBillPaise - money.availablePaise, 0) : Math.max(Number(order.estimate_paise) - money.availablePaise - money.usedPaise, 0);
   const invoiceUse = adjustments.filter((a) => a.kind === "invoice" && !a.reversed_at);
   const receiptVoucher = vouchers.find((v) => v.kind === "receipt") ?? null;
   const latestReceipt = [...vouchers].reverse().find((v) => v.kind === "receipt") ?? null;
@@ -129,7 +133,7 @@ export default async function AdvanceOrderPage({ params, searchParams }: { param
                 outlet_id: order.outlet_id,
               }}
               seatedOrder={seated}
-              estimatePaise={Number(order.estimate_paise)}
+              estimatePaise={toBillPaise}
               availablePaise={money.availablePaise}
               chargeTax={chargesTax(ctx.business.gst_scheme)}
               shareText={shareText}

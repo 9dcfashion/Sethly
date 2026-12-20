@@ -27,6 +27,11 @@ describe("statement rows in plain words", () => {
     expect(describeRow({ ...base, ref: "K/2627/00014", debit_paise: 300_00, credit_paise: 300_00, modes: "cash,upi" }).detail).toBe(
       "Paid at the counter (Cash + UPI)",
     );
+    // D07: a bill part paid by the NEFT advance taken weeks before
+    expect(describeRow({ ...base, ref: "A/2627/00004", debit_paise: 182700_00, credit_paise: 100000_00, modes: "advance" }).detail).toBe(
+      "₹1,00,000 from the advance taken earlier, ₹82,700 on khata",
+    );
+    expect(describeRow({ ...base, ref: "A/2627/00006", debit_paise: 500_00, credit_paise: 500_00, modes: "advance" }).detail).toBe("Paid from the advance taken earlier");
   });
 
   it("receipts say what they settled and who paid", () => {
