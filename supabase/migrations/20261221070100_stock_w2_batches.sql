@@ -304,18 +304,23 @@ begin
   if new.meta is null or jsonb_typeof(new.meta) <> 'object' or v_raw = '' then
     return new;
   end if;
-  if v_raw !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-    raise exception 'Line %: the batch is not valid', new.line_no using hint = 'invalid';
-  end if;
   select s.id, s.business_id, s.outlet_id, s.invoice_number, s.invoice_date, s.status, s.source, s.created_by
   into v_inv from public.sales_invoices s where s.id = new.invoice_id;
   if not found or v_inv.status <> 'posted' then
     return new;
   end if;
-  select * into v_batch from public.stock_batches where id = v_raw::uuid;
-  if not found or v_batch.business_id <> new.business_id or v_batch.product_id is distinct from new.product_id
+  if v_raw ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    select * into v_batch from public.stock_batches where id = v_raw::uuid;
+  end if;
+  if v_batch.id is null or v_batch.business_id <> new.business_id or v_batch.product_id is distinct from new.product_id
      or v_batch.outlet_id <> v_inv.outlet_id then
-    raise exception 'Line % (%): that batch is not of this item at this outlet', new.line_no, new.description using hint = 'invalid';
+    -- Not a batch of this item at this outlet (a stale screen, an offline bill, another product):
+    -- the sale is never refused for it. The line is billed without a batch (its stock comes off
+    -- the oldest batch, as before) and the audit log notes it.
+    perform public.write_audit(new.business_id, v_inv.created_by, 'sale.batch_ignored', 'sales_invoices', v_inv.id, null,
+      jsonb_build_object('invoice_number', v_inv.invoice_number, 'line_no', new.line_no, 'item', new.description,
+                         'batch_id', left(v_raw, 40)));
+    return new;
   end if;
 
   if v_batch.expiry_date is not null and v_batch.expiry_date < v_inv.invoice_date then
@@ -385,45 +390,97 @@ create trigger sales_invoices_batch_cancel after update of status on public.sale
   for each row when (old.status = 'posted' and new.status = 'cancelled')
   execute function public.batch_on_sale_cancel();
 
--- A credit note that puts goods back returns them to the batch they were sold from.
-create or replace function public.batch_on_credit_note()
+-- A return goes back into the batch it was sold from, counted from the stock it
+-- puts back (stock_movements.batch_id), the same columns and fill rules as the
+-- refunds builder (20261221030000_refunds.sql: "add column if not exists", so
+-- either order of merging works): the credit note line takes the batch the bill
+-- line sold (meta.batch_id), the returned stock takes the line's batch, and that
+-- stock movement is what moves the batch (a damaged return's write-off takes it
+-- out again). Fill triggers only set a batch that is still empty, so they agree
+-- with the refunds builder's own.
+alter table public.credit_note_items
+  add column if not exists batch_id uuid references public.stock_batches (id) on delete restrict;
+create index if not exists credit_note_items_batch_idx on public.credit_note_items (batch_id) where batch_id is not null;
+alter table public.stock_movements
+  add column if not exists batch_id uuid references public.stock_batches (id) on delete restrict;
+create index if not exists stock_movements_batch_idx on public.stock_movements (batch_id) where batch_id is not null;
+
+create or replace function public.credit_note_item_batch_fill()
 returns trigger
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_cn record;
-  v_item record;
-  v_batch public.stock_batches;
+  v_meta jsonb;
 begin
-  select c.id, c.business_id, c.outlet_id, c.restock, c.credit_note_number, c.created_by
-  into v_cn from public.credit_notes c where c.id = new.credit_note_id;
-  if not found or not coalesce(new.restocked, v_cn.restock, false) then
-    return new;
+  if new.batch_id is null and new.invoice_item_id is not null and new.product_id is not null then
+    select si.meta into v_meta from public.sales_invoice_items si where si.id = new.invoice_item_id;
+    if jsonb_typeof(v_meta) = 'object'
+       and coalesce(v_meta ->> 'batch_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      select b.id into new.batch_id from public.stock_batches b
+      where b.id = (v_meta ->> 'batch_id')::uuid and b.business_id = new.business_id and b.product_id = new.product_id;
+    end if;
   end if;
-  select i.meta, i.unit_factor into v_item from public.sales_invoice_items i where i.id = new.invoice_item_id;
-  if v_item.meta is null or coalesce(v_item.meta ->> 'batch_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-    return new;
-  end if;
-  select * into v_batch from public.stock_batches where id = (v_item.meta ->> 'batch_id')::uuid;
-  if not found or v_batch.outlet_id <> v_cn.outlet_id then
-    return new;
-  end if;
-  insert into public.stock_batch_moves (business_id, outlet_id, batch_id, product_id, quantity_delta, kind,
-                                        source_table, source_id, source_item_id, note, created_by)
-  values (v_cn.business_id, v_cn.outlet_id, v_batch.id, v_batch.product_id, round(new.quantity * coalesce(v_item.unit_factor, 1), 3),
-          'sale_return', 'credit_notes', v_cn.id, new.id, left('Credit note ' || coalesce(v_cn.credit_note_number, ''), 300),
-          v_cn.created_by);
-  return new;
-exception when others then
-  raise warning 'Batch not given back for credit note line %: %', new.id, sqlerrm;
   return new;
 end;
 $$;
-revoke execute on function public.batch_on_credit_note() from public, anon, authenticated;
-create trigger credit_note_items_batch after insert on public.credit_note_items
-  for each row execute function public.batch_on_credit_note();
+revoke execute on function public.credit_note_item_batch_fill() from public, anon, authenticated;
+drop trigger if exists credit_note_items_batch_fill on public.credit_note_items;
+create trigger credit_note_items_batch_fill before insert on public.credit_note_items
+  for each row execute function public.credit_note_item_batch_fill();
+
+create or replace function public.stock_movement_batch_fill()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.batch_id is null then
+    select c.batch_id into new.batch_id
+    from public.credit_note_items c
+    where c.credit_note_id = new.source_id and c.product_id = new.product_id and c.batch_id is not null
+    order by c.line_no desc
+    limit 1;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.stock_movement_batch_fill() from public, anon, authenticated;
+drop trigger if exists stock_movements_batch_fill on public.stock_movements;
+create trigger stock_movements_batch_fill before insert on public.stock_movements
+  for each row when (new.source_table = 'credit_notes' and new.movement_type in ('sale_return', 'adjustment') and new.batch_id is null)
+  execute function public.stock_movement_batch_fill();
+
+-- The returned stock moves its batch (once per movement).
+create or replace function public.batch_on_return_movement()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_batch public.stock_batches;
+begin
+  select * into v_batch from public.stock_batches where id = new.batch_id;
+  if not found or v_batch.business_id <> new.business_id or v_batch.outlet_id <> new.outlet_id
+     or v_batch.product_id is distinct from new.product_id then
+    return null;
+  end if;
+  insert into public.stock_batch_moves (business_id, outlet_id, batch_id, product_id, quantity_delta, kind,
+                                        source_table, source_id, source_item_id, note, created_by)
+  values (new.business_id, new.outlet_id, v_batch.id, v_batch.product_id, new.quantity_delta,
+          case when new.quantity_delta > 0 then 'sale_return' else 'write_off' end,
+          'credit_notes', new.source_id, new.id, left(coalesce(new.note, 'Return'), 300), new.created_by);
+  return null;
+end;
+$$;
+revoke execute on function public.batch_on_return_movement() from public, anon, authenticated;
+drop trigger if exists stock_movements_batch_move on public.stock_movements;
+create trigger stock_movements_batch_move after insert on public.stock_movements
+  for each row when (new.batch_id is not null and new.source_table = 'credit_notes' and new.quantity_delta <> 0)
+  execute function public.batch_on_return_movement();
 
 -- A debit note to the supplier takes the goods from their batch; cancelling it puts them back.
 create or replace function public.batch_on_purchase_return()

@@ -209,6 +209,30 @@ $$;
 revoke execute on function public.clear_stock_bin(jsonb) from public, anon, authenticated;
 grant execute on function public.clear_stock_bin(jsonb) to authenticated;
 
+-- A return that came back damaged (the credit note writes it off at once: an
+-- 'adjustment' / 'damage' movement from the credit note, as the refunds builder's
+-- exchange and return screens do) lands in the Damaged bin, kept apart for a claim.
+create or replace function public.bin_on_damaged_return()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  insert into public.stock_bin_moves (business_id, outlet_id, product_id, bin, quantity_delta, kind, source_table, source_id,
+                                      note, created_by)
+  values (new.business_id, new.outlet_id, new.product_id, 'damaged', -new.quantity_delta, 'in', 'credit_notes', new.source_id,
+          left(coalesce(new.note, 'Damaged return'), 200), new.created_by);
+  return null;
+end;
+$$;
+revoke execute on function public.bin_on_damaged_return() from public, anon, authenticated;
+drop trigger if exists stock_movements_damaged_return_bin on public.stock_movements;
+create trigger stock_movements_damaged_return_bin after insert on public.stock_movements
+  for each row when (new.source_table = 'credit_notes' and new.movement_type = 'adjustment' and new.reason = 'damage'
+                     and new.quantity_delta < 0 and new.product_id is not null)
+  execute function public.bin_on_damaged_return();
+
 -- ── Count lines: damaged, expired, how counted, first count, loss ───────────
 
 alter table public.stock_count_items

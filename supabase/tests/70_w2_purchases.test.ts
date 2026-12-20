@@ -227,6 +227,25 @@ describe("D27: free goods, returns, a rate-difference credit note and courier in
     await expectError(rpc(owner, "post_supplier_rate_credit", { p: JSON.stringify({ ...req, client_uuid: randomUUID(), items: [{ purchase_bill_item_id: lines[2].id, quantity: "6", rate_cut_paise: 600_00 }] }) }), /more than the line/);
   });
 
+  it("CN-0412 says ₹2,000.00 for our ₹2,000.04 debit note: what is owed follows the supplier (within ₹1)", async () => {
+    const dn = await one(`select id, total_paise from public.purchase_returns where purchase_bill_id = $1 and kind = 'return' order by created_at limit 1`, [bill]);
+    expect(Number(dn.total_paise)).toBe(2_000_04);
+    await rpc(owner, "match_purchase_return", { p_return_id: dn.id, p_credit_note_no: "CN-0412", p_credit_note_date: "2026-12-05" });
+    await expectError(rpc(cashier, "set_purchase_return_vendor_total", { p_return_id: dn.id, p_total_paise: 2_000_00 }), /Not allowed/);
+    await expectError(rpc(owner, "set_purchase_return_vendor_total", { p_return_id: dn.id, p_total_paise: 1_990_00 }), /more than ₹1/);
+    await rpc(owner, "set_purchase_return_vendor_total", { p_return_id: dn.id, p_total_paise: 2_000_00 });
+    const after = await one(`select total_paise, returned_paise from public.purchase_bills where id = $1`, [bill]);
+    // 9,955.14 − 2,000.00 − 566.40 − 201.60 = 7,187.14; with the paper bill's −₹0.14 round-off: ₹7,187.00.
+    expect(Number(after.total_paise) - Number(after.returned_paise)).toBe(7_187_14);
+    // Our debit note and its GST are not changed.
+    const note = await one(`select total_paise, cgst_paise, sgst_paise, vendor_total_paise from public.purchase_returns where id = $1`, [dn.id]);
+    expect([Number(note.total_paise), Number(note.cgst_paise) + Number(note.sgst_paise), Number(note.vendor_total_paise)]).toEqual([2_000_04, 95_24, 2_000_00]);
+    // Typing our own figure again clears it.
+    await rpc(owner, "set_purchase_return_vendor_total", { p_return_id: dn.id, p_total_paise: 2_000_04 });
+    expect((await one(`select vendor_total_paise from public.purchase_returns where id = $1`, [dn.id])).vendor_total_paise).toBeNull();
+    await rpc(owner, "set_purchase_return_vendor_total", { p_return_id: dn.id, p_total_paise: 2_000_00 });
+  });
+
   it("a wrong rate note can be taken back; landed cost can be removed", async () => {
     const note = await one(`select id from public.purchase_returns where purchase_bill_id = $1 and kind = 'rate'`, [bill]);
     await rpc(owner, "cancel_purchase_return", { p_return_id: note.id, p_reason: "Typed twice" });

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { addMember, asService, asUser, createBusiness, createDb, createProduct, createUser, stockOf, type Db, type TestBusiness } from "./harness";
 import { buildInvoicePayload } from "./payload";
@@ -33,7 +32,7 @@ function billAtA(handOverAt: string | null) {
       { productId: socks, description: "Sports socks", quantity: 1, unitPricePaise: 299_00, gstRate: 5, hsnCode: "6115" },
     ],
   });
-  if (handOverAt) p.items[0].meta = { fulfil_outlet_id: handOverAt };
+  if (handOverAt) p.items[0].meta = { handover_outlet_id: handOverAt };
   return p;
 }
 
@@ -61,21 +60,24 @@ describe("the shoe is only at B Vesu (D14)", () => {
   });
 
   let billId: string;
-  it("billed at A, handed over at B: A never goes negative, the pair is kept at B", async () => {
+  it("billed at A, handed over at B: A never goes negative, B has one less and keeps it for Neel", async () => {
     const r = await asService(db, (s) => s.rpc<Row>("post_sales_invoice_trade", { p_actor: kiranA, p: JSON.stringify(billAtA(vesu)) }));
     billId = r.invoice_id;
     expect(await stockOf(db, strideMax, biz.outletId)).toBe(0);
-    expect(await stockOf(db, strideMax, vesu)).toBe(2);
+    expect(await stockOf(db, strideMax, vesu)).toBe(1);
     expect(await stockOf(db, socks, biz.outletId)).toBe(9);
     const res = await one(`select status, quantity, outlet_id, billed_outlet_id, customer_name, invoice_number from public.stock_reservations where sales_invoice_id = $1`, [billId]);
     expect(res).toMatchObject({ status: "kept", outlet_id: vesu, billed_outlet_id: biz.outletId, customer_name: "Neel" });
     const rows = await asUser(db, kiranA, (s) => s.query<Row>(`select * from public.outlet_stock_elsewhere($1, $2::uuid[])`, [biz.id, `{${strideMax}}`]));
-    expect(rows.map((r) => [r.outlet_name, Number(r.quantity), Number(r.kept)])).toEqual([["B Vesu", 2, 1], ["Main Shop", 0, 0]]);
-    const vesuRow = rows.find((r) => r.outlet_id === vesu)!;
-    expect([Number(vesuRow.quantity), Number(vesuRow.kept)]).toEqual([2, 1]);
+    expect(rows.map((r) => [r.outlet_name, Number(r.quantity), Number(r.kept)])).toEqual([["B Vesu", 1, 1], ["Main Shop", 0, 0]]);
+    // One trigger for the key (shared with the exchange screen), whatever was merged before.
+    const triggers = await db.query<Row>(
+      `select tgname from pg_trigger where tgrelid = 'public.sales_invoice_items'::regclass and not tgisinternal and (tgname like '%handover%' or tgname like '%reserve%')`,
+    );
+    expect(triggers.rows.map((t) => t.tgname)).toEqual(["sales_invoice_items_handover"]);
   });
 
-  it("B's cashier hands it over next morning (A's cashier cannot)", async () => {
+  it("B's cashier hands it over next morning (A's cashier cannot); stock does not move again", async () => {
     const res = await one(`select id from public.stock_reservations where sales_invoice_id = $1`, [billId]);
     await expectError(rpc(kiranA, "hand_over_reservation", { p_reservation_id: res.id }), /Not allowed/);
     const seen = await asUser(db, cashierB, (s) => s.query<Row>(`select id, product_name from public.stock_reservations where status = 'kept'`));
@@ -83,11 +85,22 @@ describe("the shoe is only at B Vesu (D14)", () => {
     await rpc(cashierB, "hand_over_reservation", { p_reservation_id: res.id });
     expect(await stockOf(db, strideMax, vesu)).toBe(1);
     expect(await stockOf(db, strideMax, biz.outletId)).toBe(0);
+    expect((await one(`select status, handed_over_by from public.stock_reservations where id = $1`, [res.id]))).toMatchObject({ status: "handed_over", handed_over_by: cashierB });
     await expectError(rpc(cashierB, "hand_over_reservation", { p_reservation_id: res.id }), /already handed over/);
   });
 
-  it("cancelling a bill releases what is still kept; a manager can release one", async () => {
+  it("refuses when B has none left and the shop blocks negative stock; refuses another business's outlet", async () => {
+    await db.query(`update public.businesses set allow_negative_stock = false where id = $1`, [biz.id]);
+    const p = billAtA(vesu);
+    p.items[0].quantity = 2;
+    await expectError(asService(db, (s) => s.rpc<Row>("post_sales_invoice_trade", { p_actor: owner, p: JSON.stringify(p) })), /Not enough stock/);
+    await db.query(`update public.businesses set allow_negative_stock = true where id = $1`, [biz.id]);
+    await expectError(asService(db, (s) => s.rpc<Row>("post_sales_invoice_trade", { p_actor: owner, p: JSON.stringify(billAtA(other.outletId)) })), /not one of yours/);
+  });
+
+  it("cancelling a bill puts the pair back on B's shelf; a manager can release one (A gives its own)", async () => {
     const r = await asService(db, (s) => s.rpc<Row>("post_sales_invoice_trade", { p_actor: owner, p: JSON.stringify(billAtA(vesu)) }));
+    expect(await stockOf(db, strideMax, vesu)).toBe(0);
     await rpc(owner, "cancel_sales_invoice", { p_invoice_id: r.invoice_id, p_reason: "Changed his mind" });
     expect(await stockOf(db, strideMax, biz.outletId)).toBe(0);
     expect(await stockOf(db, strideMax, vesu)).toBe(1);

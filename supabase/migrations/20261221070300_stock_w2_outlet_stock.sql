@@ -6,19 +6,26 @@
 -- and billing it at A took A to −1.
 --
 -- 1. outlet_stock_elsewhere(business, product_ids): stock of these products at
---    every active outlet of the business (with what is already kept for bills),
---    for anyone who can bill or see stock — a cashier at A may not work at B
---    but must be able to say "B has 2". Only quantities and outlet names.
---    FOR THE REFUNDS BUILDER (exchange screen): call this the same way.
+--    every active outlet of the business (and how much of it is set aside for
+--    customers billed elsewhere, already out of that stock), for anyone who can
+--    bill or see stock — a cashier at A may not work at B but must be able to
+--    say "B has 2". Only quantities and outlet names.
 -- 2. A bill line may say the goods are handed over at another outlet:
---    items[i].meta.fulfil_outlet_id = B. An AFTER INSERT trigger on
---    sales_invoice_items then
---      * puts the quantity back at A at once (the sale took it from A), so A
---        never goes negative, and
---      * keeps it at B (stock_reservations, 'kept'): B's stock does not change
---        yet, but the POS at B shows it as kept, not free to sell.
---    hand_over_reservation() at B (one tap when the customer collects) takes it
---    out of B's stock. Cancelling the bill releases what is still kept.
+--    items[i].meta.handover_outlet_id = B — the SAME key and trigger name
+--    (sales_invoice_items_handover, sales_invoices_handover_cancel) as the
+--    refunds builder's exchange screen (20261221030100_handover_outlet.sql), so
+--    after merging there is one trigger: this one (it runs later and replaces it,
+--    with the same stock effect). As the line is saved:
+--      * the piece moves B → A (transfer_out at B, transfer_in at A), before the
+--        sale takes it out of A: A never goes negative and B has one less, so
+--        nobody else at B can sell it. B's stock is checked like a sale
+--        (assert_stock_available: refused when the shop blocks negative stock);
+--      * it is noted as KEPT at B for this customer (stock_reservations): B sees
+--        it under "Kept here for customers billed at another outlet" and taps
+--        "Handed over" when the customer collects (hand_over_reservation: no
+--        stock change, the record of who handed it over and when).
+--    A manager can release a kept piece (given at A after all: it goes back to
+--    B's shelf, A gives its own). Cancelling the bill puts it back on B's shelf.
 --    Movements use transfer_out / transfer_in with source 'stock_reservations',
 --    so the day sheet shows them as transfers and the ledger adds up.
 -- Additive: one table, functions and triggers.
@@ -135,6 +142,8 @@ revoke execute on function public.outlet_stock_elsewhere(uuid, uuid[]) from publ
 grant execute on function public.outlet_stock_elsewhere(uuid, uuid[]) to authenticated;
 
 -- ── A bill line handed over at another outlet ───────────────────────────────
+-- Key and trigger name shared with the refunds builder's exchange screen
+-- (20261221030100_handover_outlet.sql): this replaces that trigger, same stock effect.
 create or replace function public.reserve_on_sale()
 returns trigger
 language plpgsql
@@ -142,7 +151,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_raw text := coalesce(new.meta ->> 'fulfil_outlet_id', '');
+  v_raw text := coalesce(new.meta ->> 'handover_outlet_id', '');
   v_inv record;
   v_at public.outlets;
   v_billed public.outlets;
@@ -150,30 +159,30 @@ declare
   v_qty numeric;
   v_res uuid;
 begin
-  if v_raw = '' then
-    return new;
+  if jsonb_typeof(new.meta) <> 'object' or v_raw = '' or new.product_id is null then
+    return null;
   end if;
   if v_raw !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     raise exception 'Line %: the outlet to hand over at is not valid', new.line_no using hint = 'invalid';
   end if;
-  select s.id, s.business_id, s.outlet_id, s.invoice_number, s.status, s.created_by, s.customer_name, s.customer_phone
+  select s.id, s.business_id, s.outlet_id, s.invoice_number, s.status, s.source, s.created_by, s.customer_name, s.customer_phone
   into v_inv from public.sales_invoices s where s.id = new.invoice_id;
-  if not found or v_inv.status <> 'posted' then
-    return new;
+  if not found or v_inv.status <> 'posted' or (v_raw::uuid) = v_inv.outlet_id then
+    return null;
   end if;
-  if (v_raw::uuid) = v_inv.outlet_id then
-    return new;
+  select * into v_at from public.outlets where id = v_raw::uuid and business_id = new.business_id;
+  if not found then
+    raise exception 'The outlet to hand over at is not one of yours' using hint = 'invalid';
   end if;
-  select * into v_at from public.outlets where id = v_raw::uuid;
-  if not found or v_at.business_id <> new.business_id or not v_at.is_active then
-    raise exception 'Line % (%): that outlet is not one of yours', new.line_no, new.description using hint = 'invalid';
+  if not v_at.is_active then
+    raise exception '% is closed, so nothing can be handed over there', v_at.name using hint = 'invalid';
   end if;
   select * into v_product from public.products where id = new.product_id;
-  if not found or not v_product.track_inventory then
-    raise exception '"%" has no stock to keep at %', new.description, v_at.name using hint = 'not_tracked';
+  if not found or not coalesce(v_product.track_inventory, false) then
+    return null;
   end if;
   select * into v_billed from public.outlets where id = v_inv.outlet_id;
-  v_qty := round(new.quantity * coalesce(new.unit_factor, 1), 3);
+  v_qty := round(new.quantity * coalesce(nullif(new.unit_factor, 0), 1), 3);
 
   insert into public.stock_reservations (business_id, product_id, outlet_id, billed_outlet_id, product_name, outlet_name,
                                          billed_outlet_name, quantity, unit_code, sales_invoice_id, sales_invoice_item_id,
@@ -182,19 +191,28 @@ begin
           v_product.unit_code, v_inv.id, new.id, v_inv.invoice_number, v_inv.customer_name, v_inv.customer_phone, v_inv.created_by)
   returning id into v_res;
 
-  -- The sale took it from A; it will leave B instead.
+  -- B → A before the sale takes it out of A: A stays where it was, B has one less.
   insert into public.stock_movements (business_id, outlet_id, product_id, quantity_delta, movement_type,
                                       source_table, source_id, note, created_by)
-  values (new.business_id, v_billed.id, v_product.id, v_qty, 'transfer_in', 'stock_reservations', v_res,
+  values (new.business_id, v_at.id, v_product.id, -v_qty, 'transfer_out', 'stock_reservations', v_res,
+          left(format('Kept for bill %s (%s): hand over here', v_inv.invoice_number, v_billed.name), 300), v_inv.created_by),
+         (new.business_id, v_billed.id, v_product.id, v_qty, 'transfer_in', 'stock_reservations', v_res,
           left(format('Bill %s: handed over at %s', v_inv.invoice_number, v_at.name), 300), v_inv.created_by);
-  return new;
+  -- An offline bill is already printed and handed over: never refused at sync.
+  if v_inv.source is distinct from 'pos_offline' then
+    perform public.assert_stock_available(new.business_id, v_at.id, v_product.id);
+  end if;
+  return null;
 end;
 $$;
 revoke execute on function public.reserve_on_sale() from public, anon, authenticated;
-create trigger sales_invoice_items_reserve after insert on public.sales_invoice_items
-  for each row when (new.meta is not null and new.product_id is not null) execute function public.reserve_on_sale();
+drop trigger if exists sales_invoice_items_handover on public.sales_invoice_items;
+create trigger sales_invoice_items_handover after insert on public.sales_invoice_items
+  for each row when (new.meta is not null and new.meta ? 'handover_outlet_id')
+  execute function public.reserve_on_sale();
 
--- Handed over to the customer at the outlet that kept it.
+-- Handed over to the customer at the outlet that kept it: the record of who and when
+-- (the stock already left that outlet when the bill was made).
 create or replace function public.hand_over_reservation(p_reservation_id uuid)
 returns void
 language plpgsql
@@ -214,11 +232,6 @@ begin
   if v_res.status <> 'kept' then
     raise exception 'This was already handed over or released' using hint = 'not_kept';
   end if;
-  insert into public.stock_movements (business_id, outlet_id, product_id, quantity_delta, movement_type,
-                                      source_table, source_id, note, created_by)
-  values (v_res.business_id, v_res.outlet_id, v_res.product_id, -v_res.quantity, 'transfer_out', 'stock_reservations', v_res.id,
-          left(format('Handed over for bill %s (%s)', coalesce(v_res.invoice_number, ''), v_res.billed_outlet_name), 300), v_user);
-  perform public.transfer_stock_check(v_res.business_id, v_res.outlet_id, v_res.product_id, v_res.quantity);
   update public.stock_reservations set status = 'handed_over', handed_over_at = now(), handed_over_by = v_user
   where id = v_res.id;
   perform public.write_audit(v_res.business_id, v_user, 'stock.reservation_handed_over', 'stock_reservations', v_res.id,
@@ -230,8 +243,8 @@ $$;
 revoke execute on function public.hand_over_reservation(uuid) from public, anon, authenticated;
 grant execute on function public.hand_over_reservation(uuid) to authenticated;
 
--- Release a kept item: the customer will take it at the billing outlet after all
--- (A gives it from its own stock), or it is not wanted. Only by a manager.
+-- Release a kept item: the customer takes it at the billing outlet after all
+-- (back on B's shelf, A gives its own), or it is not wanted. Only by a manager.
 create or replace function public.release_reservation(p_reservation_id uuid, p_reason text)
 returns void
 language plpgsql
@@ -257,7 +270,9 @@ begin
   end if;
   insert into public.stock_movements (business_id, outlet_id, product_id, quantity_delta, movement_type,
                                       source_table, source_id, note, created_by)
-  values (v_res.business_id, v_res.billed_outlet_id, v_res.product_id, -v_res.quantity, 'transfer_out', 'stock_reservations',
+  values (v_res.business_id, v_res.outlet_id, v_res.product_id, v_res.quantity, 'transfer_in', 'stock_reservations', v_res.id,
+          left(format('No longer kept for bill %s (%s)', coalesce(v_res.invoice_number, ''), v_reason), 300), v_user),
+         (v_res.business_id, v_res.billed_outlet_id, v_res.product_id, -v_res.quantity, 'transfer_out', 'stock_reservations',
           v_res.id, left(format('Bill %s: given at %s after all (%s)', coalesce(v_res.invoice_number, ''), v_res.billed_outlet_name, v_reason), 300),
           v_user);
   update public.stock_reservations set status = 'released', released_at = now(), released_by = v_user, release_reason = v_reason
@@ -270,7 +285,8 @@ $$;
 revoke execute on function public.release_reservation(uuid, text) from public, anon, authenticated;
 grant execute on function public.release_reservation(uuid, text) to authenticated;
 
--- A cancelled bill releases what is still kept for it (the cancel already put the sale back at A).
+-- A cancelled bill: its sale comes back to A (sale_cancel); the piece moves back to B's
+-- shelf, and what was still kept is released.
 create or replace function public.reservations_on_invoice_cancel()
 returns trigger
 language plpgsql
@@ -280,20 +296,25 @@ as $$
 declare
   v_res public.stock_reservations;
 begin
-  for v_res in select * from public.stock_reservations where sales_invoice_id = new.id and status = 'kept' for update loop
+  for v_res in select * from public.stock_reservations
+               where sales_invoice_id = new.id and status in ('kept', 'handed_over') for update loop
     insert into public.stock_movements (business_id, outlet_id, product_id, quantity_delta, movement_type,
                                         source_table, source_id, note, created_by)
     values (v_res.business_id, v_res.billed_outlet_id, v_res.product_id, -v_res.quantity, 'transfer_out', 'stock_reservations',
-            v_res.id, left(format('Cancelled %s: no longer kept at %s', coalesce(new.invoice_number, ''), v_res.outlet_name), 300),
-            new.cancelled_by);
-    update public.stock_reservations
-    set status = 'released', released_at = now(), released_by = new.cancelled_by, release_reason = 'Bill cancelled'
-    where id = v_res.id;
+            v_res.id, left(format('Cancelled %s: back to %s', coalesce(new.invoice_number, ''), v_res.outlet_name), 300), new.cancelled_by),
+           (v_res.business_id, v_res.outlet_id, v_res.product_id, v_res.quantity, 'transfer_in', 'stock_reservations',
+            v_res.id, left(format('Cancelled %s: back on the shelf', coalesce(new.invoice_number, '')), 300), new.cancelled_by);
+    if v_res.status = 'kept' then
+      update public.stock_reservations
+      set status = 'released', released_at = now(), released_by = new.cancelled_by, release_reason = 'Bill cancelled'
+      where id = v_res.id;
+    end if;
   end loop;
-  return new;
+  return null;
 end;
 $$;
 revoke execute on function public.reservations_on_invoice_cancel() from public, anon, authenticated;
-create trigger sales_invoices_reservations_cancel after update of status on public.sales_invoices
+drop trigger if exists sales_invoices_handover_cancel on public.sales_invoices;
+create trigger sales_invoices_handover_cancel after update of status on public.sales_invoices
   for each row when (old.status = 'posted' and new.status = 'cancelled')
   execute function public.reservations_on_invoice_cancel();

@@ -148,9 +148,15 @@ describe("batches at the till (D09)", () => {
     expect(reg.map((x) => x.batch_no).sort()).toEqual(["B1", "PT9"]);
   });
 
-  it("a batch of another product or outlet is refused", async () => {
+  it("a batch of another product is ignored, never blocks the sale, and is logged", async () => {
+    const before = await left();
     const p = sale([{ productId: azithro, quantity: 1, unitPricePaise: 112_00, gstRate: 5, meta: { batch_id: batch.PT9 } }]);
-    await expectError(post(owner, p), /not of this item/);
+    const r = await post(owner, p);
+    expect((await left()).PT9).toBe(before.PT9);
+    const log = await one(`select action from public.audit_log where entity_id = $1 and action = 'sale.batch_ignored'`, [r.invoice_id]);
+    expect(log.action).toBe("sale.batch_ignored");
+    await rpc(owner, "cancel_sales_invoice", { p_invoice_id: r.invoice_id, p_reason: "Test bill" });
+    expect(await left()).toMatchObject(before);
   });
 
   it("the expired P0 is blocked without a manager's PIN; with one it goes through once", async () => {
@@ -175,6 +181,29 @@ describe("batches at the till (D09)", () => {
     await rpc(owner, "create_credit_note", { p_invoice_id: desaiBill, p_items: JSON.stringify([{ invoice_item_id: item.id, quantity: 1 }]), p_reason: "Doctor changed the medicine", p_restock: true });
     expect(await left()).toMatchObject({ PT9: 11 });
     expect(await stockOf(db, panto, biz.outletId)).toBe(11);
+    // The credit note line and the stock it put back carry the batch (same columns as the refunds builder's).
+    const cn = await one(`select ci.batch_id, ci.credit_note_id from public.credit_note_items ci join public.credit_notes c on c.id = ci.credit_note_id where c.invoice_id = $1`, [desaiBill]);
+    expect(cn.batch_id).toBe(batch.PT9);
+    const mv = await one(`select batch_id from public.stock_movements where source_table = 'credit_notes' and source_id = $1`, [cn.credit_note_id]);
+    expect(mv.batch_id).toBe(batch.PT9);
+    expect(Number((await one(`select count(*) as n from public.stock_batch_moves where source_table = 'credit_notes' and source_id = $1`, [cn.credit_note_id])).n)).toBe(1);
+  });
+
+  it("a return that came back damaged (refunds' screens write it off at once) leaves the batch as it was and goes to the Damaged bin", async () => {
+    const cn = await one(`select credit_note_id from public.credit_note_items ci join public.credit_notes c on c.id = ci.credit_note_id where c.invoice_id = $1`, [desaiBill]);
+    await db.query(
+      `insert into public.stock_movements (business_id, outlet_id, product_id, quantity_delta, movement_type, source_table, source_id, note, batch_id)
+       values ($1, $2, $3, 1, 'sale_return', 'credit_notes', $4, 'Return', $5)`,
+      [biz.id, biz.outletId, panto, cn.credit_note_id, batch.PT9],
+    );
+    await db.query(
+      `insert into public.stock_movements (business_id, outlet_id, product_id, quantity_delta, movement_type, source_table, source_id, reason, note, batch_id)
+       values ($1, $2, $3, -1, 'adjustment', 'credit_notes', $4, 'damage', 'Damaged return', $5)`,
+      [biz.id, biz.outletId, panto, cn.credit_note_id, batch.PT9],
+    );
+    expect(await left()).toMatchObject({ PT9: 11 });
+    const bins = await asUser(db, owner, (s) => s.query<Row>(`select * from public.stock_bins($1)`, [biz.outletId]));
+    expect(bins.map((b) => [b.product_name, b.bin, Number(b.quantity)])).toEqual([["Pantoprazole 40", "damaged", 1]]);
   });
 
   it("writing off the expired batch takes it from that batch", async () => {
