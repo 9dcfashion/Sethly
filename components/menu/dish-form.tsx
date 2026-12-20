@@ -175,12 +175,30 @@ export function DishForm({
   const hasSizes = useWatch({ control: form.control, name: "has_sizes" });
   const currentStation = useWatch({ control: form.control, name: "station_id" });
   const sizesError = errors.sizes?.root?.message ?? errors.sizes?.message;
+  const [priceWarning, setPriceWarning] = useState<{ price: string; text: string } | null>(null);
+
+  /** "₹280 → ₹2,80,300" when an existing dish's price changes 3× or more either way. */
+  function priceJump(values: DishFormInput): string | null {
+    if (isNew || values.has_sizes || defaults.has_sizes) return null;
+    const before = rupeesToPaise(typeof defaults.price === "number" ? defaults.price : (defaults.price ?? ""));
+    const after = rupeesToPaise(typeof values.price === "number" ? values.price : (values.price ?? ""));
+    if (!before || !after || before <= 0 || after <= 0) return null;
+    const ratio = after / before;
+    return ratio >= 3 || ratio <= 1 / 3 ? `${formatINR(before)} → ${formatINR(after)}` : null;
+  }
 
   function submit(values: DishFormInput) {
     if (photoBusy) {
       toast.info("Wait for the photo to finish uploading");
       return;
     }
+    // A price that jumps 3× or more (₹280 typed as ₹2,80,300) is asked about once before it is saved.
+    const jump = priceJump(values);
+    if (jump && priceWarning?.price !== String(values.price)) {
+      setPriceWarning({ price: String(values.price), text: jump });
+      return;
+    }
+    setPriceWarning(null);
     run(() => saveDishAction({ ...values, id: dishId }), {
       onSuccess: (result) => {
         for (const warning of result.warnings) toast.warning(warning);
@@ -653,10 +671,18 @@ export function DishForm({
           </Section>
         </fieldset>
 
+        {canManage && priceWarning ? (
+          <p className="mt-5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              Check the price: <strong className="tabular">{priceWarning.text}</strong>. New orders and bills use it straight away. Tap Save again to keep it.
+            </span>
+          </p>
+        ) : null}
         {canManage ? (
           <div className="mt-5 flex flex-wrap items-center gap-2">
             <SubmitButton variant="brand" size="lg" pending={pending} pendingText="Saving…" disabled={photoBusy}>
-              {isNew ? "Add dish" : "Save changes"}
+              {isNew ? "Add dish" : priceWarning ? "Save this price" : "Save changes"}
             </SubmitButton>
             <Button type="button" variant="ghost" size="lg" asChild>
               <Link href="/app/menu">Cancel</Link>
