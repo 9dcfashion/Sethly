@@ -61,7 +61,7 @@ export default async function ExpiryPage({ searchParams }: { searchParams: Promi
   const shown = (all ? inStock : inStock.filter((b) => ["expired", "soon"].includes(expiryState(b.expiry_date, today, windowDays)))).sort(
     (a, b) => (a.expiry_date ?? "9999").localeCompare(b.expiry_date ?? "9999") || a.received_on.localeCompare(b.received_on),
   );
-  const first = sellFirst(inStock);
+  const first = sellFirst(inStock, today);
   const mixed = mixedMrpProducts(inStock);
 
   const productIds = [...new Set(shown.map((b) => b.product_id))];

@@ -182,6 +182,8 @@ function PurchaseFlow(
   const [lastRates, setLastRates] = useState<Record<string, number | null>>({});
   // Products that ask for batch / expiry / MRP when bought (products.track_batches).
   const [batchTracked, setBatchTracked] = useState<Record<string, boolean>>({});
+  // The unit each product's stock is kept in: a line in another unit still adds its quantity in this one.
+  const [stockUnits, setStockUnits] = useState<Record<string, string>>({});
   // Set once the user asks to move on or save: from then on every item problem is shown, even on
   // fields not visited yet. Before that, a line just added does not turn red before anything is typed.
   const [checkedItems, setCheckedItems] = useState(false);
@@ -261,10 +263,13 @@ function PurchaseFlow(
   function addProduct(product: PurchaseProductOption, scanned = false): string {
     setLastRates((rates) => ({ ...rates, [product.id]: product.cost_paise }));
     if (product.track_batches) setBatchTracked((known) => ({ ...known, [product.id]: true }));
+    setStockUnits((known) => ({ ...known, [product.id]: product.unit_code }));
     const current = form.getValues("lines");
-    const index = current.findIndex((l) => l.product_id === product.id);
+    // A line that already has its batch number is one batch: picking the item again starts the next batch's line (D09: B1 and B2 on one bill).
+    const index = current.map((l) => l.product_id).lastIndexOf(product.id);
+    const nextBatch = index >= 0 && String(current[index].batch_no ?? "").trim() !== "";
     if (current.length === 0) form.clearErrors("lines"); // only the "add at least one item" message
-    if (index >= 0) {
+    if (index >= 0 && !nextBatch) {
       const next = stepQuantity(current[index].quantity, 1);
       form.setValue(`lines.${index}.quantity`, next, { shouldDirty: true });
       const message = `${product.name}: qty is now ${next}`;
@@ -284,6 +289,11 @@ function PurchaseFlow(
       }),
       scanned ? { shouldFocus: false } : { shouldFocus: true, focusName: `lines.${current.length}.quantity` },
     );
+    if (nextBatch) {
+      const message = `${product.name}: new line for another batch`;
+      if (!scanned) toast.success(message);
+      return message;
+    }
     return `Added ${product.name}`;
   }
 
@@ -610,6 +620,7 @@ function PurchaseFlow(
                       result={totals.lines[i] ?? null}
                       lastRatePaise={lines?.[i]?.product_id ? (lastRates[String(lines[i].product_id)] ?? null) : null}
                       tracksBatches={!!lines?.[i]?.product_id && !!batchTracked[String(lines[i].product_id)]}
+                      stockUnit={lines?.[i]?.product_id ? stockUnits[String(lines[i].product_id)] : undefined}
                       showAllErrors={checkedItems}
                       onRemove={() => removeLine(i)}
                     />

@@ -7,6 +7,8 @@ import { MoneyInput, NativeSelect } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { purchaseExpiryWarning } from "@/lib/batches/expiry";
+import { istDateString } from "@/lib/dates";
 import type { LineResult } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
 import { canDecreaseQuantity, stepQuantity } from "@/lib/purchases/flow";
@@ -41,6 +43,7 @@ export function ItemCard({
   result,
   lastRatePaise,
   tracksBatches = false,
+  stockUnit,
   showAllErrors = false,
   onRemove,
 }: {
@@ -54,6 +57,8 @@ export function ItemCard({
   lastRatePaise: number | null;
   /** The product asks for batch, expiry and MRP: those boxes show on the card itself. */
   tracksBatches?: boolean;
+  /** The unit the product's stock is kept in, when known (picked in this session). */
+  stockUnit?: string;
   /** After a save or "Next" was tried: show every problem, even on fields not visited yet. */
   showAllErrors?: boolean;
   onRemove: () => void;
@@ -103,6 +108,10 @@ export function ItemCard({
   const noCredit = line?.itc_eligible === false;
   const batchNo = String(line?.batch_no ?? "").trim();
   const expiry = String(line?.expiry_date ?? "").trim();
+  // Chemists refuse batches with under 6 months left; an expired one must never go into stock unnoticed.
+  const expiryWarning = isExpense ? null : purchaseExpiryWarning(expiry, istDateString());
+  // The stock goes up by the quantity in the product's own unit whatever unit is picked here (D08: "6 BOX" added 6 pieces).
+  const otherUnit = !isExpense && !!stockUnit && !!unit && unit !== stockUnit;
   // What one unit really costs once free goods and the short supply are counted.
   const costAfterScheme =
     result && !isExpense && (free > 0 || short > 0)
@@ -114,6 +123,8 @@ export function ItemCard({
     noCredit ? "No GST credit" : null,
     batchNo && !tracksBatches ? `Batch ${batchNo}` : null,
     expiry && !tracksBatches ? `Exp ${expiry}` : null,
+    expiryWarning ? (expiryWarning.startsWith("Already") ? "Expired batch" : "Short expiry") : null,
+    otherUnit ? `Unit ${unit}, stock in ${stockUnit}` : null,
   ].filter(Boolean);
 
   const batchFields = (
@@ -137,7 +148,13 @@ export function ItemCard({
           Expiry
         </Label>
         <Input id={`${p}-exp`} type="date" className={cn("mt-1", big)} aria-invalid={!!err.expiry || undefined} {...form.register(`lines.${index}.expiry_date`)} />
-        <FieldError message={err.expiry} />
+        {err.expiry ? (
+          <FieldError message={err.expiry} />
+        ) : expiryWarning ? (
+          <p className="mt-1 text-sm font-medium text-[#b85f00]" role="status">
+            {expiryWarning}
+          </p>
+        ) : null}
       </div>
       <div>
         <Label htmlFor={`${p}-mrp`} className="text-sm">
@@ -233,7 +250,14 @@ export function ItemCard({
               <Plus className="size-5" aria-hidden />
             </Button>
           </div>
-          <FieldError message={err.quantity} />
+          {err.quantity ? (
+            <FieldError message={err.quantity} />
+          ) : otherUnit ? (
+            <p className="mt-1 text-sm font-medium text-[#b85f00]" role="status">
+              Stock is kept in {stockUnit}: {String(line?.quantity ?? "").trim() || "this"} here adds that many {stockUnit} and the rate becomes the
+              cost of one {stockUnit}. Type the quantity and rate in {stockUnit} (6 boxes of 12 = 72).
+            </p>
+          ) : null}
         </div>
         <div>
           <Label htmlFor={`${p}-rate`} className="text-sm">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysLeft, expiryLabel, expiryState, mixedMrpProducts, sellFirst, type BatchLeft } from "./expiry";
+import { daysLeft, expiryLabel, expiryState, mixedMrpProducts, purchaseExpiryWarning, sellFirst, type BatchLeft } from "./expiry";
 
 const batch = (over: Partial<BatchLeft>): BatchLeft => ({
   batch_id: "b",
@@ -49,5 +49,27 @@ describe("expiry", () => {
       batch({ batch_id: "4", product_id: "tea", mrp_paise: 55_00, remaining_qty: "0" }),
     ]);
     expect([...mixed]).toEqual(["det"]);
+  });
+
+  it("D09: an expired batch is never the one to sell first", () => {
+    const first = sellFirst(
+      [
+        batch({ batch_id: "P0", product_id: "pcm", expiry_date: "2025-11-30", remaining_qty: "30" }),
+        batch({ batch_id: "P1", product_id: "pcm", expiry_date: "2027-08-31", remaining_qty: "300" }),
+        batch({ batch_id: "X", product_id: "old", expiry_date: "2025-01-01", remaining_qty: "2" }),
+      ],
+      "2025-12-05",
+    );
+    expect(first.get("pcm")).toBe("P1");
+    expect(first.has("old")).toBe(false);
+  });
+
+  it("D27: warns on a batch bought with under 6 months left, and on an expired one", () => {
+    // Calcium S331 expiring 03-2026, received 5 Dec 2025: about 4 months left.
+    expect(purchaseExpiryWarning("2026-03-31", "2025-12-05")).toBe("Short expiry: only 116 days left (under 6 months).");
+    expect(purchaseExpiryWarning("2025-11-30", "2025-12-05")).toMatch(/^Already expired/);
+    expect(purchaseExpiryWarning("2027-08-31", "2025-12-05")).toBeNull();
+    expect(purchaseExpiryWarning("", "2025-12-05")).toBeNull();
+    expect(purchaseExpiryWarning("2026-03", "2025-12-05")).toBeNull();
   });
 });
