@@ -115,6 +115,7 @@ export function PayForm({
   companyBill = false,
   sellerState = null,
   tips = false,
+  tipWaiters,
 }: {
   orderId: string;
   billNo: number;
@@ -139,6 +140,8 @@ export function PayForm({
   sellerState?: string | null;
   /** Offer an optional tip, kept off the bill. */
   tips?: boolean;
+  /** Café: the waiters of this bill and what each served (the tip is split by it). */
+  tipWaiters?: Array<{ name: string; valuePaise: number }>;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -555,6 +558,7 @@ export function PayForm({
                     billMode={tipMode}
                     billPartOnMode={(mode) => plan.payments.find((p) => p.mode === mode)?.amount_paise ?? 0}
                     changePaise={tipCash > 0 ? 0 : plan.changePaise}
+                    split={tipWaiters}
                   />
                 ) : null}
 

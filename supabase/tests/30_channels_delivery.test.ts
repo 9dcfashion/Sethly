@@ -336,8 +336,16 @@ describe("a Swiggy order (C11)", () => {
     const o = await openOrder(cashier);
     await addDishes(cashier, o.id, [{ product_id: biryani, quantity: 1 }]);
     expect(Number((await orderItems(o.id))[0].unit_price_paise)).toBe(32000);
-    await db.query(`update public.order_items set unit_price_paise = 36900 where order_id = $1`, [o.id]);
-    await expectHint(settle(cashier, o.id), "price_override_denied");
+    // Café wave 2 (20261221050100): an order's bill may use the price a dish was ordered at
+    // (its KOT price), but never a price none of the order's lines has.
+    const key = await rpc<string>(cashier, "ensure_order_bill", { p_order_id: o.id, p_bill_no: 1 });
+    const payload = buildInvoicePayload({
+      businessId: biz.id,
+      outletId: biz.outletId,
+      clientUuid: key,
+      lines: [{ productId: biryani, unitPricePaise: 36900, priceIncludesTax: false, gstRate: 5, hsnCode: "996331" }],
+    });
+    await expectHint(asService(db, (s) => s.rpc("post_sales_invoice", { p_actor: cashier, p: JSON.stringify(payload) })), "price_override_denied");
     await rpc(manager, "cancel_order", { p_order_id: o.id, p_reason: "test order" });
   });
 

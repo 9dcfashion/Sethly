@@ -6,6 +6,24 @@ import { loadBrands, loadChannels } from "@/lib/channels/queries";
 import { requirePage, type AppContext } from "@/lib/auth/context";
 import { loadWaitingOrders } from "@/lib/orders/queries";
 import { loadActiveOrders, loadTables } from "@/lib/restaurant/queries";
+import { orderTitle } from "@/lib/restaurant/labels";
+import { HandOverMine } from "@/components/cafe/hand-over-mine";
+import { KitchenIssues, type KitchenIssueView } from "@/components/cafe/kitchen-issues";
+import { CafeOfflineBar } from "@/components/cafe/offline/cafe-offline-bar";
+import { loadKitchenIssues } from "@/lib/cafe/queries";
+import type { OfflineTable } from "@/lib/cafe/offline/types";
+
+/** Running orders at the outlet this person looks after (their tables, for "Hand over my tables"). */
+async function countMyTables(ctx: AppContext, outletId: string): Promise<number> {
+  const { count, error } = await ctx.supabase
+    .from("orders")
+    .select("id", { count: "exact", head: true })
+    .eq("business_id", ctx.business.id)
+    .eq("outlet_id", outletId)
+    .in("status", ["pending", "open", "billed"])
+    .or(`captain_id.eq.${ctx.user.id},and(captain_id.is.null,created_by.eq.${ctx.user.id})`);
+  return error ? 0 : (count ?? 0);
+}
 
 export const metadata = { title: "Orders" };
 
@@ -40,7 +58,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const outlet = ctx.outlet;
   if (!outlet || outlet.kind !== "restaurant") return null;
 
-  const [orders, floor, guestUnsent, bookings, apps, brands] = await Promise.all([
+  const [orders, floor, guestUnsent, bookings, apps, brands, kitchenIssues, myTables] = await Promise.all([
     loadActiveOrders(ctx, outlet.id),
     loadTables(ctx, outlet.id),
     loadGuestUnsent(ctx, outlet.id),
@@ -48,6 +66,9 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     // Food apps only: marketplace orders (Amazon, ONDC store) are billed on the billing screen.
     loadChannels(ctx).then((list) => list.filter((c) => c.kind !== "marketplace")),
     loadBrands(ctx),
+    // Café (wave 2): dishes the kitchen could not make, and the tables this person looks after.
+    loadKitchenIssues(ctx, outlet.id),
+    countMyTables(ctx, outlet.id),
   ]);
   const waiting = await loadWaitingOrders(
     ctx,
@@ -64,6 +85,21 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     ),
   };
 
+  const titles = new Map(orders.map((o) => [o.id, orderTitle(o)]));
+  const boardIssues: KitchenIssueView[] = Object.values(kitchenIssues)
+    .flat()
+    .map((i) => ({ ...i, title: titles.get(i.order_id) }));
+  const areaNames = new Map(floor.areas.map((a) => [a.id, a.name]));
+  const offlineTables: OfflineTable[] = floor.tables
+    .filter((t) => t.is_active)
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      area: t.area_id ? (areaNames.get(t.area_id) ?? null) : null,
+      orderId: t.order?.id ?? null,
+      orderNo: t.order?.order_no ?? null,
+    }));
+
   return (
     <OrdersBoard
       outlet={{
@@ -79,8 +115,26 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       guestUnsent={guestUnsent}
       can={{ settle: ctx.can("sales.create"), manageTables: ctx.can("tables.manage") }}
       reserved={bookings.reserved}
-      top={<BookingsStrip bookings={bookings.bookings} canSeat={ctx.can("orders.take")} />}
+      top={
+        <>
+          <KitchenIssues issues={boardIssues} showOrderLink />
+          <BookingsStrip bookings={bookings.bookings} canSeat={ctx.can("orders.take")} />
+        </>
+      }
+      offline={
+        <div className="mb-3 empty:hidden">
+          <CafeOfflineBar
+            businessId={ctx.business.id}
+            outletId={outlet.id}
+            outletName={outlet.name}
+            tables={offlineTables}
+            takenBy={ctx.profile.full_name || null}
+          />
+        </div>
+      }
       extraActions={
+        <>
+        <HandOverMine outletId={outlet.id} userId={ctx.user.id} count={myTables} />
         <AppOrderButtons
           outletId={outlet.id}
           apps={apps.map((a) => ({ id: a.id, name: a.name }))}
@@ -88,6 +142,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           deliveries
           startWith={startApp ? { appId: startApp, ref: startRef } : null}
         />
+        </>
       }
     />
   );

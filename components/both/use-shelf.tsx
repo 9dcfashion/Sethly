@@ -55,6 +55,11 @@ export interface UseShelfOptions {
   /** Shows why nothing can be added right now (offline, check printed …); true when refused. */
   refuse: () => boolean;
   report: (error: string, context?: ErrorContext) => void;
+  /**
+   * Café (wave 2): on a dine-in order each shelf line has a "Served at the table / Take away"
+   * switch (restaurant service at the table price, or goods at the shelf price). Null: no switch.
+   */
+  onServed?: ((item: OrderItemRow, served: boolean) => void) | null;
 }
 
 /**
@@ -307,7 +312,7 @@ export function useShelf(opts: UseShelfOptions) {
       mrpOf={(id) => productOf(id)?.mrp_paise ?? null}
       decimalOf={decimalOf}
       editable={editable}
-      handlers={{ onStep: step, onEdit: edit, onRemove: remove }}
+      handlers={{ onStep: step, onEdit: edit, onRemove: remove, onServed: opts.onServed ?? undefined }}
     />
   );
 

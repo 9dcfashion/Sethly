@@ -1,11 +1,12 @@
 "use client";
 
 import { useId } from "react";
-import { Loader2, Minus, Package, Plus, Scale, Trash2 } from "lucide-react";
+import { Loader2, Minus, Package, Plus, Scale, ShoppingBag, Trash2, UtensilsCrossed } from "lucide-react";
 import { formatRate } from "@/lib/gst";
 import { mrpNote, quantityWithUnit } from "@/lib/both/shelf";
 import { formatQty } from "@/lib/money";
 import { lineValue } from "@/lib/orders/order-lines";
+import { RESTAURANT_SERVICE_GST_RATE } from "@/lib/restaurant/bill";
 import { formatPrice } from "@/lib/orders/picker";
 import { unitShort } from "@/lib/recipes/units";
 import { itemDisplayName } from "@/lib/restaurant/labels";
@@ -17,6 +18,8 @@ export interface ShelfLineHandlers {
   /** A weighed item: type the weight again. */
   onEdit: (item: OrderItemRow) => void;
   onRemove: (item: OrderItemRow) => void;
+  /** Café: served at the table (restaurant service) or taken away (goods). Absent: no switch. */
+  onServed?: (item: OrderItemRow, served: boolean) => void;
 }
 
 /**
@@ -105,7 +108,7 @@ function ShelfLine({
               {weighed ? quantityWithUnit(quantity, item.unit_code) : formatQty(quantity)} × {formatPrice(item.unit_price_paise)}
               {weighed ? `/${unitShort(item.unit_code)}` : ""}
             </span>
-            <span>GST {formatRate(item.gst_rate)}</span>
+            <span>{item.restaurant_service ? `Served at the table · GST ${formatRate(RESTAURANT_SERVICE_GST_RATE)}` : `GST ${formatRate(item.gst_rate)}`}</span>
             {note ? <span className={cn(note.above && "rounded bg-red-100 px-1 font-semibold text-red-700")}>{note.text}</span> : null}
             {item.bill_no > 1 ? <span className="font-medium text-foreground">Bill {item.bill_no}</span> : null}
           </p>
@@ -150,6 +153,21 @@ function ShelfLine({
             </button>
           </>
         )}
+        {handlers.onServed && !item.is_comp ? (
+          <button
+            type="button"
+            disabled={!editable}
+            aria-pressed={!!item.restaurant_service}
+            onClick={() => handlers.onServed?.(item, !item.restaurant_service)}
+            className={cn(
+              "inline-flex h-11 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40",
+              item.restaurant_service ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "bg-background text-muted-foreground hover:bg-muted",
+            )}
+          >
+            {item.restaurant_service ? <UtensilsCrossed className="size-4" aria-hidden /> : <ShoppingBag className="size-4" aria-hidden />}
+            {item.restaurant_service ? "At the table" : "Take away"}
+          </button>
+        ) : null}
         {weighed || !minusRemoves ? (
           <button
             type="button"

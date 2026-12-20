@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowUpDown, Check, ChefHat, Layers, PieChart, Plus, Trash2, TrendingUp, UtensilsCrossed } from "lucide-react";
+import { ArrowUpDown, Check, ChefHat, Clock, Layers, PieChart, Plus, Trash2, TrendingUp, UtensilsCrossed } from "lucide-react";
 import { MenuSections } from "@/components/menu/menu-sections";
 import { StarterMenu } from "@/components/menu/starter-menu";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -106,6 +106,13 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
           <ChefHat aria-hidden /> Stations
         </Link>
       </Button>
+      {ctx.can("menu.manage") ? (
+        <Button variant="outline" asChild>
+          <Link href="/app/menu/happy-hour">
+            <Clock aria-hidden /> Happy hour
+          </Link>
+        </Button>
+      ) : null}
       {ctx.can("reports.view") ? (
         <Button variant="outline" asChild>
           <Link href="/app/menu/insights">

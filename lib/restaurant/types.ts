@@ -157,6 +157,20 @@ export interface OrderItemRow {
   is_shelf?: boolean;
   /** A cancelled dish the kitchen has seen as cancelled (null = still on the kitchen screen). */
   void_seen_at?: string | null;
+  /** Happy hour (20261221050000): the menu price before the happy-hour price in unit_price_paise. */
+  list_price_paise?: number | null;
+  price_rule_id?: string | null;
+  /** The waiter who served the line (tips are split by it). */
+  served_by?: string | null;
+  /** A shelf item served at the table (restaurant service). */
+  restaurant_service?: boolean;
+  /** The kitchen could not make it: why, when, and when a waiter saw the alert. */
+  kitchen_issue?: string | null;
+  kitchen_issue_at?: string | null;
+  kitchen_issue_seen_at?: string | null;
+  /** Split bills: the line a part was cut from, and "shared by N". */
+  split_from?: string | null;
+  share_parts?: number | null;
 }
 
 export interface KotRow {
@@ -422,6 +436,13 @@ export interface KitchenTicketItem {
   station_id: string | null;
   sent_at: string | null;
   ready_at: string | null;
+  /** Split bills (lib/cafe/kds-parts.ts): the line this part was cut from, and "shared by N". */
+  split_from?: string | null;
+  share_parts?: number | null;
+  /** Every order line this ticket line stands for (parts of one dish); a tap changes them all. */
+  part_ids?: string[];
+  /** Guests sharing the dish, or null. */
+  shared_by?: number | null;
 }
 
 /** One KOT on the kitchen screen: the items of that KOT still in the kitchen. */
@@ -444,4 +465,6 @@ export interface KitchenTicket {
   all_ready: boolean;
   /** App order: "Swiggy 456789 · Biryani Bros" (lib/channels). */
   channel_label?: string | null;
+  /** Taken on a tablet with no internet: its own KOT number ("T1-3"), printed there. */
+  offline_label?: string | null;
 }

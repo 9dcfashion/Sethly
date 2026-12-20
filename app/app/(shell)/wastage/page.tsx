@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChefHat, Trash2 } from "lucide-react";
+import { DishWastageList } from "@/components/cafe/dish-wastage-list";
 import { WastageDialog } from "@/components/recipes/wastage-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterSelect, Pagination } from "@/components/shared/list-controls";
@@ -170,6 +171,8 @@ export default async function WastagePage({ searchParams }: { searchParams: Prom
           <Pagination page={page} pageSize={PAGE_SIZE} total={total} />
         </>
       )}
+      {/* Café: dishes cancelled after the kitchen made them (their ingredients are in the list above). */}
+      <DishWastageList ctx={ctx} outletId={outletId} from={from} to={to} showCost={showCost} />
     </>
   );
 }

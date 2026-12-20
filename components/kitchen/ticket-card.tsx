@@ -16,6 +16,7 @@ import {
   type KdsTicket,
   type TimerTone,
 } from "@/lib/kitchen/tickets";
+import { sharedLabel } from "@/lib/cafe/kds-parts";
 import { formatQty } from "@/lib/money";
 import { CHANNEL, ORDER_TYPE, orderTitle } from "@/lib/restaurant/labels";
 import type { ItemStatus } from "@/lib/restaurant/types";
@@ -72,18 +73,20 @@ function Badges({ ticket, className }: { ticket: KdsTicket; className?: string }
   );
 }
 
-function ItemRow({ item, onTap }: { item: KdsItem; onTap: (item: KdsItem) => void }) {
+function ItemRow({ item, onTap, onCannotMake }: { item: KdsItem; onTap: (item: KdsItem) => void; onCannotMake?: (item: KdsItem) => void }) {
   const state = ITEM_STATE[item.status] ?? NEW_ITEM;
   const { name, size } = splitItemName(item);
   const qty = formatQty(item.quantity);
+  const shared = sharedLabel(item);
+  const canStrike = !!onCannotMake && (item.status === "sent" || item.status === "preparing");
   return (
-    <li>
+    <li className={cn("flex items-stretch", state.row)}>
       <button
         type="button"
         onClick={() => onTap(item)}
-        aria-label={`${qty} × ${name}${size ? `, ${size}` : ""}. ${state.label}. Tap to ${state.next}.`}
+        aria-label={`${qty} × ${name}${size ? `, ${size}` : ""}${shared ? `, ${shared}` : ""}. ${state.label}. Tap to ${state.next}.`}
         className={cn(
-          "flex min-h-16 w-full items-start gap-3 border-l-8 px-3 py-2.5 text-left transition-colors outline-none select-none focus-visible:ring-3 focus-visible:ring-saffron/70 focus-visible:ring-inset active:brightness-95",
+          "flex min-h-16 min-w-0 flex-1 items-start gap-3 border-l-8 px-3 py-2.5 text-left transition-colors outline-none select-none focus-visible:ring-3 focus-visible:ring-saffron/70 focus-visible:ring-inset active:brightness-95",
           state.row,
         )}
       >
@@ -95,6 +98,7 @@ function ItemRow({ item, onTap }: { item: KdsItem; onTap: (item: KdsItem) => voi
             {size ? (
               <span className="rounded-md bg-navy px-2 py-0.5 text-sm font-extrabold tracking-wide text-white uppercase">{size}</span>
             ) : null}
+            {shared ? <span className="rounded-md bg-slate-200 px-2 py-0.5 text-sm font-bold text-navy">{shared}</span> : null}
           </span>
           {item.modifiers.length > 0 ? (
             <span className="mt-0.5 block text-base leading-snug font-semibold text-slate-700">
@@ -118,6 +122,17 @@ function ItemRow({ item, onTap }: { item: KdsItem; onTap: (item: KdsItem) => voi
           {state.label}
         </span>
       </button>
+      {canStrike ? (
+        <button
+          type="button"
+          onClick={() => onCannotMake?.(item)}
+          aria-label={`Can't make ${name}`}
+          title="Can't make this"
+          className="flex w-12 shrink-0 items-center justify-center border-l border-slate-200 text-slate-500 outline-none hover:bg-red-50 hover:text-red-700 focus-visible:ring-3 focus-visible:ring-saffron/70 focus-visible:ring-inset"
+        >
+          <Ban className="size-5" aria-hidden />
+        </button>
+      ) : null}
     </li>
   );
 }
@@ -159,6 +174,7 @@ export function TicketCard({
   onItemTap,
   onBump,
   onSeen,
+  onCannotMake,
 }: {
   ticket: KdsTicket;
   now: number;
@@ -169,6 +185,8 @@ export function TicketCard({
   onBump: (ticket: KdsTicket) => void;
   /** The cook saw the cancelled dishes of this ticket. */
   onSeen?: (ticket: KdsTicket) => void;
+  /** The kitchen cannot make a dish (out of stock …): the waiter is told. */
+  onCannotMake?: (item: KdsItem) => void;
 }) {
   const elapsed = ticketElapsedMs(ticket, now);
   const tone = timerTone(elapsed, alertMinutes);
@@ -200,6 +218,11 @@ export function TicketCard({
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold">
           {fresh ? <span className="rounded bg-saffron px-1.5 text-xs leading-5 font-black text-navy uppercase">New</span> : null}
           <span>KOT {ticket.kot_no}</span>
+          {ticket.offline_label ? (
+            <span className="rounded bg-navy px-1.5 text-xs leading-5 font-black text-white uppercase" title="Taken with no internet and printed on that tablet">
+              Offline {ticket.offline_label}
+            </span>
+          ) : null}
           {ticket.table_name ? <span className="opacity-80">#{ticket.order_no}</span> : null}
           {tone === "late" ? <span className="font-black uppercase">Late</span> : null}
           <Badges ticket={ticket} />
@@ -225,7 +248,7 @@ export function TicketCard({
           <CancelledRow key={item.id} item={item} />
         ))}
         {ticket.items.map((item) => (
-          <ItemRow key={item.id} item={item} onTap={onItemTap} />
+          <ItemRow key={item.id} item={item} onTap={onItemTap} onCannotMake={onCannotMake} />
         ))}
       </ul>
 

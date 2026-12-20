@@ -31,7 +31,8 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
   if (!outlet) notFound();
 
   const billable = items.filter((i) => i.status !== "void");
-  const [foodTypes, paidInvoices, guest, advance, [extras, discountApproval]] = await Promise.all([
+  const waiterIds = [...new Set(billable.map((i) => i.served_by).filter((v): v is string => !!v))];
+  const [foodTypes, paidInvoices, guest, advance, [extras, discountApproval], waiterNames] = await Promise.all([
     loadFoodTypes(ctx, billable.map((i) => i.product_id)),
     loadPaidInvoices(ctx, bills.map((b) => b.invoice_id)),
     loadGuest(ctx, order.customer_id),
@@ -40,6 +41,16 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
     loadTableBillExtras(ctx, order.id).then(
       async (x) => [x, await findOrderDiscountApproval(ctx, order, Object.values(x.billDiscounts))] as const,
     ),
+    // Café: who served the lines (the tip is shared by what each served).
+    waiterIds.length > 1
+      ? ctx.supabase
+          .from("profiles")
+          .select("id, full_name, email")
+          .in("id", waiterIds)
+          .then((r) =>
+            Object.fromEntries(((r.data ?? []) as Array<{ id: string; full_name: string | null; email: string | null }>).map((p) => [p.id, p.full_name || p.email || "Waiter"])),
+          )
+      : Promise.resolve({} as Record<string, string>),
   ]);
 
   const settleOrder: SettleOrder = {
@@ -75,6 +86,7 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
       items={withSplitColumns(billable, extras)}
       billDiscounts={extras.billDiscounts}
       sellerState={outletSellerState(ctx, order.outlet_id)}
+      waiterNames={waiterNames}
       links={bills.map((b) => ({ bill_no: b.bill_no, invoice_id: b.invoice_id }))}
       invoices={invoices}
       foodTypes={foodTypes}
