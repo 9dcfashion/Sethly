@@ -77,6 +77,7 @@ export default async function CountStockPage({ searchParams }: { searchParams: P
           recountPercent={settings ? Number(settings.recount_percent) : 5}
           approvalPaise={settings ? (settings.count_approval_paise === null ? null : Number(settings.count_approval_paise)) : 100_00}
           isOwner={ctx.role.system_key === "owner"}
+          startWithMadeToday={param(sp, "view") === "made"}
         />
       )}
     </>

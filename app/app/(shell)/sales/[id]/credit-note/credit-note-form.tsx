@@ -60,6 +60,8 @@ export function CreditNoteForm({
   outletId,
   invoiceNumber,
   roundOff = false,
+  defaultRestock = true,
+  defaultReason = "",
 }: {
   invoiceId: string;
   amountDuePaise: number;
@@ -69,6 +71,9 @@ export function CreditNoteForm({
   invoiceNumber?: string;
   /** The business rounds bills to the rupee: credit notes are rounded the same way (D12). */
   roundOff?: boolean;
+  /** Off when the goods never came back (a transfer the other outlet did not accept, D21). */
+  defaultRestock?: boolean;
+  defaultReason?: string;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -77,8 +82,8 @@ export function CreditNoteForm({
     resolver: zodResolver(formSchema),
     defaultValues: {
       items: lines.map((l) => ({ invoice_item_id: l.id, quantity: "" })),
-      reason: "",
-      restock: true,
+      reason: defaultReason,
+      restock: defaultRestock,
       refund_mode: "cash",
     },
   });

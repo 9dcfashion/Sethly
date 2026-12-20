@@ -40,7 +40,7 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
           <>
             <OutletFilter outlets={ctx.outlets.map((o) => ({ id: o.id, name: o.name }))} value={outlet.id} />
             <Button variant="outline" asChild>
-              <Link href={`/app/inventory/count?outlet=${outlet.id}`}>
+              <Link href={`/app/inventory/count?outlet=${outlet.id}&view=made`}>
                 <ClipboardCheck aria-hidden /> Night count
               </Link>
             </Button>

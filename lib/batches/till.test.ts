@@ -46,6 +46,17 @@ describe("batch till (D09)", () => {
     expect(batchLinePrice(50_00, b({ id: "N" }))).toBe(50_00); // no MRP on the batch
   });
 
+  it("keeps an exact tablet price (₹2.0627) within the batch's revised MRP, not ₹2.06 (re-run D09)", () => {
+    // ₹30.94 a strip of 15 = 206.2667 paise a tablet: the product's ₹2.0627 is within it to the 1/100 paisa.
+    expect(batchLinePrice(206.27, P1, 1)).toBe(206.27);
+    expect(Math.round(batchLinePrice(206.27, P1, 1) * 10)).toBe(2063); // 10 tablets = ₹20.63
+    expect(toLineBatch(P1, today, 1).mrpPaise).toBe(206.27); // no "Above MRP ₹2.06" on the line
+    // Above the batch's MRP the line still drops to the whole-paisa batch price the database checks.
+    expect(batchLinePrice(2_20, P1, 1)).toBe(2_06);
+    expect(batchLinePrice(206.3, P1, 1)).toBe(2_06);
+    expect(batchLinePrice(30_94, P1, 15)).toBe(30_94);
+  });
+
   it("shows the batch on the line and warns when it runs out", () => {
     const line = toLineBatch(B1, today);
     expect(line).toMatchObject({ id: "B1", mrpPaise: 111_56, expired: false, remaining: 6 });

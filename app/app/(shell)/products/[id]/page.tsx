@@ -164,8 +164,8 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
           canManage={canManage}
         />
       ) : null}
-      {/* Pharmacy (D09): batch-tracked medicines, and anything already marked, can ask for the prescription at the till. */}
-      {!product.is_menu_item && (product.track_batches || product.requires_prescription) ? (
+      {/* Pharmacy (D09): batch-tracked medicines, medicines by HSN (before their first batch is bought), and anything already marked, can ask for the prescription at the till. */}
+      {!product.is_menu_item && (product.track_batches || product.requires_prescription || /^300[34]/.test(product.hsn_code ?? "")) ? (
         <PrescriptionToggle productId={product.id} initial={!!product.requires_prescription} disabled={!canManage} />
       ) : null}
       {canManage ? <ProductStatusActions id={product.id} name={product.name} isActive={product.is_active} /> : null}

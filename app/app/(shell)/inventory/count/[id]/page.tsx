@@ -72,7 +72,7 @@ export default async function StockCountPage({ params }: { params: Promise<{ id:
 
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
         <StatCard label="Items counted" value={count.lines.length.toLocaleString("en-IN")} hint={`${matching} matched the stock`} />
-        <StatCard label="Corrected" value={differing.length.toLocaleString("en-IN")} hint="Stock changed to what was counted" tone={differing.length > 0 ? "warning" : "default"} />
+        <StatCard label="Corrected" value={differing.length.toLocaleString("en-IN")} hint="Stock corrected by the difference found at counting" tone={differing.length > 0 ? "warning" : "default"} />
         {showCost ? (
           <StatCard label="Value of the differences" value={formatINR(totalValue)} hint="At purchase price, before GST" tone={totalValue < 0 ? "warning" : "default"} />
         ) : null}

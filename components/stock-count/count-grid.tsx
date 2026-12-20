@@ -120,6 +120,7 @@ export function CountGrid({
   recountPercent = 5,
   approvalPaise = 100_00,
   isOwner = false,
+  startWithMadeToday = false,
 }: {
   outletId: string;
   outletName: string;
@@ -134,6 +135,8 @@ export function CountGrid({
   /** A row writing off more than this (at cost) needs the owner or a manager's PIN. Null = never. */
   approvalPaise?: number | null;
   isOwner?: boolean;
+  /** Open on "Made today" (the night count from Made today); a full count opens on every item (D25). */
+  startWithMadeToday?: boolean;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -147,13 +150,14 @@ export function CountGrid({
   // "Count again" was shown once for these rows: the next Save keeps them as they are.
   const [recountWarned, setRecountWarned] = useState(false);
   const approval = useApproval();
-  const [defaultReason, setDefaultReason] = useState<CountReason>(madeToday.length > 0 ? "wasted" : "recount");
-  // Until a reason chip is tapped, "Wasted" is the default only for items made today; a shop that re-packed rice
-  // this morning must not book its missing oil as wasted (D25).
+  // Every shortfall starts as a count difference, made-today items too: a missing croissant is shrinkage, not
+  // wastage (D29). One tap on "Wasted (thrown away)" above books all of them as thrown away.
+  const [defaultReason, setDefaultReason] = useState<CountReason>("recount");
+  // A reason chip tapped above applies to every row; until then each row is a count difference (D25, D29).
   const [defaultPicked, setDefaultPicked] = useState(false);
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
-  const [view, setView] = useState<View>(madeToday.length > 0 ? "made" : "all");
+  const [view, setView] = useState<View>(startWithMadeToday && madeToday.length > 0 ? "made" : "all");
   const [limit, setLimit] = useState(PAGE);
   const [note, setNote] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
@@ -197,6 +201,16 @@ export function CountGrid({
       // Private mode or a full disk: the count still works, it is just not kept.
     }
   }, [counted, countedAt, countedStock, reasons, defaultReason, extras, outletId, dirty]);
+
+  // Counting while the shop sells (D25): "Stock now" is fetched again every 30 s, so a row typed later is
+  // counted against the stock of that moment, not of when the page opened (rows already typed keep theirs).
+  const refresh = router.refresh;
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
 
   const rowDefault = (productId: string): CountReason => (defaultPicked || made.has(productId) ? defaultReason : "recount");
 
