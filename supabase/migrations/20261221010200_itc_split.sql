@@ -45,7 +45,7 @@ drop policy if exists itc_line_tags_select on public.itc_line_tags;
 create policy itc_line_tags_select on public.itc_line_tags for select to authenticated
   using (public.has_perm(business_id, 'purchases.view'));
 -- Written only through set_itc_line_tag.
-revoke all on public.itc_line_tags from anon;
+revoke all on public.itc_line_tags from anon, authenticated;
 revoke insert, update, delete on public.itc_line_tags from authenticated;
 grant select on public.itc_line_tags to authenticated;
 

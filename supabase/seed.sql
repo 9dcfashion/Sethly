@@ -241,9 +241,10 @@ begin
       where p.id = v_products[v_idx];
       v_qty := 24 * v_k;
       v_taxable := (v_qty * v_product.purchase_price_paise)::bigint;
-      v_tax := round(v_taxable * v_product.gst_rate / 100.0)::bigint;
-      v_cgst := floor(v_tax / 2.0)::bigint;
-      v_sgst := v_tax - v_cgst;
+      -- CGST = SGST = taxable x half the rate, each rounded to the paisa (as the app bills).
+      v_cgst := round(v_taxable * v_product.gst_rate / 200.0)::bigint;
+      v_sgst := v_cgst;
+      v_tax := v_cgst + v_sgst;
       insert into public.purchase_bill_items (purchase_bill_id, business_id, line_no, product_id, description, hsn_code,
                                               quantity, unit_code, rate_paise, taxable_paise, gst_rate, cgst_paise, sgst_paise, total_paise)
       values (v_bill, v_biz, v_k, v_product.id, v_product.name, v_product.hsn_code, v_qty, v_product.unit_code,
@@ -290,8 +291,9 @@ begin
         select p.sale_price_paise, p.gst_rate into v_product from public.products p where p.id = v_products[v_idx];
         v_qty := 1 + ((v_seq + v_k) % 3);
         v_gross := (v_qty * v_product.sale_price_paise)::bigint;
-        v_tax := round(v_gross - v_gross / (1 + v_product.gst_rate / 100.0))::bigint;
-        v_cgst := floor(v_tax / 2.0)::bigint;
+        -- CGST = SGST: each half backed out of the inclusive price, as lib/gst/engine.ts does.
+        v_cgst := round(v_gross * v_product.gst_rate / (2 * (100 + v_product.gst_rate)))::bigint;
+        v_tax := 2 * v_cgst;
         v_sum_gross := v_sum_gross + v_gross;
         v_sum_taxable := v_sum_taxable + (v_gross - v_tax);
         v_sum_cgst := v_sum_cgst + v_cgst;
@@ -324,8 +326,9 @@ begin
         from public.products p where p.id = v_products[v_idx];
         v_qty := 1 + ((v_seq + v_k) % 3);
         v_gross := (v_qty * v_product.sale_price_paise)::bigint;
-        v_tax := round(v_gross - v_gross / (1 + v_product.gst_rate / 100.0))::bigint;
-        v_cgst := floor(v_tax / 2.0)::bigint;
+        -- CGST = SGST: each half backed out of the inclusive price, as lib/gst/engine.ts does.
+        v_cgst := round(v_gross * v_product.gst_rate / (2 * (100 + v_product.gst_rate)))::bigint;
+        v_tax := 2 * v_cgst;
         v_line_no := v_line_no + 1;
         insert into public.sales_invoice_items (invoice_id, business_id, line_no, product_id, description, hsn_code, quantity,
                                                 unit_code, unit_price_paise, price_includes_tax, discount_paise, taxable_paise,

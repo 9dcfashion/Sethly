@@ -84,7 +84,7 @@ describe("GST on food per outlet (D19)", () => {
     // Outdoor catering and packed shelf goods are not restaurant service at the premises.
     expect(Number((await orderItem(hotelOutlet, "996334")).item.gst_rate)).toBe(5);
     expect(Number((await orderItem(hotelOutlet, "996331", true)).item.gst_rate)).toBe(5);
-    const audit = await db.query(`select 1 from public.audit_log where action = 'outlet.restaurant_gst' and business_id = $1`, [biz.id]);
+    const audit = await db.query(`select 1 from public.audit_log where action = 'gst.outlet_food_rate' and business_id = $1`, [biz.id]);
     expect(audit.rows.length).toBe(2);
   });
 

@@ -88,7 +88,7 @@ begin
   where o.id = oi.order_id and oi.outlet_id = p_outlet_id and o.status in ('pending', 'open')
     and coalesce(oi.hsn_code, '') like '996331%' and not coalesce(oi.is_shelf, false) and oi.status <> 'void';
   get diagnostics v_moved = row_count;
-  perform public.write_audit(v_outlet.business_id, auth.uid(), 'outlet.restaurant_gst', 'outlets', p_outlet_id,
+  perform public.write_audit(v_outlet.business_id, auth.uid(), 'gst.outlet_food_rate', 'outlets', p_outlet_id,
     jsonb_build_object('restaurant_gst_rate', v_outlet.restaurant_gst_rate),
     jsonb_build_object('restaurant_gst_rate', p_rate, 'running_items_rerated', v_moved));
 end;
@@ -114,30 +114,6 @@ begin
       check (unit_price_exact_paise is null or round(unit_price_exact_paise) = unit_price_paise);
   end if;
 end $$;
--- A price changed anywhere that does not know the exact price (bulk price edit, import, quick
--- purchase, style sizes) drops the old exact price instead of failing the check above or
--- billing the old fraction.
-create or replace function public.products_exact_price_sync()
-returns trigger
-language plpgsql
-set search_path = public, pg_temp
-as $$
-begin
-  if tg_op = 'UPDATE' and new.sale_price_paise is distinct from old.sale_price_paise
-     and new.sale_price_exact_paise is not distinct from old.sale_price_exact_paise then
-    new.sale_price_exact_paise := null;
-  end if;
-  if new.sale_price_exact_paise is not null and round(new.sale_price_exact_paise) <> new.sale_price_paise then
-    new.sale_price_exact_paise := null;
-  end if;
-  return new;
-end;
-$$;
-revoke execute on function public.products_exact_price_sync() from public, anon, authenticated;
-drop trigger if exists products_exact_price_sync on public.products;
-create trigger products_exact_price_sync before insert or update of sale_price_paise, sale_price_exact_paise on public.products
-  for each row execute function public.products_exact_price_sync();
-
 comment on column public.products.served_price_paise is 'Menu price when this shelf item is served at a table (restaurant service). Null = not sold that way.';
 comment on column public.products.sale_price_exact_paise is 'Sale price with 2 decimals of a paisa (Rs 2.0627 = 206.27); sale_price_paise is it rounded.';
 comment on column public.sales_invoice_items.unit_price_exact_paise is 'Unit price with 2 decimals of a paisa when it has them; unit_price_paise is it rounded.';

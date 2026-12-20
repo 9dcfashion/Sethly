@@ -134,9 +134,11 @@ describe("D11: TV with an old-TV exchange and a bank offer, a dead panel swapped
     );
     saleId = sale.invoice_id;
     const inv = await invoice(saleId);
-    expect(Number(inv.taxable_paise)).toBe(41_669_49);
-    // GST 18 % on the full ₹41,669.49 (the app's engine rounds tax per line, CGST takes the odd paisa's floor).
-    expect(Number(inv.cgst_paise) + Number(inv.sgst_paise)).toBe(7_500_51);
+    expect(Number(inv.taxable_paise)).toBe(41_669_50);
+    // GST 18 % on the full price: CGST = SGST = ₹3,750.25 as in the case; each half is backed out of the
+    // inclusive price per line, so taxable is ₹41,669.50 (case ₹41,669.49, within its 1-2 paise rule).
+    expect(Number(inv.cgst_paise) + Number(inv.sgst_paise)).toBe(7_500_50);
+    expect(Number(inv.cgst_paise)).toBe(Number(inv.sgst_paise));
     expect(Number(inv.total_paise)).toBe(49_170_00);
     expect(Number(inv.discount_paise)).toBe(0);
     expect(sale.warnings).toEqual([]);
@@ -291,10 +293,10 @@ describe("D11: TV with an old-TV exchange and a bank offer, a dead panel swapped
     );
     const inv = await invoice(sale.invoice_id);
     expect(Number(inv.total_paise)).toBe(6_500_00);
-    // 18 % inside the ₹500 margin: taxable ₹423.73, tax ₹76.27.
-    expect(Number(inv.cgst_paise) + Number(inv.sgst_paise)).toBe(76_27);
+    // 18 % inside the ₹500 margin: CGST = SGST = ₹38.14 backed out of it, taxable ₹423.72.
+    expect(Number(inv.cgst_paise) + Number(inv.sgst_paise)).toBe(76_28);
     const m = await asService(db, (s) => s.one<any>(`select * from public.margin_sales where invoice_id = $1`, [sale.invoice_id]));
-    expect([m.purchase_paise, m.sale_paise, m.margin_paise, m.taxable_paise, m.tax_paise].map(Number)).toEqual([6_000_00, 6_500_00, 500_00, 423_73, 76_27]);
+    expect([m.purchase_paise, m.sale_paise, m.margin_paise, m.taxable_paise, m.tax_paise].map(Number)).toEqual([6_000_00, 6_500_00, 500_00, 423_72, 76_28]);
     const used = await asService(db, (s) => s.one<any>(`select * from public.product_serials where id = $1`, [usedSerialId]));
     expect(used.status).toBe("sold");
     expect(await stockOf(db, used.product_id, biz.outletId)).toBe(0);
@@ -348,7 +350,7 @@ describe("finance (EMI) with a subvention", () => {
       { details: { 0: { description: "Old phone Redmi 9", serial: "356789012345678" }, 1: { partner_name: "Bajaj Finserv", reference: "LN-4471" } } },
     );
     const inv = await invoice(sale.invoice_id);
-    expect(Number(inv.taxable_paise)).toBe(21_185_59);
+    expect(Number(inv.taxable_paise)).toBe(21_185_60);
     expect(Number(inv.total_paise)).toBe(24_999_00);
     expect((await asService(db, (s) => s.one<any>(`select serial from public.product_serials where id = (select serial_id from public.trade_ins where invoice_id = $1)`, [sale.invoice_id]))).serial).toBe("356789012345678");
     const due = await asService(db, (s) => s.one<any>(`select * from public.partner_dues where invoice_id = $1`, [sale.invoice_id]));
@@ -397,7 +399,7 @@ describe("gift vouchers", () => {
       ],
     });
     const inv = await invoice(sale.invoice_id);
-    expect(Number(inv.taxable_paise)).toBe(1_144_07);
+    expect(Number(inv.taxable_paise)).toBe(1_144_06);
     expect(Number(inv.total_paise)).toBe(1_350_00);
     const v = await asService(db, (s) => s.one<any>(`select balance_paise from public.gift_vouchers where business_id = $1 and code = $2`, [biz.id, codes[0]]));
     expect(Number(v.balance_paise)).toBe(0);

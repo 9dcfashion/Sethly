@@ -120,7 +120,7 @@ export default async function CreditNotePage({ params }: { params: Promise<{ id:
   return (
     <>
       {header}
-      <CreditNoteForm invoiceId={invoice.id} amountDuePaise={invoice.amount_due_paise} lines={lines} />
+      <CreditNoteForm invoiceId={invoice.id} amountDuePaise={invoice.amount_due_paise} lines={lines} roundOff={ctx.business.round_off_enabled} />
     </>
   );
 }

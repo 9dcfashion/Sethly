@@ -220,8 +220,9 @@ describe("posting a Buy 2 Get 1 bill (C04)", () => {
       s.rpc<string>("create_credit_note", { p_invoice_id: invoiceId, p_items: JSON.stringify([{ invoice_item_id: line.id, quantity: 1 }]), p_reason: "Size" }),
     );
     const note = (await db.query<Row>(`select total_paise::int as total, taxable_paise::int as taxable from public.credit_notes where id = $1`, [noteId])).rows[0];
-    expect(note.taxable).toBe(507_30);
-    expect(note.total).toBe(532_66);
+    // ₹532.67 paid for one T-shirt: taxable 507.31 + CGST 12.68 + SGST 12.68, rounded to the rupee like a bill.
+    expect(note.taxable).toBe(507_31);
+    expect(note.total).toBe(533_00);
     expect(await stockOf(db, tee, biz.outletId)).toBe(28);
   });
 

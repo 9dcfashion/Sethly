@@ -87,6 +87,36 @@ describe("equal halves on bills and credit notes", () => {
     expect(Number(note.sgst_paise) + Number(last.sgst_paise)).toBe(6_86);
   });
 
+  it("D12: a credit note is rounded to the rupee like a bill (₹2,194.80 → ₹2,195, +0.20); the last one evens out", async () => {
+    const cement = await createProduct(db, biz, { name: "Cement 50 kg", gst_rate: 18, hsn_code: "2523", sale_price_paise: 310_00, price_includes_tax: false, opening: 40 });
+    const r = await post(
+      buildInvoicePayload({ businessId: biz.id, outletId: biz.outletId, sellerState: "24", roundOff: true, lines: [{ productId: cement, unitPricePaise: 310_00, gstRate: 18, quantity: 20, priceIncludesTax: false }] }),
+    );
+    const bill = (await db.query<any>(`select total_paise from public.sales_invoices where id = $1`, [r.invoice_id])).rows[0];
+    expect(Number(bill.total_paise)).toBe(7_316_00);
+    const line = await lineOf(r.invoice_id);
+    const note = await creditNote(r.invoice_id, line.id, 6);
+    expect([note.taxable_paise, note.cgst_paise, note.sgst_paise, note.round_off_paise, note.total_paise].map(Number)).toEqual([1_860_00, 167_40, 167_40, 20, 2_195_00]);
+    // The rest of the bill: what is left of what was paid, so the notes add up to the bill.
+    const last = await creditNote(r.invoice_id, line.id, 14);
+    expect(Number(note.total_paise) + Number(last.total_paise)).toBe(7_316_00);
+    expect(Number(last.total_paise) % 100).toBe(0);
+  });
+
+  it("a business that does not round its bills keeps the paise on credit notes", async () => {
+    await db.query(`update public.businesses set round_off_enabled = false where id = $1`, [biz.id]);
+    try {
+      const r = await post(
+        buildInvoicePayload({ businessId: biz.id, outletId: biz.outletId, sellerState: "24", roundOff: false, lines: [{ productId: shirt, unitPricePaise: 499_00, gstRate: 5, quantity: 3, priceIncludesTax: false }] }),
+      );
+      const line = await lineOf(r.invoice_id);
+      const note = await creditNote(r.invoice_id, line.id, 1);
+      expect([Number(note.round_off_paise), Number(note.total_paise)]).toEqual([0, 523_96]);
+    } finally {
+      await db.query(`update public.businesses set round_off_enabled = true where id = $1`, [biz.id]);
+    }
+  });
+
   it("an advance at 5 % has CGST = SGST, and part of it takes half of each", async () => {
     const full = (await db.query<any>(`select * from public.advance_tax_split(500000, 5, false)`)).rows[0];
     expect([full.taxable_paise, full.cgst_paise, full.sgst_paise, full.igst_paise].map(Number)).toEqual([476190, 11905, 11905, 0]);

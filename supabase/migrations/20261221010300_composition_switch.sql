@@ -51,7 +51,7 @@ alter table public.gst_scheme_changes enable row level security;
 drop policy if exists gst_scheme_changes_select on public.gst_scheme_changes;
 create policy gst_scheme_changes_select on public.gst_scheme_changes for select to authenticated
   using (public.has_perm(business_id, 'reports.view') or public.has_perm(business_id, 'settings.manage'));
-revoke all on public.gst_scheme_changes from anon;
+revoke all on public.gst_scheme_changes from anon, authenticated;
 revoke insert, update, delete on public.gst_scheme_changes from authenticated;
 grant select on public.gst_scheme_changes to authenticated;
 
@@ -81,6 +81,7 @@ as $$
     else 1500000000::bigint                                                  -- Rs 1.5 crore
   end;
 $$;
+revoke execute on function public.composition_limit_paise(text, text) from public, anon, authenticated;
 
 -- ── This year's turnover (for the app server's check before a bill of supply) ─
 -- Service role only: the till asks it before posting a composition bill, so a bill that
