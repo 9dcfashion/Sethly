@@ -107,11 +107,21 @@ export async function searchCustomersAction(query: string): Promise<ActionResult
     if (digits.length >= 3) {
       const payers = await linkedPayersByDigits(ctx, digits);
       const phonesOf = (id: string) => payers.filter((p) => p.customer_id === id).map((p) => p.phone);
-      for (const c of found) if (phonesOf(c.id).length) c.linked_phones = phonesOf(c.id);
+      // The whole number of one linked payer was typed: that person is buying on the account.
+      const buyerOf = (id: string) =>
+        digits.length >= 10 ? payers.find((p) => p.customer_id === id && p.phone.endsWith(digits.slice(-10)))?.name : undefined;
+      for (const c of found) {
+        if (phonesOf(c.id).length) c.linked_phones = phonesOf(c.id);
+        const buyer = buyerOf(c.id);
+        if (buyer) c.bought_by = buyer;
+      }
       const missing = [...new Set(payers.map((p) => p.customer_id))].filter((id) => !found.some((c) => c.id === id)).slice(0, Math.max(0, 8 - found.length));
       if (missing.length) {
         const { data: linked } = await ctx.supabase.from("customers").select(CUSTOMER_COLUMNS).eq("business_id", ctx.business.id).in("id", missing);
-        for (const row of (linked ?? []) as CustomerRow[]) found.push({ ...toPosCustomer(row), linked_phones: phonesOf(row.id) });
+        for (const row of (linked ?? []) as CustomerRow[]) {
+          const buyer = buyerOf(row.id);
+          found.push({ ...toPosCustomer(row), linked_phones: phonesOf(row.id), ...(buyer ? { bought_by: buyer } : {}) });
+        }
       }
     }
     return found;

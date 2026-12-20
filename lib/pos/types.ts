@@ -141,6 +141,8 @@ export interface CartCustomer {
   pincode: string;
   state_code: string;
   whatsapp_opt_in: boolean;
+  /** Khata: who bought, when the account was found by a linked payer's number (bill meta.bought_by). */
+  bought_by?: string;
 }
 
 export interface CartState {
@@ -299,6 +301,8 @@ export interface PosCustomer {
   whatsapp_opt_in: boolean;
   /** Khata: other numbers that buy on this account (set by the customer search when one of them matched). */
   linked_phones?: string[];
+  /** Khata: the family member / staff whose own full number was typed (a linked payer), printed as "bought by" on the statement. */
+  bought_by?: string;
 }
 
 export interface NewCustomerInput {

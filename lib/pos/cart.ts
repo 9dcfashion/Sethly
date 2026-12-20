@@ -481,6 +481,7 @@ export function customerFromRecord(c: PosCustomer): CartCustomer {
     pincode: c.pincode ?? "",
     state_code: c.state_code ?? "",
     whatsapp_opt_in: !!c.whatsapp_opt_in,
+    ...(c.bought_by ? { bought_by: c.bought_by } : {}),
   };
 }
 
@@ -883,10 +884,12 @@ export function buildSaleInput(cartIn: CartState, ctx: PosContext, payments: Pay
     notes: cart.notes.trim() || null,
     approval_id: cart.discountApproval?.id ?? null,
     // Facts for the server (prescription, ...) and, for a marketplace order, the marketplace and its order number.
-    ...(cart.channelOrder || (cart.meta && Object.keys(cart.meta).length > 0)
+    ...(cart.channelOrder || (cart.meta && Object.keys(cart.meta).length > 0) || (customer?.id && customer.bought_by)
       ? {
           meta: {
             ...(cart.meta ?? {}),
+            // Khata: which family member / staff bought on the account (shown on the statement).
+            ...(customer?.id && customer.bought_by ? { bought_by: customer.bought_by.slice(0, 100) } : {}),
             ...(cart.channelOrder
               ? { channel_id: cart.channelOrder.channelId, channel_order_ref: cart.channelOrder.ref.replace(/\s/g, "").replace(/^#+/, "") }
               : {}),
