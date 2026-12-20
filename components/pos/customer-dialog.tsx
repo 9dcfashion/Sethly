@@ -67,6 +67,8 @@ function CustomerLookup({
       setSearching(false);
       if (result.ok) {
         setResults(result.data);
+        // Two "Ramesh" accounts: nothing is pre-picked, so Enter cannot put the bill on the wrong one. One match: Enter takes it.
+        setHighlight(result.data.length === 1 ? 0 : -1);
         setError(null);
       } else {
         setResults(null);
@@ -164,7 +166,7 @@ function CustomerLookup({
               setHighlight((highlight + 1) % count);
             } else if (e.key === "ArrowUp" && count > 0) {
               e.preventDefault();
-              setHighlight((highlight - 1 + count) % count);
+              setHighlight(highlight <= 0 ? count - 1 : highlight - 1);
             } else if (e.key === "Enter") {
               e.preventDefault();
               if (results && results[highlight]) onPick(results[highlight]);
