@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field } from "@/components/shared/field";
 import { Input } from "@/components/ui/input";
 import { formatINR } from "@/lib/money";
-import { discountLimitFor, isDiscountSet, proposedDiscountPercent, type CartSummary } from "@/lib/pos/cart";
+import { discountLimitFor, discountNote, isDiscountSet, proposedDiscountPercent, type CartSummary } from "@/lib/pos/cart";
 import type { CartDiscountApproval, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { DiscountKindToggle, discountInputValue, parseDiscountInput } from "./cart-lines";
 
@@ -115,7 +115,7 @@ function DiscountForm({
         <dd className="tabular text-right">{formatINR(lineDiscounts)}</dd>
         <dt>Total discount now</dt>
         <dd className="tabular text-right">
-          {formatINR(summary.totals.discountPaise)} ({summary.discountPercent}%)
+          {formatINR(summary.totals.discountPaise)} ({discountNote(summary)})
         </dd>
       </dl>
       {overLimit ? (

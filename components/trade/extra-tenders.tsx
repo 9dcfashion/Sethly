@@ -29,6 +29,7 @@ interface Draft {
   voucher: VoucherCheck | null;
   weight: string;
   purity: string;
+  hsn: string;
 }
 
 const MODE_OF: Record<Kind, TradeMode> = { exchange: "exchange", old_gold: "exchange", finance: "finance", bank_offer: "bank_offer", voucher: "voucher" };
@@ -51,12 +52,20 @@ function entryOf(d: Draft, partners: PosTrade["partners"]): { entry: PaymentEntr
   switch (d.kind) {
     case "exchange":
       if (!d.description.trim()) problem ??= "Old item: say what it is (e.g. Old 32\" TV, Samsung)";
+      if (d.hsn.trim() && !/^(\d{4}|\d{6}|\d{8})$/.test(d.hsn.trim())) problem ??= "Old item: the HSN code has 4, 6 or 8 digits";
       return {
         problem,
         entry: {
           ...base,
           reference: `Old: ${d.description.trim()}`.slice(0, 100),
-          details: { kind: "item", description: d.description.trim(), serial: d.serial.trim() || null, seller_id_proof: d.idProof.trim() || null },
+          details: {
+            kind: "item",
+            description: d.description.trim(),
+            serial: d.serial.trim() || null,
+            seller_id_proof: d.idProof.trim() || null,
+            // Printed on the margin-scheme bill when the piece is sold again (GSTR-1 HSN summary needs it).
+            hsn_code: /^(\d{4}|\d{6}|\d{8})$/.test(d.hsn.trim()) ? d.hsn.trim() : null,
+          },
         },
       };
     case "old_gold":
@@ -97,10 +106,13 @@ function entryOf(d: Draft, partners: PosTrade["partners"]): { entry: PaymentEntr
  */
 export function ExtraTenders({
   trade,
+  defaultHsn = null,
   remainingPaise,
   onChange,
 }: {
   trade: PosTrade;
+  /** HSN of the bill's main item, offered for an old item taken in exchange. */
+  defaultHsn?: string | null;
   /** What the bill still needs, counting the cash that was filled in for the cashier as free. */
   remainingPaise: number;
   onChange: (entries: PaymentEntry[], problem: string | null) => void;
@@ -129,7 +141,7 @@ export function ExtraTenders({
 
   function add(kind: Kind) {
     const amount = kind === "voucher" || kind === "exchange" || kind === "old_gold" ? "" : remainingPaise > 0 ? paiseToRupees(remainingPaise) : "";
-    publish([...drafts, { id: nextId, kind, amount, description: "", serial: "", idProof: "", partner: "", reference: "", code: "", voucher: null, weight: "", purity: "" }]);
+    publish([...drafts, { id: nextId, kind, amount, description: "", serial: "", idProof: "", partner: "", reference: "", code: "", voucher: null, weight: "", purity: "", hsn: kind === "exchange" ? (defaultHsn ?? "") : "" }]);
     setNextId(nextId + 1);
   }
 
@@ -181,6 +193,16 @@ export function ExtraTenders({
                 <MoneyInput aria-label="Agreed value" placeholder="Value ₹" value={d.amount} onChange={(e) => patch(d.id, { amount: e.target.value })} className="text-right" />
                 <Input aria-label="IMEI or serial of the old item (optional)" placeholder="IMEI / serial (optional)" maxLength={60} value={d.serial} onChange={(e) => patch(d.id, { serial: e.target.value })} className="font-mono" />
                 <Input aria-label="Seller's ID (optional)" placeholder="Customer ID, e.g. Aadhaar last 4" maxLength={100} value={d.idProof} onChange={(e) => patch(d.id, { idProof: e.target.value })} />
+                <Input
+                  aria-label="HSN code of the old item"
+                  title="Printed when you sell it again under the margin scheme"
+                  placeholder="HSN, e.g. 8528"
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={d.hsn}
+                  onChange={(e) => patch(d.id, { hsn: e.target.value.replace(/\D/g, "") })}
+                  className="font-mono sm:col-span-2 sm:max-w-40"
+                />
               </div>
             ) : null}
 
