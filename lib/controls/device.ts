@@ -28,8 +28,11 @@ export function deviceLabel(userAgent: string = typeof navigator === "undefined"
   return `${os ? `${os} ` : ""}${kind}`.replace(/^\w/, (c) => c.toUpperCase());
 }
 
-/** Both, for a request body. */
+/**
+ * Both, for a request body. The label ends with 4 characters of the key, so two tills of the
+ * same kind ("Windows computer 3F9A" and "Windows computer 81C2") read differently in the log.
+ */
 export function deviceInfo(): { device_key: string | null; device_label: string | null } {
   const key = deviceKey();
-  return { device_key: key, device_label: key ? deviceLabel() : null };
+  return { device_key: key, device_label: key ? `${deviceLabel()} ${key.replace(/[^a-z0-9]/gi, "").slice(0, 4).toUpperCase()}` : null };
 }
