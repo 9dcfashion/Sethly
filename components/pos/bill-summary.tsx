@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertCircle, MapPin, Percent, UserRound } from "lucide-react";
-import { DOCUMENT_TITLES, formatRate, formatMobile } from "@/lib/gst";
+import { DOCUMENT_TITLES, formatRate, formatMobile, stateTaxName } from "@/lib/gst";
 import { stateLabel } from "@/lib/gst/states";
 import { mrpSavingsPaise } from "@/lib/invoices/savings";
 import { formatINR } from "@/lib/money";
@@ -68,9 +68,10 @@ export function BillSummary({
 }) {
   const { totals } = summary;
   const customer = cart.customer;
-  const customerIssue = issues.find((i) => i.code === "b2b_customer" || i.code === "override_reason");
+  const customerIssue = issues.find((i) => i.code === "b2b_customer" || i.code === "override_reason" || i.code === "composition_inter_state");
   const discountIssue = issues.find((i) => i.code === "discount_over_limit" || i.code === "discount_not_allowed");
-  const taxKind = summary.interState ? "IGST" : "CGST + SGST";
+  const stateTax = stateTaxName(summary.placeOfSupply.stateCode); // UTGST in Chandigarh
+  const taxKind = summary.interState ? "IGST" : `CGST + ${stateTax}`;
   // A company GSTIN from another state with goods "handed over at the shop" is taxed locally. That is right only when
   // they take the goods here; when the goods are sent to them, the cashier has to set the state, so say so.
   const buyerState = customer?.gstin && /^\d{2}/.test(customer.gstin) ? customer.gstin.slice(0, 2) : null;
@@ -178,7 +179,7 @@ export function BillSummary({
             ) : (
               <>
                 <Row label="CGST" value={formatINR(totals.cgstPaise)} muted />
-                <Row label="SGST" value={formatINR(totals.sgstPaise)} muted />
+                <Row label={stateTax} value={formatINR(totals.sgstPaise)} muted />
               </>
             )}
             <Row label="Cess" value={formatINR(totals.cessPaise)} muted hidden={totals.cessPaise === 0} />
@@ -207,7 +208,7 @@ export function BillSummary({
               <tr className="border-b text-left">
                 <th scope="col" className="py-1 font-medium">GST rate</th>
                 <th scope="col" className="py-1 text-right font-medium">Taxable</th>
-                <th scope="col" className="py-1 text-right font-medium">{summary.interState ? "IGST" : "CGST + SGST"}</th>
+                <th scope="col" className="py-1 text-right font-medium">{taxKind}</th>
                 <th scope="col" className="py-1 text-right font-medium">Cess</th>
               </tr>
             </thead>

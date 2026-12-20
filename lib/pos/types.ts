@@ -149,6 +149,8 @@ export interface CartDiscountApproval {
   id: string;
   percent: number;
   approverName: string;
+  /** The discount in rupees the manager saw and approved: a bill that grows past it needs a new approval. */
+  amountPaise?: number | null;
 }
 
 /** What the cart logic needs to know about the seller and the cashier. */
@@ -241,6 +243,7 @@ export interface CartIssue {
     | "discount_not_allowed"
     | "discount_over_limit"
     | "override_reason"
+    | "composition_inter_state"
     | "insufficient_stock"
     | "price_override_denied"
     | "invalid_line";

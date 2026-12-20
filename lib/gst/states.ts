@@ -70,6 +70,18 @@ export function stateLabel(code: string | null | undefined): string {
   return s ? `${s.name} (${s.code})` : "";
 }
 
+/**
+ * Union territories without a legislature charge UTGST instead of SGST (UTGST Act, 2017):
+ * Chandigarh, Dadra and Nagar Haveli and Daman and Diu (and the old 25), Lakshadweep,
+ * Andaman and Nicobar Islands, Ladakh, Other Territory. Delhi, Puducherry and J&K charge SGST.
+ */
+const UTGST_CODES = new Set(["04", "25", "26", "31", "35", "38", "97"]);
+
+/** The name of the state half of intra-state GST for supplies in this state or UT: "SGST" or "UTGST". */
+export function stateTaxName(code: string | null | undefined): "SGST" | "UTGST" {
+  return code && UTGST_CODES.has(code) ? "UTGST" : "SGST";
+}
+
 /** States offered in address pickers (no legacy or special codes). */
 export const SELECTABLE_STATES = GST_STATES.filter((s) => !s.legacy && !s.special);
 /** States offered as place of supply (includes 97 Other Territory). */

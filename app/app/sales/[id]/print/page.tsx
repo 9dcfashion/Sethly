@@ -48,6 +48,7 @@ export default async function PrintInvoicePage({
   const autoPrint = first(sp.print) !== "0";
 
   // Every print is logged; past the free reprints a manager approves with their PIN (lib/approvals).
+  let reprintNo = 0;
   if (autoPrint) {
     const approval = first(sp.approval);
     const logged = await ctx.supabase.rpc("log_bill_print", {
@@ -55,7 +56,8 @@ export default async function PrintInvoicePage({
       p_format: format,
       p_approval_id: approval && /^[0-9a-f-]{36}$/i.test(approval) ? approval : null,
     });
-    const result = logged.data as { allowed?: boolean; reprint_no?: number } | null;
+    const result = logged.data as { allowed?: boolean; reprint?: boolean; reprint_no?: number } | null;
+    if (result?.reprint) reprintNo = result.reprint_no ?? 1;
     const problem = logged.error?.hint?.startsWith("approval_") ? logged.error.message : null;
     // A log that could not be written never stops printing; only a reprint that needs approval does.
     if ((result && result.allowed === false) || problem) {
@@ -124,6 +126,7 @@ export default async function PrintInvoicePage({
         logoSrc={showLogo ? logoUrl(view.logoPath) : null}
         upiQr={upiQr}
         cashier={cashier}
+        reprintNo={reprintNo}
       />
     </div>
   );

@@ -5,9 +5,9 @@ import { ArrowLeft, ChevronDown, ChevronRight, Minus, PauseCircle, Percent, Plus
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { formatMobile, formatRate } from "@/lib/gst";
+import { formatMobile, formatRate, stateTaxName } from "@/lib/gst";
 import { mrpSavingsPaise } from "@/lib/invoices/savings";
-import { Decimal, formatINR, formatQty, paiseToRupees, rupeesToPaise } from "@/lib/money";
+import { Decimal, formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { discountNote, exceedsStock, isDiscountSet, lineDiscountPaise, lineGrossPaise, stockShortLabel, type CartSummary } from "@/lib/pos/cart";
 import type { CartIssue, CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { cn } from "@/lib/utils";
@@ -221,7 +221,7 @@ function Totals({ summary, ctx, lines }: { summary: CartSummary; ctx: PosContext
             <Row label="Taxable value" value={formatINR(totals.taxablePaise)} />
             {summary.interState ? <Row label="IGST" value={formatINR(totals.igstPaise)} /> : null}
             {!summary.interState ? <Row label="CGST" value={formatINR(totals.cgstPaise)} /> : null}
-            {!summary.interState ? <Row label="SGST" value={formatINR(totals.sgstPaise)} /> : null}
+            {!summary.interState ? <Row label={stateTaxName(summary.placeOfSupply.stateCode)} value={formatINR(totals.sgstPaise)} /> : null}
             {totals.cessPaise > 0 ? <Row label="Cess" value={formatINR(totals.cessPaise)} /> : null}
             <Row label="Place of supply" value={summary.placeOfSupply.label} />
           </dl>

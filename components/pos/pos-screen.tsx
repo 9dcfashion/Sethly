@@ -404,7 +404,7 @@ export function PosScreen({
     const desktop = isDesktopNow();
     if (issues.length > 0) {
       toast.error(issues[0].message);
-      if (issues[0].code === "b2b_customer" || issues[0].code === "override_reason") setDialog("customer");
+      if (issues[0].code === "b2b_customer" || issues[0].code === "override_reason" || issues[0].code === "composition_inter_state") setDialog("customer");
       else if (!desktop && issues[0].lineKey) setBillOpen(true); // show the item with the problem
       return;
     }

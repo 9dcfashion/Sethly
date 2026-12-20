@@ -78,7 +78,7 @@ export default async function KotPrintPage({
       {/* Fixed CSS for the two roll widths only (no user input), injected as-is so quotes in font names survive. */}
       <style dangerouslySetInnerHTML={{ __html: thermalCss(width) + kotCss(width) }} />
       <PrintToolbar formats={formats} backHref={`/app/orders/${detail.order.id}`} autoPrint={autoPrint} logoToggle={null} />
-      <KotSlip view={view} />
+      <KotSlip view={view} reprint={!!kot.printed_at} />
       {/* The first print of this ticket is recorded once; a reprint keeps that time. */}
       {autoPrint && !kot.printed_at ? <MarkKotPrinted kotId={kot.id} /> : null}
     </div>

@@ -198,6 +198,24 @@ describe("discounts", () => {
     cart = must(setQuantity(cart, product().id, 2, ctx)); // now 15% of 998
     expect(cartIssues(cart, ctx).map((i) => i.code)).toEqual(["discount_over_limit"]);
   });
+
+  it("asks again when the bill grows past the rupees a manager approved (D23)", () => {
+    const cashier = { ...ctx, maxDiscountPercent: 5 };
+    let cart = must(addProduct(emptyCart(UUID), product(), cashier, 2));
+    const tenPercent = { kind: "percent" as const, percent: 10 };
+    const approvedPaise = computeCart({ ...cart, billDiscount: tenPercent }, cashier).limitDiscountPaise;
+    const approval = { id: UUID, percent: 10, approverName: "Owner", amountPaise: approvedPaise };
+    cart = must(setBillDiscount({ ...cart, discountApproval: approval }, tenPercent, cashier));
+    expect(cartIssues(cart, cashier)).toEqual([]);
+    cart = must(setQuantity(cart, product().id, 3, cashier)); // still 10 %, but more rupees than approved
+    const issues = cartIssues(cart, cashier);
+    expect(issues.map((i) => i.code)).toEqual(["discount_over_limit"]);
+    expect(issues[0].message).toMatch(/more than the .* the manager approved/);
+    // An approval without an amount (older screens) keeps working on its percent alone.
+    expect(cartIssues({ ...cart, discountApproval: { ...approval, amountPaise: null } }, cashier)).toEqual([]);
+    // Within the cashier's own 5 % the approved amount does not matter.
+    expect(cartIssues(must(setBillDiscount(cart, { kind: "percent", percent: 5 }, cashier)), cashier)).toEqual([]);
+  });
 });
 
 describe("price override", () => {
@@ -245,6 +263,16 @@ describe("customer, B2B and place of supply", () => {
     const away = computeCart(cart, ctx);
     expect(away.placeOfSupply).toMatchObject({ stateCode: "29", source: "customer_gstin" });
     expect(away.totals).toMatchObject({ cgstPaise: 0, sgstPaise: 0, igstPaise: 43_20 });
+  });
+
+  it("a composition dealer cannot bill a supply to another state (D28)", () => {
+    const composition = { ...ctx, gstScheme: "composition" as const };
+    const away = patchCustomer(setSupplyType(base(), "b2b"), { name: "Goa Stores", gstin: GSTIN_KA });
+    expect(cartIssues(away, composition).map((i) => i.code)).toEqual(["composition_inter_state"]);
+    expect(cartIssues(away, ctx)).toEqual([]); // a regular dealer charges IGST instead
+    // Handed over at the shop: the place of supply is the shop's own state again.
+    const atShop = setPlaceOfSupplyOverride(away, { stateCode: ctx.sellerStateCode, reason: "Collected at the counter" });
+    expect(cartIssues(atShop, composition)).toEqual([]);
   });
 
   it("delivery state and the override change the place of supply; the override needs a reason", () => {

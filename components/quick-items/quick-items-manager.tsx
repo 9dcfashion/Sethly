@@ -70,7 +70,7 @@ function ItemDialog({
   const router = useRouter();
   const { run, pending } = useAction();
   const form = useForm<QuickItemInput>({
-    resolver: zodResolver(quickItemSchema, undefined, { raw: true }),
+    resolver: zodResolver(quickItemSchema, undefined, { raw: true }), // the action parses the rupees itself
     defaultValues: {
       id: item?.id,
       name: item?.name ?? "",

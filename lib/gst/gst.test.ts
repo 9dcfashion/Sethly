@@ -10,6 +10,7 @@ import {
   getState,
   gstinCheckChar,
   isInterState,
+  stateTaxName,
   isValidGstin,
   isValidHsn,
   isValidIfsc,
@@ -287,5 +288,13 @@ describe("document type and place of supply", () => {
     expect(uri).toContain("am=1234.50");
     expect(uri).toContain("cu=INR");
     expect(upiPaymentUri({ upiId: "a@b", payeeName: "X" })).not.toContain("am=");
+  });
+});
+
+describe("stateTaxName", () => {
+  it("is UTGST in union territories without a legislature, SGST elsewhere", () => {
+    for (const code of ["04", "26", "31", "35", "38", "97"]) expect(stateTaxName(code)).toBe("UTGST");
+    for (const code of ["07", "34", "01", "27", "06"]) expect(stateTaxName(code)).toBe("SGST");
+    expect(stateTaxName(null)).toBe("SGST");
   });
 });

@@ -11,6 +11,7 @@ import { requirePage, type AppContext } from "@/lib/auth/context";
 import { formatDate, resolveDateRange, type DateRangePreset } from "@/lib/dates";
 import { DOCUMENT_TITLES, formatMobile } from "@/lib/gst";
 import { PAGE_SIZE, ilikeTerm, pageParam, pageRange, param, type SearchParams } from "@/lib/list";
+import { invoiceLineKind } from "@/lib/invoices/view";
 import { formatINR } from "@/lib/money";
 import type { CreditNote, SalesInvoice } from "@/lib/types/db";
 import { cn } from "@/lib/utils";
@@ -33,7 +34,14 @@ type InvoiceRow = Pick<
   | "source"
   | "created_by"
   | "outlet_id"
+  | "channel_name"
+  | "channel_order_ref"
 >;
+
+/** "Zomato #Z5001" for an app order, else where the bill was made (POS, table…). */
+function sourceLabel(r: InvoiceRow): string {
+  return r.channel_name ? `${r.channel_name}${r.channel_order_ref ? ` #${r.channel_order_ref}` : ""}` : (SOURCE_LABELS[r.source] ?? r.source);
+}
 
 type CreditNoteRow = Pick<
   CreditNote,
@@ -176,7 +184,7 @@ async function BillsTab({ ctx, filters, hasFilters }: { ctx: AppContext; filters
   let query = ctx.supabase
     .from("sales_invoices")
     .select(
-      "id, invoice_number, invoice_date, document_type, supply_type, customer_name, customer_phone, total_paise, amount_due_paise, status, source, created_by, outlet_id" +
+      "id, invoice_number, invoice_date, document_type, supply_type, customer_name, customer_phone, total_paise, amount_due_paise, status, source, created_by, outlet_id, channel_name, channel_order_ref" +
         // Inner join keeps only bills that have a manual line; it is not used for display.
         (filters.manual ? ", manual_lines:sales_invoice_items!inner(id)" : ""),
       { count: "exact" },
@@ -191,7 +199,8 @@ async function BillsTab({ ctx, filters, hasFilters }: { ctx: AppContext; filters
   const term = ilikeTerm(filters.q);
   if (term) {
     const digits = term.replace(/\D/g, "");
-    const parts = [`invoice_number.ilike.%${term}%`, `customer_name.ilike.%${term}%`];
+    // The Swiggy / Zomato order number finds its bill too (payout checks start from it).
+    const parts = [`invoice_number.ilike.%${term}%`, `customer_name.ilike.%${term}%`, `channel_order_ref.ilike.%${term}%`];
     if (digits.length >= 3) parts.push(`customer_phone.ilike.%${digits.slice(-10)}%`);
     query = query.or(parts.join(","));
   }
@@ -205,10 +214,16 @@ async function BillsTab({ ctx, filters, hasFilters }: { ctx: AppContext; filters
   const ids = rows.map((r) => r.id);
   const [names, manualResult, photoResult] = await Promise.all([
     loadNames(ctx, rows.map((r) => r.created_by)),
-    ids.length ? ctx.supabase.from("sales_invoice_items").select("invoice_id").in("invoice_id", ids).is("product_id", null) : Promise.resolve({ data: [] }),
+    ids.length
+      ? ctx.supabase.from("sales_invoice_items").select("invoice_id, description, quantity, unit_price_paise").in("invoice_id", ids).is("product_id", null)
+      : Promise.resolve({ data: [] }),
     ids.length ? ctx.supabase.from("sales_invoice_photos").select("invoice_id").in("invoice_id", ids) : Promise.resolve({ data: [] }),
   ]);
-  const withManual = new Set(((manualResult.data ?? []) as Array<{ invoice_id: string }>).map((r) => r.invoice_id));
+  // A packing / delivery / service charge or an add-on line has no product: only typed-in items count.
+  type LooseLine = { invoice_id: string; description: string; quantity: number; unit_price_paise: number };
+  const withManual = new Set(
+    ((manualResult.data ?? []) as LooseLine[]).filter((r) => !["charge", "addon"].includes(invoiceLineKind(r))).map((r) => r.invoice_id),
+  );
   const photoCount = new Map<string, number>();
   for (const r of (photoResult.data ?? []) as Array<{ invoice_id: string }>) photoCount.set(r.invoice_id, (photoCount.get(r.invoice_id) ?? 0) + 1);
   const outletNames = new Map(ctx.outlets.map((o) => [o.id, o.name]));
@@ -244,7 +259,7 @@ async function BillsTab({ ctx, filters, hasFilters }: { ctx: AppContext; filters
             ...(r.customer_phone ? [{ label: "Phone", value: formatMobile(r.customer_phone) }] : []),
             { label: "Billed by", value: r.created_by ? (names.get(r.created_by) ?? "Staff") : "–" },
             { label: "Type", value: `${r.supply_type.toUpperCase()} · ${DOCUMENT_TITLES[r.document_type]}` },
-            { label: "Source", value: `${SOURCE_LABELS[r.source] ?? r.source}${showOutlet ? ` · ${outletNames.get(r.outlet_id) ?? ""}` : ""}` },
+            { label: "Source", value: `${sourceLabel(r)}${showOutlet ? ` · ${outletNames.get(r.outlet_id) ?? ""}` : ""}` },
           ];
           return (
             <MobileListItem
@@ -341,7 +356,7 @@ async function BillsTab({ ctx, filters, hasFilters }: { ctx: AppContext; filters
                 </TableCell>
                 <TableCell className="max-w-40 truncate">{r.created_by ? (names.get(r.created_by) ?? "Staff") : "–"}</TableCell>
                 <TableCell className="whitespace-nowrap text-muted-foreground">
-                  {SOURCE_LABELS[r.source] ?? r.source}
+                  {sourceLabel(r)}
                   {showOutlet ? ` · ${outletNames.get(r.outlet_id) ?? ""}` : ""}
                 </TableCell>
               </TableRow>

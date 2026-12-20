@@ -40,7 +40,7 @@ export function ProductsStep({ data }: { data: WizardData }) {
     opening_stock: "",
   };
   const form = useForm<QuickProductInput>({
-    resolver: zodResolver(quickProductSchema, undefined, { raw: true }),
+    resolver: zodResolver(quickProductSchema, undefined, { raw: true }), // the action parses the rupees itself
     defaultValues: defaults,
   });
   const { errors } = form.formState;
