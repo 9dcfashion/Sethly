@@ -5,7 +5,7 @@ import { Minus, Plus, ScanBarcode, Trash2 } from "lucide-react";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { formatRate } from "@/lib/gst";
 import { formatINR, formatQty, paiseToRupees, rupeesToPaise } from "@/lib/money";
-import { exceedsStock, lineDiscountPaise, lineGrossPaise } from "@/lib/pos/cart";
+import { exceedsStock, lineDiscountPaise, lineGrossPaise, stockShortLabel } from "@/lib/pos/cart";
 import type { CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { unitShort } from "@/lib/recipes/units";
 import { cn } from "@/lib/utils";
@@ -166,7 +166,7 @@ function Line({
             {overStock ? (
               <StatusBadge
                 tone={ctx.allowNegativeStock ? "amber" : "red"}
-                label={(line.stock ?? 0) > 0 ? `Only ${formatQty(line.stock)} in stock` : "Out of stock"}
+                label={stockShortLabel(line)}
               />
             ) : null}
             {overridden ? <StatusBadge tone="blue" label={`Price changed from ${formatINR(line.listPricePaise)}`} /> : null}

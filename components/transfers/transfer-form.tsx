@@ -20,6 +20,8 @@ import { cn } from "@/lib/utils";
 interface OutletOption {
   id: string;
   name: string;
+  /** The GSTIN the outlet bills under (its own, else the business's). */
+  gstin?: string | null;
 }
 
 interface Line {
@@ -77,6 +79,11 @@ export function TransferForm({
   const nameOf = (id: string) => outlets.find((o) => o.id === id)?.name ?? "the outlet";
   const fromName = nameOf(fromId);
   const toName = nameOf(toId);
+  // Two GSTINs are two "distinct persons": the goods are a taxable supply even with no payment.
+  const fromGstin = outlets.find((o) => o.id === fromId)?.gstin ?? null;
+  const toGstin = outlets.find((o) => o.id === toId)?.gstin ?? null;
+  const otherGstin = !!fromGstin && !!toGstin && fromGstin !== toGstin;
+  const taxKind = fromGstin && toGstin && fromGstin.slice(0, 2) === toGstin.slice(0, 2) ? "CGST + SGST" : "IGST";
 
   async function loadStock(outletId: string, productIds: string[]) {
     if (productIds.length === 0) return;
@@ -232,6 +239,13 @@ export function TransferForm({
           <ArrowRight className="size-4" aria-hidden />
           and up at <span className="font-medium text-foreground">{toName}</span>.
         </p>
+        {otherGstin ? (
+          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">
+            {toName} bills under another GSTIN (<span className="tabular">{toGstin}</span>). Goods sent there are taxed like a sale: make a tax
+            invoice from {fromName} to {toName} ({taxKind}) and enter it as a
+            purchase at {toName}, instead of this transfer. A transfer only moves the stock, with no tax document.
+          </p>
+        ) : null}
       </section>
 
       <section className="rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="items-heading">

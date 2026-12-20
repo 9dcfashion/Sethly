@@ -164,7 +164,7 @@ export async function loadRecipeEditor(
   }
 
   return {
-    dish: { id: dish.id, name: dish.name, food_type: dish.food_type, has_sizes: hasSizes },
+    dish: { id: dish.id, name: dish.name, food_type: dish.food_type, has_sizes: hasSizes, is_menu_item: dish.is_menu_item },
     targets,
     recipes,
     ingredients: [...offered.values()],

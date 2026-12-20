@@ -94,6 +94,13 @@ describe("C21 bakery night count", () => {
     expect(s.invalid).toBe(1);
     expect(countPayloadItems([{ productId: "bad", stock: "1", costPaise: null, counted: "x", reason: "recount" }])).toEqual([]);
   });
+
+  it("D25: sends when each row was counted, so sales during the count are not taken as missing", () => {
+    const at = "2026-12-21T03:45:00.000Z";
+    expect(countPayloadItems([{ productId: "oil", stock: "64", costPaise: 128_00, counted: "63", reason: "recount", countedAt: at }])).toEqual([
+      { product_id: "oil", counted: "63", reason: "recount", counted_at: at },
+    ]);
+  });
 });
 
 describe("filterCountRows", () => {

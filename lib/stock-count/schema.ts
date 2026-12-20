@@ -12,6 +12,8 @@ export const countLineSchema = z.object({
     .transform((v) => String(v).trim())
     .refine((v) => /^\d{1,10}(\.\d{1,3})?$/.test(v), "Enter the counted quantity (0 or more, up to 3 decimals)"),
   reason: z.enum(COUNT_REASONS).default("recount"),
+  // When the row was typed; the database ignores anything older than 18 h or in the future.
+  counted_at: z.string().max(40).optional(),
 });
 
 export const postCountSchema = z
