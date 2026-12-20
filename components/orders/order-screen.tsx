@@ -20,6 +20,7 @@ import {
   ReceiptText,
   RotateCcw,
   TableProperties,
+  UserRoundCog,
   Users,
   XCircle,
   type LucideIcon,
@@ -67,7 +68,6 @@ import { useAppRouter } from "@/lib/use-app-router";
 import { cn } from "@/lib/utils";
 import { DishDialog, type DishEntry } from "./dish-dialog";
 import { MenuPicker } from "./menu-picker";
-import { OfflineBanner } from "./offline-banner";
 import { DetailsDialog, MergeDialog, MoveTableDialog, NoteDialog } from "./order-dialogs";
 import { OrderPanel, type PanelHandlers, type PanelState } from "./order-panel";
 import { cancelSlipUrl } from "@/components/both/cancel-slip-url";
@@ -77,6 +77,12 @@ import { useNow, useOnline } from "./use-live";
 import { callAction, useOrderAction } from "./use-order-action";
 import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { cancelOrderApprovedAction, compOrderItemApprovedAction, voidOrderItemApprovedAction } from "@/lib/approvals/actions";
+import { HandOverDialog } from "@/components/cafe/hand-over-dialog";
+import { KitchenIssues } from "@/components/cafe/kitchen-issues";
+import { CafeOfflineBar } from "@/components/cafe/offline/cafe-offline-bar";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { recordVoidWastageAction, setShelfServedAction } from "@/lib/cafe/actions";
 
 /** A quantity being changed: shown at once, saved shortly after the last tap. */
 interface Draft {
@@ -94,7 +100,7 @@ type DialogState =
   | { kind: "note"; item: OrderItemRow }
   | { kind: "void"; item: OrderItemRow }
   | { kind: "comp"; item: OrderItemRow }
-  | { kind: "cancel" | "reject" | "move" | "merge" | "details" }
+  | { kind: "cancel" | "reject" | "move" | "merge" | "details" | "handover" }
   | null;
 
 /** Taps on the same dish within this time go to the server as one line. */
@@ -153,6 +159,8 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
   const [floor, setFloor] = useState<{ tables: FloorTarget[]; orders: MergeTarget[] } | null>(null);
   /** How many of the dish being cancelled (a part cancel goes to the kitchen as "×1 CANCELLED"). */
   const [voidQty, setVoidQty] = useState(1);
+  /** Café: a dish cancelled before the kitchen marked it started was already made (log it as wastage). */
+  const [voidWasted, setVoidWasted] = useState(false);
 
   // What queued work and timers read later (after more renders).
   const live = useRef({ items, status: order.status, bills: detail.bills });
@@ -188,6 +196,17 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     enqueue,
     refuse,
     report: act.report,
+    // Café: on a dine-in order a shelf item is served at the table (restaurant service) or taken away.
+    onServed:
+      order.order_type === "dine_in"
+        ? (item, served) => {
+            if (refuse()) return;
+            act.run(() => setShelfServedAction({ item_id: item.id, served }), {
+              success: served ? `${itemDisplayName(item)} served at the table` : `${itemDisplayName(item)} to take away`,
+              context: "item",
+            });
+          }
+        : null,
   });
 
   // ── What the screen shows ──────────────────────────────────────────────────
@@ -461,6 +480,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     onNote: (item) => setDialog({ kind: "note", item }),
     onVoid: (item) => {
       setVoidQty(asksVoidQuantity(item.quantity) ? 1 : item.quantity);
+      setVoidWasted(false);
       setDialog({ kind: "void", item });
     },
     onComp: (item) => setDialog({ kind: "comp", item }),
@@ -658,12 +678,36 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
           onPrintCheck={printCheck}
           onReopen={reopen}
           onCancel={() => setDialog({ kind: status === "pending" ? "reject" : "cancel" })}
+          onHandOver={() => setDialog({ kind: "handover" })}
         />
       </div>
 
       {/* ── Banners ── */}
       <div className="shrink-0 space-y-2 empty:hidden [&>*]:mx-2 [&>*:first-child]:mt-2 sm:[&>*]:mx-3">
-        <OfflineBanner online={online} />
+        <CafeOfflineBar
+          businessId={order.business_id}
+          outletId={order.outlet_id}
+          outletName=""
+          menu={menu}
+          target={
+            status === "open" || status === "billed"
+              ? {
+                  orderId: order.id,
+                  orderNo: order.order_no,
+                  orderType: order.order_type === "dine_in" ? "dine_in" : "takeaway",
+                  tableId: order.table_id,
+                  tableName: table?.name ?? null,
+                  customerName: order.customer_name,
+                }
+              : null
+          }
+        />
+        <KitchenIssues
+          issues={items
+            .filter((i) => i.kitchen_issue_at && !i.kitchen_issue_seen_at)
+            .map((i) => ({ id: i.id, order_id: i.order_id, name: itemDisplayName(i), quantity: i.quantity, reason: i.kitchen_issue ?? null }))}
+          onSwap={showPicker ? () => setSheetOpen(false) : undefined}
+        />
         {banner}
         {foreignOutlet ? (
           <Banner tone="amber">
@@ -882,6 +926,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
                         context: "item",
                         onSuccess: (data) => {
                           closeDialog();
+                          if (voidWasted && item.status === "sent") void callAction(() => recordVoidWastageAction({ item_id: data.void_item_id }));
                           // After the PIN the browser no longer allows a popup: the slip is one tap away.
                           if (kotPrint && item.kot_id) {
                             const url = cancelSlipUrl(order.id, data.void_item_id);
@@ -912,6 +957,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
           if (reasonDialog.kind === "void") {
             const item = reasonDialog.item;
             const part = voidQty < item.quantity;
+            const wasteIt = voidWasted && item.status === "sent";
             // A cancel slip for the kitchen printer, opened inside the tap so the browser allows it.
             const win = kotPrint && item.kot_id ? openBlankPrintWindow("Preparing the cancel slip…") : null;
             act.run(() => voidOrderItemAction({ item_id: item.id, reason, quantity: part ? String(voidQty) : null }), {
@@ -919,6 +965,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
               context: "item",
               onSuccess: (data) => {
                 closeDialog();
+                if (wasteIt) void callAction(() => recordVoidWastageAction({ item_id: data.void_item_id }));
                 if (win) showInPrintWindow(win, cancelSlipUrl(order.id, data.void_item_id), (url) => router.push(url), "cancel slip");
               },
               onError: () => closePrintWindow(win),
@@ -947,6 +994,16 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
         {reasonDialog?.kind === "void" && asksVoidQuantity(reasonDialog.item.quantity) ? (
           <VoidQuantity value={voidQty} max={reasonDialog.item.quantity} onChange={setVoidQty} />
         ) : null}
+        {/* Café: a cooked dish that is cancelled is wastage (its ingredients are used up). */}
+        {reasonDialog?.kind === "void" && reasonDialog.item.status === "sent" && reasonDialog.item.product_id ? (
+          <Label className="flex min-h-11 items-center gap-3 rounded-xl border px-3 py-2 text-sm font-medium">
+            <Checkbox checked={voidWasted} onCheckedChange={(v) => setVoidWasted(v === true)} />
+            It was already made: count it as wastage
+          </Label>
+        ) : null}
+        {reasonDialog?.kind === "void" && reasonDialog.item.product_id && ["preparing", "ready", "served"].includes(reasonDialog.item.status) ? (
+          <p className="rounded-xl bg-muted/50 px-3 py-2 text-sm text-muted-foreground">The kitchen had started it, so it is logged as wastage.</p>
+        ) : null}
       </ReasonDialog>
       {approval.dialog}
       <MoveTableDialog
@@ -971,6 +1028,15 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
         thisTitle={title}
         pending={act.pending || leaving}
         onMerge={mergeInto}
+      />
+      <HandOverDialog
+        open={dialog?.kind === "handover"}
+        onOpenChange={(open) => !open && closeDialog()}
+        outletId={order.outlet_id}
+        orderIds={[order.id]}
+        fromUser={null}
+        currentWaiter={order.captain_id ?? order.created_by}
+        title={`Hand ${title} to`}
       />
       <DetailsDialog
         order={order}
@@ -1013,6 +1079,7 @@ function OrderMenu({
   onPrintCheck,
   onReopen,
   onCancel,
+  onHandOver,
 }: {
   status: OrderDetail["order"]["status"];
   isDineIn: boolean;
@@ -1025,6 +1092,8 @@ function OrderMenu({
   onPrintCheck: () => void;
   onReopen: () => void;
   onCancel: () => void;
+  /** Café: hand this table to another waiter. */
+  onHandOver: () => void;
 }) {
   const running = status === "pending" || status === "open" || status === "billed";
   if (!running && !lastKotHref) return null;
@@ -1046,6 +1115,12 @@ function OrderMenu({
           <DropdownMenuItem className="min-h-11" disabled={!online} onSelect={onMove}>
             <TableProperties aria-hidden />
             Change table
+          </DropdownMenuItem>
+        ) : null}
+        {running ? (
+          <DropdownMenuItem className="min-h-11" disabled={!online} onSelect={onHandOver}>
+            <UserRoundCog aria-hidden />
+            Hand to another waiter
           </DropdownMenuItem>
         ) : null}
         {status === "open" ? (

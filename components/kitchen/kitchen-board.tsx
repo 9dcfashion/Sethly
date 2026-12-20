@@ -28,6 +28,9 @@ import {
   type KdsTicket,
 } from "@/lib/kitchen/tickets";
 import { handOverOrderAction, setItemStatusAction } from "@/lib/restaurant/actions";
+import { CannotMakeDialog } from "@/components/cafe/cannot-make-dialog";
+import { kitchenCannotMakeAction } from "@/lib/cafe/actions";
+import { partIds } from "@/lib/cafe/kds-parts";
 import { orderTitle } from "@/lib/restaurant/labels";
 import { useOutletLive, type LiveTable } from "@/lib/restaurant/realtime";
 import type { OrderMenu, SettableItemStatus } from "@/lib/restaurant/types";
@@ -121,8 +124,10 @@ export function KitchenBoard({ businessId, outlet, outlets, tickets, serverNow, 
   const [board, applyChange] = useOptimistic(tickets, (state: KdsTicket[], change: StatusChange | SeenChange) =>
     change.status === "seen" ? applyCancelSeen(state, change.ids) : applyItemStatus(state, change.ids, change.status, change.at),
   );
-  const { run } = useAction();
+  const { run, pending } = useAction();
   const [panelOpen, setPanelOpen] = useState(soldOut.open);
+  /** The dish the cook says cannot be made (dialog open). */
+  const [cannot, setCannot] = useState<KdsItem | null>(null);
   const flashRef = useRef<HTMLDivElement>(null);
   const seenRef = useRef<Set<string> | null>(null);
   const seenCancelsRef = useRef<Set<string> | null>(null);
@@ -194,7 +199,19 @@ export function KitchenBoard({ businessId, outlet, outlets, tickets, serverNow, 
 
   const onItemTap = (item: KdsItem) => {
     const next = nextItemStatus(item.status);
-    if (next) change([item.id], next);
+    // Parts of one dish (split bills) move together.
+    if (next) change(partIds(item), next);
+  };
+  const onCannotMakeConfirm = (args: { itemIds: string[]; quantity: number | null; reason: string; soldOut: boolean }) => {
+    run(() => kitchenCannotMakeAction({ item_ids: args.itemIds, quantity: args.quantity, reason: args.reason, sold_out: args.soldOut }), {
+      success: "Taken off the bill. The waiter is told.",
+      onSuccess: () => {
+        setCannot(null);
+        router.refresh();
+      },
+      silentError: true,
+      onError,
+    });
   };
   const onBump = (ticket: KdsTicket) => change(bumpItemIds(ticket), "ready");
   const onSeen = (ticket: KdsTicket) => {
@@ -303,6 +320,7 @@ export function KitchenBoard({ businessId, outlet, outlets, tickets, serverNow, 
                   onItemTap={onItemTap}
                   onBump={onBump}
                   onSeen={onSeen}
+                  onCannotMake={setCannot}
                 />
               ))}
             </div>
@@ -371,6 +389,12 @@ export function KitchenBoard({ businessId, outlet, outlets, tickets, serverNow, 
         failed={!!soldOut.failed}
         onRetry={() => router.refresh()}
         canView={soldOut.canView}
+      />
+      <CannotMakeDialog
+        item={cannot}
+        pending={pending}
+        onOpenChange={(open) => !open && setCannot(null)}
+        onConfirm={onCannotMakeConfirm}
       />
     </div>
   );

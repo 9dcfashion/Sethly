@@ -34,6 +34,8 @@ import type { ItemModifier, ItemStatus, OrderDiscount, OrderRow } from "./types"
 export const SERVICE_CHARGE_SAC = "996331";
 /** GST on the service charge of a bill with no paid dish (the restaurant service rate). */
 export const DEFAULT_SERVICE_CHARGE_GST_RATE = 5;
+/** GST on restaurant service (SAC 9963) outside "specified premises": a shelf item served at a table. */
+export const RESTAURANT_SERVICE_GST_RATE = 5;
 /** Unit of add-on and service charge lines. */
 export const MANUAL_LINE_UNIT = "NOS";
 /** saleLineSchema allows at most 200 characters of description. */
@@ -61,6 +63,13 @@ export interface BillItem {
   is_shelf?: boolean;
   /** One of N shares of a dish (`order_items.share_parts`): "(shared by N)" on the bill. */
   share_parts?: number | null;
+  /**
+   * A shelf item served at the table (`order_items.restaurant_service`): billed as restaurant
+   * service (SAC 996331 at the restaurant-service rate), stock from the same product.
+   */
+  restaurant_service?: boolean | null;
+  /** The waiter who served the line (`order_items.served_by`): tips are split by it. */
+  served_by?: string | null;
 }
 
 /** One invoice line, shaped for `saleInputSchema.lines` (a `SaleLineInput`). */
@@ -77,6 +86,12 @@ export interface OrderBillLine {
   discount_paise: number;
   gst_rate: number;
   cess_rate: number;
+  /**
+   * Facts for this invoice line (sales_invoice_items.meta, wave-2 seam): `served_by` (the
+   * waiter, for the tip split) and `restaurant_service` (a shelf item served at the table).
+   * Absent when there are none.
+   */
+  meta?: { served_by?: string; restaurant_service?: true };
 }
 
 export type BillLineKind = "dish" | "addon" | "comp" | "service_charge" | "charge";
@@ -122,6 +137,11 @@ export interface OrderBillOptions {
   packingChargePaise?: number | null;
   /** `orders.delivery_charge_paise`: like the packing charge. */
   deliveryChargePaise?: number | null;
+  /**
+   * GST rate of a shelf item served at the table (restaurant service). Default 5 %
+   * (`RESTAURANT_SERVICE_GST_RATE`); an outlet that is "specified premises" passes 18.
+   */
+  restaurantServiceGstRate?: number | null;
 }
 
 export interface OrderBill {
@@ -364,6 +384,27 @@ function engineLines(lines: readonly OrderBillLine[]) {
   }));
 }
 
+const SERVED_SUFFIX = " (served)";
+
+/** A shelf item served at the table (restaurant service), not handed over as goods. */
+export function isServedShelf(item: Pick<BillItem, "is_shelf" | "restaurant_service">): boolean {
+  return !!item.is_shelf && !!item.restaurant_service;
+}
+
+/** The item with the GST rate it is billed at (a served shelf item: the restaurant rate). */
+function servedRate<T extends BillItem>(item: T, opts: Pick<OrderBillOptions, "restaurantServiceGstRate">): T {
+  return isServedShelf(item) ? { ...item, gst_rate: toNumber(opts.restaurantServiceGstRate ?? RESTAURANT_SERVICE_GST_RATE) } : item;
+}
+
+/** Put the item's facts (waiter, restaurant service) on the lines it made, from index `from`. */
+function tagLines(lines: OrderBillLine[], from: number, item: BillItem, servedShelf: boolean): void {
+  const servedBy = typeof item.served_by === "string" && item.served_by ? item.served_by : null;
+  if (!servedBy && !servedShelf) return;
+  for (let i = from; i < lines.length; i++) {
+    lines[i].meta = { ...(servedBy ? { served_by: servedBy } : {}), ...(servedShelf ? { restaurant_service: true as const } : {}) };
+  }
+}
+
 /**
  * Turn order items into invoice lines and totals. Feed `lines` and `totals`
  * straight into the sale payload (with `bill_discount_paise: 0`) and post it
@@ -385,8 +426,12 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
 
   for (const item of selected) {
     const quantity = toQuantity(item.quantity);
-    const description = withShareLabel(itemDisplayName(item), item.is_comp ? null : item.share_parts);
-    const gstRate = toNumber(item.gst_rate);
+    const servedShelf = isServedShelf(item);
+    const description = withShareLabel(itemDisplayName(item), item.is_comp ? null : item.share_parts) + (servedShelf ? SERVED_SUFFIX : "");
+    // A shelf item served at the table is restaurant service: SAC 996331 at the restaurant rate.
+    const gstRate = servedShelf ? toNumber(opts.restaurantServiceGstRate ?? RESTAURANT_SERVICE_GST_RATE) : toNumber(item.gst_rate);
+    const hsnCode = servedShelf ? SERVICE_CHARGE_SAC : item.hsn_code;
+    const firstLine = lines.length;
 
     if (item.is_comp) {
       compCount += 1;
@@ -399,13 +444,14 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
             unitPricePaise: 0,
             gstRate,
             priceIncludesTax: item.price_includes_tax,
-            hsnCode: item.hsn_code,
+            hsnCode,
             unitCode: item.unit_code,
           },
           chargeTax,
         ),
       );
       sources.push({ kind: "comp", itemId: item.id });
+      tagLines(lines, firstLine, item, servedShelf);
       continue;
     }
 
@@ -413,7 +459,7 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
       lines.push({
         product_id: item.product_id,
         description: clip(description),
-        hsn_code: item.hsn_code || null,
+        hsn_code: hsnCode || null,
         quantity,
         unit_code: item.unit_code,
         unit_price_paise: item.unit_price_paise,
@@ -432,7 +478,7 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
             unitPricePaise: item.unit_price_paise,
             gstRate,
             priceIncludesTax: item.price_includes_tax,
-            hsnCode: item.hsn_code,
+            hsnCode,
             unitCode: item.unit_code,
           },
           chargeTax,
@@ -450,7 +496,7 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
             unitPricePaise: modifier.price_paise,
             gstRate,
             priceIncludesTax: item.price_includes_tax,
-            hsnCode: item.hsn_code,
+            hsnCode,
             unitCode: MANUAL_LINE_UNIT,
           },
           chargeTax,
@@ -458,6 +504,7 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
       );
       sources.push({ kind: "addon", itemId: item.id });
     }
+    tagLines(lines, firstLine, item, servedShelf);
   }
 
   // ── Order discount → line discounts over the food lines (comps weigh nothing) ──
@@ -471,7 +518,8 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
   // ── Service charge on the discounted taxable food value (shelf goods are not served: none on them) ──
   let serviceChargePaise = 0;
   const servicePercent = toPercent(opts.serviceChargePercent);
-  const shelfIds = new Set(selected.filter((i) => i.is_shelf).map((i) => i.id));
+  // Shelf goods served at the table are restaurant service: they count as food here.
+  const shelfIds = new Set(selected.filter((i) => i.is_shelf && !isServedShelf(i)).map((i) => i.id));
   const foodLines = lines.filter((_, i) => !shelfIds.has(sources[i].itemId ?? ""));
   if (servicePercent > 0 && subtotalPaise > 0 && foodLines.length > 0) {
     const food = computeInvoice({ lines: engineLines(foodLines), chargeTax, isInterState, roundOff: false });
@@ -483,7 +531,7 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
             description: `Service charge (${percentLabel(servicePercent)}%)`,
             quantity: "1",
             unitPricePaise: serviceChargePaise,
-            gstRate: toNumber(opts.serviceChargeGstRate ?? serviceChargeGstRateFor(selected.filter((i) => !i.is_shelf))),
+            gstRate: toNumber(opts.serviceChargeGstRate ?? serviceChargeGstRateFor(selected.filter((i) => !shelfIds.has(i.id)).map((i) => servedRate(i, opts)))),
             priceIncludesTax: false,
             hsnCode: SERVICE_CHARGE_SAC,
             unitCode: MANUAL_LINE_UNIT,
@@ -497,7 +545,7 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
 
   // ── Packing / delivery charges: on the first bill with items, never discounted, taxed like the food ──
   let chargesPaise = 0;
-  const foodItems = selected.filter((i) => !i.is_shelf);
+  const foodItems = selected.filter((i) => !shelfIds.has(i.id)).map((i) => servedRate(i, opts));
   const firstBill = billNumbers(billable)[0];
   if (selected.length > 0 && (billNo === null || billNo === firstBill)) {
     // A menu priced with GST inside gets its charges the same way (₹30 delivery is ₹30 to the guest).

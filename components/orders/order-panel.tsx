@@ -31,6 +31,7 @@ import {
 import { formatQty } from "@/lib/money";
 import { type GroupedItems, type OrderTotals, isOrderLevelVoid, lineValue, modifierText } from "@/lib/orders/order-lines";
 import { formatPrice } from "@/lib/orders/picker";
+import { lineOfferLabel } from "@/lib/cafe/happy-hour";
 import { formatClock } from "@/lib/orders/time";
 import { billBreakdown } from "@/lib/settle/breakdown";
 import { ITEM_STATUS, itemDisplayName } from "@/lib/restaurant/labels";
@@ -324,6 +325,17 @@ function Totals({ totals }: { totals: OrderTotals }) {
   );
 }
 
+/** "Happy hour −25% · was ₹280": the price a happy hour set on this line (locked when its KOT goes). */
+function OfferNote({ item }: { item: OrderItemRow }) {
+  const label = lineOfferLabel(item);
+  if (!label || !item.list_price_paise) return null;
+  return (
+    <p className="text-xs font-medium text-emerald-700">
+      {label} · was <span className="line-through">{formatPrice(item.list_price_paise)}</span>
+    </p>
+  );
+}
+
 function UnsentLine({
   item,
   fromGuest,
@@ -353,6 +365,7 @@ function UnsentLine({
           ) : null}
           {mods ? <p className="text-xs text-muted-foreground">+ {mods}</p> : null}
           {item.note ? <p className="text-xs font-medium text-[#b85f00]">Note: {item.note}</p> : null}
+          <OfferNote item={item} />
         </div>
         <p className="tabular shrink-0 text-sm font-semibold">{formatPrice(lineValue(item, quantity))}</p>
       </div>
@@ -419,6 +432,7 @@ function SentLine({
         {mods ? <p className="text-xs text-muted-foreground">+ {mods}</p> : null}
         {item.note ? <p className="text-xs font-medium text-[#b85f00]">Note: {item.note}</p> : null}
         {item.is_comp ? <p className="text-xs font-medium text-emerald-700">Free{item.comp_reason ? `: ${item.comp_reason}` : ""}</p> : null}
+        {!voided ? <OfferNote item={item} /> : null}
         {voided && item.void_reason && !isOrderLevelVoid(item) ? <p className="text-xs text-red-700">Cancelled: {item.void_reason}</p> : null}
         {voided && !item.served_at && item.void_seen_at !== undefined ? (
           <p className="text-xs text-muted-foreground">{item.void_seen_at ? "The kitchen has seen it" : "Shown as cancelled in the kitchen until they tap Seen"}</p>

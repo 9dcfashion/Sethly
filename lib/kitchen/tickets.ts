@@ -1,3 +1,4 @@
+import { partIds } from "@/lib/cafe/kds-parts";
 import type { FoodType, ItemStatus, KitchenTicket, KitchenTicketItem, SettableItemStatus } from "@/lib/restaurant/types";
 
 /**
@@ -179,12 +180,12 @@ export function nextItemStatus(status: ItemStatus): SettableItemStatus | null {
 
 /** "All ready": every item of the ticket that is not ready yet. */
 export function bumpItemIds(ticket: Pick<KdsTicket, "items">): string[] {
-  return ticket.items.filter((i) => i.status === "sent" || i.status === "preparing").map((i) => i.id);
+  return ticket.items.filter((i) => i.status === "sent" || i.status === "preparing").flatMap(partIds);
 }
 
 /** Recall / served from the Ready tray: the ticket's ready items. */
 export function readyItemIds(ticket: Pick<KdsTicket, "items">): string[] {
-  return ticket.items.filter((i) => i.status === "ready").map((i) => i.id);
+  return ticket.items.filter((i) => i.status === "ready").flatMap(partIds);
 }
 
 /** Every ready item of an order across its tickets (handing over serves them all). */

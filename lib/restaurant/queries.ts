@@ -1,5 +1,6 @@
 import "server-only";
 import type { AppContext } from "@/lib/auth/context";
+import { groupKitchenParts } from "@/lib/cafe/kds-parts";
 import { istDateString } from "@/lib/dates";
 import { fetchAll } from "@/lib/products/queries";
 import { computeOrderBill, isBillableItem, orderBillOptions, type BillItem } from "./bill";
@@ -53,12 +54,14 @@ const ITEM_COLUMNS =
   "id, order_id, business_id, outlet_id, product_id, name, variant_label, unit_price_paise, price_includes_tax, gst_rate, " +
   "cess_rate, hsn_code, unit_code, quantity, modifiers, note, station_id, status, kot_id, bill_no, is_comp, comp_reason, " +
   "void_reason, voided_by, voided_at, sent_at, ready_at, served_at, client_uuid, created_by, created_at, updated_at, " +
-  "is_shelf, void_seen_at";
+  "is_shelf, void_seen_at, " +
+  // Café wave 2 (20261221050000): happy hour, waiter, served at the table, kitchen "can't make".
+  "list_price_paise, price_rule_id, served_by, restaurant_service, kitchen_issue, kitchen_issue_at, kitchen_issue_seen_at, split_from, share_parts";
 
 /** What a running total needs (see BillItem). */
 const BILL_ITEM_COLUMNS =
   "id, product_id, name, variant_label, unit_price_paise, price_includes_tax, gst_rate, cess_rate, hsn_code, unit_code, " +
-  "quantity, modifiers, status, bill_no, is_comp, created_at, is_shelf";
+  "quantity, modifiers, status, bill_no, is_comp, created_at, is_shelf, restaurant_service, served_by";
 
 const KOT_COLUMNS = "id, business_id, outlet_id, order_id, kot_date, kot_no, created_by, created_at, printed_at";
 const BILL_COLUMNS = "id, business_id, outlet_id, order_id, bill_no, client_uuid, invoice_id, created_at, updated_at";
@@ -129,6 +132,9 @@ function toItem(row: Raw): OrderItemRow {
     bill_no: num(r.bill_no) || 1,
     is_shelf: r.is_shelf === true,
     void_seen_at: r.void_seen_at ?? null,
+    list_price_paise: numOrNull(r.list_price_paise),
+    restaurant_service: r.restaurant_service === true,
+    share_parts: numOrNull(r.share_parts),
   };
 }
 
@@ -158,6 +164,8 @@ function toBillItem(row: Raw): BillItem & { created_at: string } {
     bill_no: num(row.bill_no) || 1,
     is_comp: row.is_comp === true,
     is_shelf: row.is_shelf === true,
+    restaurant_service: row.restaurant_service === true,
+    served_by: (row.served_by as string | null) ?? null,
     created_at: String(row.created_at ?? ""),
   };
 }
@@ -420,7 +428,8 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
     .from("order_items")
     .select(
       "id, order_id, kot_id, name, variant_label, quantity, unit_code, modifiers, note, status, station_id, sent_at, ready_at, created_at, " +
-        "kot:kots!kot_id(id, kot_no, created_at), " +
+        "split_from, share_parts, " +
+        "kot:kots!kot_id(id, kot_no, created_at, offline_label), " +
         "order:orders!order_id(id, order_no, order_type, channel, status, table_id, customer_name, note, channel_order_ref, " +
         "sales_channel:sales_channels!sales_channel_id(name), brand:brands!brand_id(name))",
     )
@@ -450,7 +459,9 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
     station_id: string | null;
     sent_at: string | null;
     ready_at: string | null;
-    kot: { id: string; kot_no: number; created_at: string } | null;
+    split_from: string | null;
+    share_parts: number | null;
+    kot: { id: string; kot_no: number; created_at: string; offline_label?: string | null } | null;
     order:
       | (Pick<OrderRow, "id" | "order_no" | "order_type" | "channel" | "status" | "table_id" | "customer_name" | "note" | "channel_order_ref"> & {
           sales_channel?: { name: string } | null;
@@ -479,10 +490,13 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
         items: [],
         all_ready: true,
         channel_label: kitchenChannelLabel(row.order),
+        offline_label: row.kot.offline_label ?? null,
       };
       tickets.set(row.kot.id, ticket);
     }
     ticket.items.push({
+      split_from: row.split_from,
+      share_parts: numOrNull(row.share_parts),
       id: row.id,
       name: row.name,
       variant_label: row.variant_label,
@@ -497,6 +511,8 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
     });
     if (row.status !== "ready") ticket.all_ready = false;
   }
+  // Split bills cut a dish into parts: the kitchen sees it once ("1× Loaded nachos · shared by 3").
+  for (const ticket of tickets.values()) ticket.items = groupKitchenParts(ticket.items);
   return [...tickets.values()].sort((a, b) => compareText(a.created_at, b.created_at) || a.kot_no - b.kot_no);
 }
 

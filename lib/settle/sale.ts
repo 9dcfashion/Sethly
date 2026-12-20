@@ -72,6 +72,8 @@ export function buildOrderSaleInput(args: OrderSaleArgs): SaleInput {
       discount_paise: l.discount_paise,
       gst_rate: l.gst_rate,
       cess_rate: l.cess_rate,
+      // Café: the waiter who served the line (tip split) and "served at the table" (restaurant service).
+      ...(l.meta ? { meta: l.meta } : {}),
     })),
     bill_discount_paise: 0,
     payments: args.payments

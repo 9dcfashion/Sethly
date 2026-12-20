@@ -1,3 +1,4 @@
+import { groupKitchenParts, sharedLabel } from "@/lib/cafe/kds-parts";
 import { formatDate, istDateString } from "@/lib/dates";
 import { formatQty } from "@/lib/money";
 import { ORDER_TYPE, itemDisplayName, orderTitle } from "@/lib/restaurant/labels";
@@ -54,7 +55,10 @@ export interface KotInput {
   tableName: string | null;
   kot: Pick<KotRow, "kot_no" | "created_at">;
   /** The KOT's items (any order; sorted here as they were added). */
-  items: ReadonlyArray<Pick<OrderItemRow, "id" | "name" | "variant_label" | "quantity" | "modifiers" | "note" | "status" | "station_id" | "product_id" | "created_at">>;
+  items: ReadonlyArray<
+    Pick<OrderItemRow, "id" | "name" | "variant_label" | "quantity" | "modifiers" | "note" | "status" | "station_id" | "product_id" | "created_at"> &
+      Partial<Pick<OrderItemRow, "split_from" | "share_parts">>
+  >;
   /** Station id → name (active and inactive). */
   stations: ReadonlyMap<string, string>;
   /** Product id → food type. */
@@ -71,12 +75,13 @@ export function kotHeading(order: Pick<OrderRow, "order_type" | "order_no">, tab
   return orderTitle({ order_type: order.order_type, order_no: order.order_no, table_name: tableName }).toUpperCase();
 }
 
-function line(item: KotInput["items"][number], foodTypes: KotInput["foodTypes"]): KotLine {
+function line(item: KotInput["items"][number] & { shared_by?: number | null }, foodTypes: KotInput["foodTypes"]): KotLine {
   const food = item.product_id ? (foodTypes.get(item.product_id) ?? null) : null;
+  const shared = sharedLabel(item);
   return {
     id: item.id,
     quantity: formatQty(item.quantity),
-    name: itemDisplayName(item),
+    name: shared ? `${itemDisplayName(item)} (${shared})` : itemDisplayName(item),
     food: food ? FOOD_TEXT[food] : null,
     addons: item.modifiers.map((m) => m.name).filter(Boolean),
     note: item.note?.trim() || null,
@@ -87,7 +92,8 @@ function line(item: KotInput["items"][number], foodTypes: KotInput["foodTypes"])
 export function buildKotView(input: KotInput): KotView {
   const { order, kot, stations, foodTypes } = input;
   const items = [...input.items].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
-  const live = items.filter((i) => i.status !== "void");
+  // Split bills cut a dish into parts: the kitchen still reads it once ("1 × Loaded nachos (shared by 3)").
+  const live = groupKitchenParts(items.filter((i) => i.status !== "void").map((i) => ({ ...i, quantity: Number(i.quantity) })));
   const cancelled = items.filter((i) => i.status === "void").map((i) => line(i, foodTypes));
 
   const stationIds = [...new Set(live.map((i) => i.station_id ?? null))];

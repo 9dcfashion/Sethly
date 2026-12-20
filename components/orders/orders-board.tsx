@@ -80,6 +80,7 @@ export function OrdersBoard({
   reserved = {},
   top,
   extraActions,
+  offline,
 }: {
   outlet: BoardOutlet;
   orders: ActiveOrder[];
@@ -94,6 +95,8 @@ export function OrdersBoard({
   top?: React.ReactNode;
   /** Swiggy / Zomato buttons and the delivery board link (components/channels). */
   extraActions?: React.ReactNode;
+  /** Café offline strip (components/cafe/offline): replaces the plain offline notice. */
+  offline?: React.ReactNode;
 }) {
   const router = useAppRouter();
   const online = useOnline();
@@ -152,7 +155,7 @@ export function OrdersBoard({
 
   return (
     <div className="mx-auto w-full max-w-7xl p-3 pb-10 sm:p-4">
-      <OfflineBanner online={online} className="mb-3" />
+      {offline ?? <OfflineBanner online={online} className="mb-3" />}
 
       <div className="flex flex-wrap items-center gap-2">
         <Button size="lg" variant="brand" className="h-14 flex-1 rounded-xl text-base sm:flex-none sm:px-6" disabled={!online || pending} onClick={newCounterOrder}>
