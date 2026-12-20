@@ -380,8 +380,10 @@ create table if not exists public.dish_wastage (
   name              text not null,
   quantity          numeric(12,3) not null check (quantity > 0),
   reason            text,
-  -- What the guest would have paid (the line's price × quantity).
+  -- The menu price × quantity (before any happy hour) …
   menu_value_paise  bigint not null default 0,
+  -- … and the price it was ordered at × quantity (the happy-hour price, D03: ₹320 / ₹240).
+  ordered_value_paise bigint not null default 0,
   -- Recipe cost at today's purchase prices (null when unknown).
   cost_paise        bigint,
   voided_by         uuid references auth.users (id) on delete set null,
@@ -454,10 +456,11 @@ begin
     end if;
 
     insert into public.dish_wastage (business_id, outlet_id, order_id, order_item_id, product_id, name, quantity, reason,
-                                     menu_value_paise, cost_paise, voided_by, approved_by, source)
+                                     menu_value_paise, ordered_value_paise, cost_paise, voided_by, approved_by, source)
     values (p_item.business_id, p_item.outlet_id, p_item.order_id, p_item.id, p_item.product_id,
             left(p_item.name || coalesce(' ' || nullif(p_item.variant_label, ''), ''), 200),
             p_item.quantity, p_item.void_reason,
+            round(p_item.quantity * coalesce(p_item.list_price_paise, p_item.unit_price_paise, 0))::bigint,
             round(p_item.quantity * coalesce(p_item.unit_price_paise, 0))::bigint,
             case when v_cost is null then null else round(v_cost)::bigint end,
             p_item.voided_by, v_approver, p_source)
@@ -1133,6 +1136,7 @@ declare
   v_opened jsonb;
   v_kot_no integer;
   v_table_name text;
+  v_dup_no integer;
 begin
   select * into v_outlet from public.outlets where id = nullif(p ->> 'outlet_id', '')::uuid;
   if not found or not public.has_perm(v_outlet.business_id, 'orders.take') or not public.can_access_outlet(v_outlet.id) then
@@ -1293,6 +1297,27 @@ begin
     raise exception 'An order can have at most 250 items. Start a new order.' using hint = 'too_many_items';
   end if;
 
+  -- The same order punched on two tablets (D20, token 58): a KOT with exactly these
+  -- dishes taken within 3 minutes on another order. Flagged in the notes, never dropped.
+  if v_opened is not null then
+    select o.order_no into v_dup_no
+    from public.kots k
+    join public.orders o on o.id = k.order_id
+    where k.outlet_id = v_outlet.id and k.id <> v_kot.id and k.order_id <> v_order.id
+      and k.kot_date >= (v_at at time zone 'Asia/Kolkata')::date - 1
+      and k.created_at between v_at - interval '3 minutes' and v_at + interval '3 minutes'
+      and o.status <> 'cancelled'
+      and (select jsonb_agg(jsonb_build_array(i.product_id, i.quantity) order by i.product_id, i.quantity)
+           from public.order_items i where i.kot_id = k.id and i.status <> 'void')
+        = (select jsonb_agg(jsonb_build_array(i.product_id, i.quantity) order by i.product_id, i.quantity)
+           from public.order_items i where i.kot_id = v_kot.id)
+    order by abs(extract(epoch from (k.created_at - v_at)))
+    limit 1;
+    if v_dup_no is not null then
+      v_notes := v_notes || format('Order #%s has the same dishes, taken within 3 minutes: if it is the same guest, cancel one of the two orders.', v_dup_no);
+    end if;
+  end if;
+
   if v_order.status = 'billed' then
     update public.orders set status = 'open', billed_at = null where id = v_order.id;
   end if;
@@ -1314,7 +1339,7 @@ $$;
 -- returns, approved by …"): one row per cancelled line.
 create or replace function public.report_dish_wastage(p_business_id uuid, p_outlet_id uuid, p_from date, p_to date)
 returns table (
-  wasted_on date, dish text, quantity numeric, reason text, menu_value_paise bigint, cost_paise bigint,
+  wasted_on date, dish text, quantity numeric, reason text, menu_value_paise bigint, ordered_value_paise bigint, cost_paise bigint,
   cancelled_by text, approved_by text, outlet_name text
 )
 language plpgsql
@@ -1326,7 +1351,7 @@ begin
   perform public.assert_can_report(p_business_id);
   return query
   select (w.created_at at time zone 'Asia/Kolkata')::date,
-         w.name, w.quantity, w.reason, w.menu_value_paise, w.cost_paise,
+         w.name, w.quantity, w.reason, w.menu_value_paise, w.ordered_value_paise, w.cost_paise,
          coalesce(nullif(pv.full_name, ''), pv.email),
          coalesce(nullif(pa.full_name, ''), pa.email),
          o.name

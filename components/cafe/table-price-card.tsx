@@ -66,7 +66,7 @@ export function TablePriceCard({
               <p className="font-medium">{outlets.length > 1 ? o.name : "Shelf items on a dine-in order are served at the table"}</p>
               <p className="text-sm text-muted-foreground">
                 {outlets.length > 1 ? "Shelf items on a dine-in order are served at the table. " : ""}
-                On: billed as restaurant service at the table price. Off: goods at their own GST. Each line can still be switched with one tap.
+                On: billed as restaurant service at the table price, and each line can be switched to take away with one tap. Off: goods at their own GST.
               </p>
             </div>
             <Switch

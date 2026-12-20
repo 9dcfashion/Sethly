@@ -83,6 +83,8 @@ import { CafeOfflineBar } from "@/components/cafe/offline/cafe-offline-bar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { recordVoidWastageAction, setShelfServedAction } from "@/lib/cafe/actions";
+import { stillToPay } from "@/lib/cafe/paid-bills";
+import { orderBillOptions } from "@/lib/restaurant/bill";
 
 /** A quantity being changed: shown at once, saved shortly after the last tap. */
 interface Draft {
@@ -128,7 +130,12 @@ export interface OrderScreenProps {
    * Shelf goods a shop-and-café counter adds to the order (packed bread, cold drinks, sweets by
    * weight): handed over at once, never sent to the kitchen, paid on the same bill. Null elsewhere.
    */
-  shelf?: { catalog: CatalogProduct[]; allowNegativeStock: boolean } | null;
+  shelf?: {
+    catalog: CatalogProduct[];
+    allowNegativeStock: boolean;
+    /** Café: the outlet serves shelf goods at the table on dine-in orders (each line then has an "At the table / Take away" switch). */
+    servedAtTable?: boolean;
+  } | null;
   /** App order or own delivery strip (components/channels), shown with the banners. */
   banner?: React.ReactNode;
 }
@@ -197,8 +204,9 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     refuse,
     report: act.report,
     // Café: on a dine-in order a shelf item is served at the table (restaurant service) or taken away.
+    // Only once the owner turned it on for the outlet (Menu > Happy hour), or to switch back a line already served.
     onServed:
-      order.order_type === "dine_in"
+      order.order_type === "dine_in" && (shelf?.servedAtTable || items.some((i) => i.is_shelf && i.restaurant_service))
         ? (item, served) => {
             if (refuse()) return;
             act.run(() => setShelfServedAction({ item_id: item.id, served }), {
@@ -220,6 +228,15 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
 
   const grouped = groupOrderItems(visible, kots);
   const totals = orderTotals(visible, order, business, shownQuantities);
+  // A split table where some guests paid: their dishes are marked paid and the total is what is still to pay.
+  const paidSoFar =
+    order.status === "open" || order.status === "billed"
+      ? stillToPay(
+          visible.map((i) => ({ ...i, quantity: shownQuantities[i.id] ?? i.quantity })),
+          detail.bills,
+          orderBillOptions(order, business),
+        )
+      : null;
   const index = dishIndex(menu.categories);
   const foodTypes = foodTypeIndex(menu.categories);
   const quantities = dishQuantities(
@@ -605,6 +622,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     order,
     grouped,
     totals,
+    paidSoFar,
     foodTypes,
     quantityOf,
     adding,
@@ -807,11 +825,14 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
           <button
             type="button"
             onClick={() => setSheetOpen(true)}
-            aria-label={`Show the order: ${formatQty(itemQuantity)} items, ${formatPrice(totals.totalPaise)}`}
+            aria-label={`Show the order: ${formatQty(itemQuantity)} items, ${paidSoFar ? `still to pay ${formatPrice(paidSoFar.stillToPayPaise)}` : formatPrice(totals.totalPaise)}`}
             className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-xl border bg-background px-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <span className="tabular flex h-7 min-w-7 items-center justify-center rounded-full bg-navy px-1.5 text-sm font-bold text-white">{formatQty(itemQuantity)}</span>
-            <span className="tabular min-w-0 flex-1 truncate text-base font-semibold">{formatPrice(totals.totalPaise)}</span>
+            <span className="tabular min-w-0 flex-1 truncate text-base font-semibold">
+              {paidSoFar ? <span className="mr-1 text-xs font-normal text-muted-foreground">To pay</span> : null}
+              {formatPrice(paidSoFar ? paidSoFar.stillToPayPaise : totals.totalPaise)}
+            </span>
             {saving > 0 ? <span className="text-xs text-muted-foreground">Saving…</span> : null}
             <ChevronUp className="size-5 shrink-0 text-muted-foreground" aria-hidden />
           </button>

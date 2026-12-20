@@ -330,6 +330,20 @@ describe("dishes cancelled after cooking are wastage (D03)", () => {
       ["Virgin mojito", null],
     ]);
     await expectError(asUser(db, karthik, (s) => s.query(`select * from public.report_dish_wastage($1, null, '2000-01-01', '2100-01-01')`, [biz.id])), /not allowed/);
+    expect(Number(w.ordered_value_paise)).toBe(320_00);
+
+    // Ordered in the happy hour: the menu value and the price it was ordered at are both kept (D03: ₹320 / ₹240).
+    await db.query(`update public.price_rules set is_active = true where business_id = $1`, [biz.id]);
+    const { id: hhOrder } = await openTable(karthik);
+    await add(karthik, hhOrder, [{ product_id: mojito, quantity: 1 }]);
+    await rpc(karthik, "send_kot", { p_order_id: hhOrder });
+    await db.query(`update public.price_rules set is_active = false where business_id = $1`, [biz.id]);
+    const hhMoj = (await items(hhOrder))[0];
+    expect(Number(hhMoj.list_price_paise)).toBe(160_00);
+    await rpc(kitchen, "set_item_status", { p_item_ids: [hhMoj.id], p_status: "preparing" });
+    await rpc(manager, "void_order_item", { p_item_id: hhMoj.id, p_reason: "guest left" });
+    const w3 = await one(`select menu_value_paise, ordered_value_paise from public.dish_wastage where order_item_id = $1`, [hhMoj.id]);
+    expect([Number(w3.menu_value_paise), Number(w3.ordered_value_paise)]).toEqual([160_00, 120_00]);
   });
 
   it("a dish the kitchen never started is wasted only when the waiter says it was made", async () => {
@@ -585,6 +599,28 @@ describe("offline orders and KOTs (D20)", () => {
     expect(late.order_id).not.toBe(running);
     expect(late.notes[0]).toMatch(/already paid or closed/);
     expect(await one(`select table_id from public.orders where id = $1`, [late.order_id])).toMatchObject({ table_id: table });
+  });
+
+  it("flags the same order punched on two tablets within 3 minutes, and keeps both", async () => {
+    const at = Date.now() - 30 * 60_000;
+    const dishes = () => [
+      { product_id: biryani, quantity: 1, client_uuid: randomUUID() },
+      { product_id: soda, quantity: 1, client_uuid: randomUUID() },
+    ];
+    const t1 = await rpc<Row>(cashier, "sync_offline_order", { p: JSON.stringify(offline({ offline_label: "T1-9", taken_at: new Date(at).toISOString(), items: dishes() })) });
+    expect(t1.notes).toEqual([]);
+    const t2 = await rpc<Row>(karthik, "sync_offline_order", {
+      p: JSON.stringify(offline({ offline_label: "T2-4", taken_at: new Date(at + 90_000).toISOString(), items: dishes().reverse() })),
+    });
+    expect(t2.order_id).not.toBe(t1.order_id);
+    expect(t2.notes).toEqual([`Order #${t1.order_no} has the same dishes, taken within 3 minutes: if it is the same guest, cancel one of the two orders.`]);
+    // Other dishes, or the same dishes 10 minutes later: no flag.
+    const other = await rpc<Row>(karthik, "sync_offline_order", {
+      p: JSON.stringify(offline({ taken_at: new Date(at + 60_000).toISOString(), items: [{ product_id: biryani, quantity: 2, client_uuid: randomUUID() }] })),
+    });
+    expect(other.notes).toEqual([]);
+    const later = await rpc<Row>(karthik, "sync_offline_order", { p: JSON.stringify(offline({ taken_at: new Date(at + 10 * 60_000).toISOString(), items: dishes() })) });
+    expect(later.notes).toEqual([]);
   });
 
   it("leaves out a dish no longer on the menu and says so; refuses outsiders", async () => {

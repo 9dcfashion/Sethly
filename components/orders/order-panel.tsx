@@ -32,6 +32,7 @@ import { formatQty } from "@/lib/money";
 import { type GroupedItems, type OrderTotals, isOrderLevelVoid, lineValue, modifierText } from "@/lib/orders/order-lines";
 import { formatPrice } from "@/lib/orders/picker";
 import { lineOfferLabel } from "@/lib/cafe/happy-hour";
+import type { PaidSoFar } from "@/lib/cafe/paid-bills";
 import { formatClock } from "@/lib/orders/time";
 import { billBreakdown } from "@/lib/settle/breakdown";
 import { ITEM_STATUS, itemDisplayName } from "@/lib/restaurant/labels";
@@ -58,6 +59,8 @@ export interface PanelState {
   order: OrderRow;
   grouped: GroupedItems;
   totals: OrderTotals;
+  /** A split table where some guests paid: their dishes are marked paid, the total is what is still to pay. */
+  paidSoFar?: PaidSoFar | null;
   foodTypes: ReadonlyMap<string, FoodType | null>;
   /** Quantity shown for a line (a change being saved wins over the server's). */
   quantityOf: (item: OrderItemRow) => number;
@@ -199,8 +202,9 @@ export function OrderPanel({ state, handlers, onClose }: { state: PanelState; ha
                   key={item.id}
                   item={item}
                   food={item.product_id ? (state.foodTypes.get(item.product_id) ?? null) : null}
-                  actions={lineActions && item.status !== "void" && state.online}
+                  actions={lineActions && item.status !== "void" && state.online && !state.paidSoFar?.paidBillNos.includes(item.bill_no)}
                   canServe={item.status === "ready" && order.status !== "cancelled" && state.online}
+                  paidBill={state.paidSoFar?.paidBillNos.includes(item.bill_no) ? item.bill_no : null}
                   handlers={handlers}
                 />
               ))}
@@ -231,7 +235,7 @@ export function OrderPanel({ state, handlers, onClose }: { state: PanelState; ha
       </div>
 
       <div className="shrink-0 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <Totals totals={totals} />
+        <Totals totals={totals} paidSoFar={state.paidSoFar ?? null} />
         <div className="mt-3 grid gap-2">
           {state.unsentCount > 0 && order.status !== "cancelled" ? (
             <Button size="lg" variant="brand" className="h-12 text-base" disabled={!state.online || state.sending} onClick={handlers.onSend}>
@@ -277,8 +281,22 @@ export function OrderPanel({ state, handlers, onClose }: { state: PanelState; ha
   );
 }
 
-function Totals({ totals }: { totals: OrderTotals }) {
+function Totals({ totals, paidSoFar }: { totals: OrderTotals; paidSoFar: PaidSoFar | null }) {
   const bill = totals.bill;
+  if (paidSoFar) {
+    const n = paidSoFar.paidBillNos;
+    return (
+      <div className="text-sm">
+        <p className="text-xs text-muted-foreground">
+          {n.length === 1 ? `Bill ${n[0]} is paid` : `Bills ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]} are paid`}: {n.length === 1 ? "its" : "their"} dishes are marked Paid.
+        </p>
+        <div className="flex items-baseline justify-between pt-0.5">
+          <span className="font-semibold">Still to pay</span>
+          <span className="tabular text-xl font-bold">{formatPrice(paidSoFar.stillToPayPaise)}</span>
+        </div>
+      </div>
+    );
+  }
   if (!bill) {
     return (
       <div className="flex items-baseline justify-between">
@@ -410,12 +428,15 @@ function SentLine({
   food,
   actions,
   canServe,
+  paidBill = null,
   handlers,
 }: {
   item: OrderItemRow;
   food: FoodType | null;
   actions: boolean;
   canServe: boolean;
+  /** The line is on a bill that is already paid (a split table): its number. */
+  paidBill?: number | null;
   handlers: PanelHandlers;
 }) {
   const voided = item.status === "void";
@@ -443,6 +464,7 @@ function SentLine({
         <span className={cn("tabular text-xs", item.is_comp || voided ? "text-muted-foreground" : "")}>
           {voided ? "" : item.is_comp ? "Free" : formatPrice(lineValue(item))}
         </span>
+        {paidBill !== null && !voided ? <span className="rounded bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-800">Paid · Bill {paidBill}</span> : null}
       </div>
       {hasMenu ? (
         <DropdownMenu modal={false}>

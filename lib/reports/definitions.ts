@@ -310,6 +310,7 @@ export const REPORTS: readonly ReportDefinition[] = [
       { key: "quantity", header: "Qty", type: "qty", total: true },
       { key: "reason", header: "Why", type: "text" },
       { key: "menu_value_paise", header: "Menu value", type: "money", total: true },
+      { key: "ordered_value_paise", header: "At the price ordered", type: "money", total: true },
       { key: "cost_paise", header: "Cost to make", type: "money", total: true },
       { key: "cancelled_by", header: "Cancelled by", type: "text" },
       { key: "approved_by", header: "Approved by", type: "text" },
