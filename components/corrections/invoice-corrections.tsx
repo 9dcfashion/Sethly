@@ -11,6 +11,7 @@ import { formatINR } from "@/lib/money";
 import type { SalesInvoice, SalesInvoiceItem, SalesPayment } from "@/lib/types/db";
 import { AmendDialog } from "./amend-dialog";
 import { ChangeBuyerDialog } from "./change-buyer-dialog";
+import { SendCorrectionButton } from "./send-correction-button";
 import { CreditAmountDialog } from "./credit-amount-dialog";
 import { AddIrnDialog, CancelIrnDialog } from "./irn-dialogs";
 import { WithdrawAmendmentButton } from "./withdraw-amendment";
@@ -62,9 +63,9 @@ export async function InvoiceCorrections({
   return (
     <section aria-label="Corrections" className="no-print mb-4 grid gap-3">
       {data.replacedBy ? (
-        <div className="flex items-start gap-2 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900">
+        <div className="flex flex-wrap items-start gap-2 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900">
           <ArrowRightLeft className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <p>
+          <p className="min-w-0 flex-1">
             Buyer changed on {formatDateTime(data.replacedBy.createdAt)}: this bill was{" "}
             {data.replacedBy.method === "cancel" ? "cancelled and replaced by" : "credited in full and replaced by"}{" "}
             <Link href={`/app/sales/${data.replacedBy.otherInvoiceId}`} className="font-semibold underline underline-offset-4">
@@ -72,6 +73,17 @@ export async function InvoiceCorrections({
             </Link>{" "}
             for {data.replacedBy.newBuyer.name || "the new buyer"}. Reason: {data.replacedBy.reason}
           </p>
+          {invoice.customer_id && data.replacedBy.newBuyer.customer_id !== invoice.customer_id ? (
+            <SendCorrectionButton
+              customerId={invoice.customer_id}
+              customerName={invoice.customer_name ?? ""}
+              phone={invoice.customer_phone ?? null}
+              shopName={ctx.business.trade_name || ctx.business.legal_name}
+              invoiceNumber={invoice.invoice_number}
+              invoiceDate={invoice.invoice_date}
+              totalPaise={invoice.total_paise}
+            />
+          ) : null}
         </div>
       ) : null}
       {data.replaces ? (
