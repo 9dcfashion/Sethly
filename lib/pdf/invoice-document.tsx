@@ -25,6 +25,16 @@ export interface InvoiceDocumentProps {
   logo?: PdfImage | null;
   /** PNG data URL of the UPI QR code. */
   upiQr?: string | null;
+  /** PNG data URL of the e-invoice's signed QR code (view.irn). */
+  irnQr?: string | null;
+}
+
+/** "2026-12-20T14:45:00Z" → "20/12/2026 20:15" (IST), as e-invoices print the ack date. */
+function formatIrnDate(iso: string): string {
+  const d = new Date(Date.parse(iso) + 330 * 60_000);
+  if (Number.isNaN(d.getTime())) return iso;
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
 /** The item-table columns of this bill (exported for tests). */
@@ -323,7 +333,7 @@ function Closing({ sheet, brand }: { sheet: InvoiceSheet; brand: string }) {
 }
 
 /** The single A4 template: the shopkeeper's boxed bill, filled from the invoice view. */
-export function InvoiceDocument({ view, logo, upiQr }: InvoiceDocumentProps) {
+export function InvoiceDocument({ view, logo, upiQr, irnQr }: InvoiceDocumentProps) {
   const brand = view.brandColor;
   const sheet = buildInvoiceSheet(view);
   const accent = { color: brand };
@@ -379,6 +389,21 @@ export function InvoiceDocument({ view, logo, upiQr }: InvoiceDocumentProps) {
             <Cell width="100%" textStyle={s.address}>
               {sheet.addressRow}
             </Cell>
+          </View>
+        ) : null}
+
+        {/* E-invoice: IRN, acknowledgement and the IRP's signed QR code. */}
+        {view.irn ? (
+          <View style={s.row}>
+            <Cell width={irnQr ? "84%" : "100%"} textStyle={{ fontSize: 7.5 }}>
+              {`IRN: ${view.irn.irn}\nAck No: ${view.irn.ackNo}    Ack Date: ${formatIrnDate(view.irn.ackDate)}`}
+            </Cell>
+            {irnQr ? (
+              <Cell width="16%" style={{ alignItems: "center", paddingVertical: 3 }}>
+                {/* eslint-disable-next-line jsx-a11y/alt-text */}
+                <Image src={irnQr} style={{ width: 62, height: 62 }} />
+              </Cell>
+            ) : null}
           </View>
         ) : null}
 

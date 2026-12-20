@@ -1,3 +1,4 @@
+import { amendmentsJson, type AmendmentsJson } from "@/lib/corrections/gst";
 import type { Gstr1, RateLine, Tax } from "./gstr1";
 import { portalDate, type ReturnPeriod } from "./period";
 
@@ -23,7 +24,7 @@ interface ItmDet {
   csamt: Num;
 }
 
-export interface Gstr1Json {
+export interface Gstr1Json extends AmendmentsJson {
   gstin: string;
   fp: string;
   version: string;
@@ -225,6 +226,9 @@ export function buildGstr1Json(gstr1: Gstr1, period: ReturnPeriod): Gstr1Json {
         : {}),
     };
   }
+
+  // Tables 9A / 10: corrections of filed months (lib/corrections).
+  Object.assign(json, amendmentsJson(gstr1.amendments));
 
   json.doc_issue = {
     doc_det: [...groupBy(gstr1.docs, (d) => d.docNum)].map(([docNum, docs]) => ({

@@ -89,4 +89,6 @@ export interface InvoiceBundle {
   outlet: InvoiceOutlet | null;
   /** Serials, second-hand margin lines and kit contents (lib/trade). Absent on POS-device snapshots. */
   trade?: InvoiceTradeExtras | null;
+  /** The e-invoice IRN, when one is saved and not cancelled (lib/corrections). */
+  irn?: { irn: string; ack_no: string; ack_date: string; signed_qr: string | null } | null;
 }

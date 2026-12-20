@@ -82,7 +82,7 @@ export default async function PrintInvoicePage({
   // The pay-by-UPI code is printed when money is still owed (or always with ?qr=1).
   const wantQr = !!view.upi && (view.upi.due || first(sp.qr) === "1");
 
-  const [upiQr, cashier] = await Promise.all([
+  const [upiQr, cashier, irnQr] = await Promise.all([
     view.upi && wantQr ? qrDataUrl(view.upi.uri, 320) : Promise.resolve(null),
     bundle.invoice.created_by
       ? ctx.supabase
@@ -92,6 +92,8 @@ export default async function PrintInvoicePage({
           .maybeSingle<{ full_name: string }>()
           .then(({ data }) => data?.full_name?.trim() || null)
       : Promise.resolve(null),
+    // E-invoice: the IRP's signed QR code (lib/corrections).
+    view.irn?.signedQr ? qrDataUrl(view.irn.signedQr, 360) : Promise.resolve(null),
   ]);
 
   const base = `/app/sales/${bundle.invoice.id}/print`;
@@ -127,6 +129,7 @@ export default async function PrintInvoicePage({
         upiQr={upiQr}
         cashier={cashier}
         reprintNo={reprintNo}
+        irnQr={irnQr}
       />
     </div>
   );

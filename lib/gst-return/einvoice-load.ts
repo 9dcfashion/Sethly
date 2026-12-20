@@ -142,7 +142,7 @@ export async function loadMonthEinvoices(
 
   const invoiceIds = (invoices ?? []).map((i) => i.id);
   const noteInvoiceIds = [...new Set((notes ?? []).map((n) => n.invoice_id))];
-  const [{ data: lines }, { data: transports }, { data: noteInvoices }, { data: noteLines }] = await Promise.all([
+  const [{ data: lines }, { data: transports }, { data: noteInvoices }, { data: noteLines }, { data: valueLines }] = await Promise.all([
     invoiceIds.length
       ? supabase.from("sales_invoice_items").select(`invoice_id, ${LINE_COLUMNS}`).in("invoice_id", invoiceIds).returns<LineRow[]>()
       : Promise.resolve({ data: [] as LineRow[] }),
@@ -159,6 +159,14 @@ export async function loadMonthEinvoices(
           .in("credit_note_id", notes.map((n) => n.id))
           .returns<Array<Omit<LineRow, "discount_paise" | "price_includes_tax">>>()
       : Promise.resolve({ data: [] as Array<Omit<LineRow, "discount_paise" | "price_includes_tax">> }),
+    // A credit note for an amount only (lib/corrections): its GST lines, one per bill line.
+    notes?.length
+      ? supabase
+          .from("credit_note_value_lines")
+          .select("credit_note_id, line_no, description, hsn_code, unit_code, taxable_paise, gst_rate, cess_rate, igst_paise, cgst_paise, sgst_paise, cess_paise, total_paise")
+          .in("credit_note_id", notes.map((n) => n.id))
+          .returns<Array<Omit<LineRow, "discount_paise" | "price_includes_tax" | "quantity" | "unit_price_paise">>>()
+      : Promise.resolve({ data: [] as Array<Omit<LineRow, "discount_paise" | "price_includes_tax" | "quantity" | "unit_price_paise">> }),
   ]);
 
   const out: EinvoiceInput[] = (invoices ?? []).map((inv) =>
@@ -182,9 +190,13 @@ export async function loadMonthEinvoices(
       seller: sellerOf(src, inv),
       buyer: buyerOf(inv),
       // Credit note lines carry no discount: the credited value is the line's taxable value.
-      lines: (noteLines ?? [])
-        .filter((l) => l.credit_note_id === note.id)
-        .map((l) => ({ ...l, discount_paise: 0, price_includes_tax: false })),
+      lines: [
+        ...(noteLines ?? []).filter((l) => l.credit_note_id === note.id).map((l) => ({ ...l, discount_paise: 0, price_includes_tax: false })),
+        // Value only: one unit at the credited taxable value.
+        ...(valueLines ?? [])
+          .filter((l) => l.credit_note_id === note.id)
+          .map((l) => ({ ...l, quantity: 1, unit_price_paise: l.taxable_paise, discount_paise: 0, price_includes_tax: false })),
+      ],
       roundOffPaise: note.round_off_paise,
       totalPaise: note.total_paise,
       original: { number: inv.invoice_number, date: inv.invoice_date },

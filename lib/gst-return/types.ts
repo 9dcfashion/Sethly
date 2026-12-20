@@ -223,4 +223,6 @@ export interface GstReturnData {
   /** Table 14(a), added by applyEcoDetails (gst_eco_details). Absent: none. */
   eco_tcs?: EcoTcsRow[];
   lock: LockInfo;
+  /** Corrections reported this month: amendments, value-only credit notes (lib/corrections/gst). */
+  corrections?: import("@/lib/corrections/gst").CorrectionsData;
 }

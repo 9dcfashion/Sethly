@@ -38,10 +38,11 @@ async function fetchLogo(path: string | null): Promise<PdfImage | null> {
 /** Renders the A4 invoice PDF on the server. */
 export async function renderInvoicePdf(bundle: InvoiceBundle): Promise<Buffer> {
   const view = buildInvoiceView(bundle);
-  const [logo, upiQr] = await Promise.all([
+  const [logo, upiQr, irnQr] = await Promise.all([
     fetchLogo(view.logoPath),
     view.upi ? qrDataUrl(view.upi.uri) : Promise.resolve(null),
+    view.irn?.signedQr ? qrDataUrl(view.irn.signedQr, 360) : Promise.resolve(null),
   ]);
   // The UPI link is built before sanitising, so the QR always encodes the real payee details.
-  return renderToBuffer(<InvoiceDocument view={pdfSafeDeep(view)} logo={logo} upiQr={upiQr} />);
+  return renderToBuffer(<InvoiceDocument view={pdfSafeDeep(view)} logo={logo} upiQr={upiQr} irnQr={irnQr} />);
 }

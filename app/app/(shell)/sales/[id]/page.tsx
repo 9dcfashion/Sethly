@@ -3,6 +3,7 @@ import { InvoiceSerials } from "@/components/trade/invoice-serials";
 import { notFound } from "next/navigation";
 import { Ban } from "lucide-react";
 import { z } from "zod";
+import { InvoiceCorrections } from "@/components/corrections/invoice-corrections";
 import { InvoiceGstPanel } from "@/components/gst-return/invoice-gst-panel";
 import { DeliveryStatus } from "@/components/invoice/delivery-status";
 import { SalePhotos } from "@/components/sales/sale-photos";
@@ -219,6 +220,9 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
           <p className="mt-2 text-xs text-muted-foreground">The public link for this bill is switched off.</p>
         ) : null}
       </div>
+
+      {/* Change buyer / move to another customer, money back for a price drop, GST amendment, e-invoice IRN. */}
+      <InvoiceCorrections ctx={ctx} invoice={invoice} items={items} payments={payments} />
 
       <div className="grid gap-4 md:grid-cols-3">
         <Block title="Sold by">

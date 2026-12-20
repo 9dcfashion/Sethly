@@ -1,4 +1,5 @@
 import "server-only";
+import { EMPTY_CORRECTIONS, mergeCorrections, type CorrectionsData } from "@/lib/corrections/gst";
 import type { ServerClient } from "@/lib/supabase/server";
 import { applyEcoDetails, type EcoDetails } from "./eco";
 import type { ReturnPeriod } from "./period";
@@ -17,18 +18,21 @@ export async function loadGstReturn(
   gstin: string | null,
 ): Promise<GstLoadResult> {
   const args = { p_business_id: businessId, p_period: period.from, p_gstin: gstin };
-  const [{ data, error }, returns, eco] = await Promise.all([
+  const [{ data, error }, returns, eco, corrections] = await Promise.all([
     supabase.rpc("gst_return_data", args),
     supabase.rpc("gst_supplier_credit_notes", args),
     // Table 14(a) (marketplaces) and the 9(5) part of each bill (lib/gst-return/eco.ts).
     supabase.rpc("gst_eco_details", args),
+    supabase.rpc("gst_corrections_data", args),
   ]);
   if (error) return { ok: false, forbidden: error.code === "42501", message: error.message };
   const pack = applyEcoDetails(data as GstReturnData, eco.error ? null : (eco.data as EcoDetails | null));
   if (pack.purchases && !returns.error && returns.data) {
     pack.purchases = { ...pack.purchases, supplier_credit_notes: returns.data as SupplierCreditNotes };
   }
-  return { ok: true, data: pack };
+  // Amendments of filed months and credit notes for an amount only (lib/corrections).
+  const corr = !corrections.error && corrections.data ? (corrections.data as CorrectionsData) : EMPTY_CORRECTIONS;
+  return { ok: true, data: mergeCorrections(pack, corr) };
 }
 
 export interface GstSettings {

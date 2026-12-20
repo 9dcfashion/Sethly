@@ -110,10 +110,13 @@ export function ThermalReceipt({
   upiQr,
   cashier,
   reprintNo = 0,
+  irnQr = null,
 }: {
   view: InvoiceView;
   logoSrc: string | null;
   upiQr: string | null;
+  /** PNG data URL of the e-invoice's signed QR code (view.irn). */
+  irnQr?: string | null;
   cashier: string | null;
   /** 1 for the first reprint of this bill, 2 for the next…: the slip then says DUPLICATE. */
   reprintNo?: number;
@@ -244,6 +247,17 @@ export function ThermalReceipt({
           <img src={upiQr} alt={`UPI QR code to pay ${formatINR(view.upi.amountPaise)}`} className="thermal-qr" />
           <p>{view.upi.due ? "Scan to pay" : "UPI"} {formatINR(view.upi.amountPaise)}</p>
           <p className="thermal-small">{view.upi.id}</p>
+        </div>
+      ) : null}
+
+      {view.irn ? (
+        <div className="thermal-center thermal-qr-block">
+          {irnQr ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={irnQr} alt="E-invoice QR code" className="thermal-qr" />
+          ) : null}
+          <p className="thermal-small" style={{ wordBreak: "break-all" }}>IRN: {view.irn.irn}</p>
+          <p className="thermal-small">Ack No: {view.irn.ackNo}</p>
         </div>
       ) : null}
 

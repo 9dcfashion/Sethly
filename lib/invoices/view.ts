@@ -192,6 +192,8 @@ export interface InvoiceView {
   signatoryFor: string;
   /** The business's signature title, e.g. "Proprietor". "Authorised Signatory" when not set. */
   signatoryLabel: string;
+  /** E-invoice: IRN, ack no / date and the IRP's signed QR (printed as a QR code). Optional for saved slips. */
+  irn?: { irn: string; ackNo: string; ackDate: string; signedQr: string | null } | null;
 }
 
 export const DEFAULT_SIGNATORY_LABEL = "Authorised Signatory";
@@ -526,5 +528,9 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
     declaration: business.gst_scheme === "composition" ? COMPOSITION_DECLARATION : null,
     signatoryFor: `For ${sellerName}`,
     signatoryLabel: clean(business.signatory_label) ?? DEFAULT_SIGNATORY_LABEL,
+    irn:
+      bundle.irn && !cancelled
+        ? { irn: bundle.irn.irn, ackNo: bundle.irn.ack_no, ackDate: bundle.irn.ack_date, signedQr: bundle.irn.signed_qr }
+        : null,
   }, bundle);
 }

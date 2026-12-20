@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AlertTriangle, ChevronDown, Download, FileJson, FileSpreadsheet, Info, ReceiptText, UserPlus } from "lucide-react";
+import { CorrectionsCard } from "@/components/corrections/corrections-card";
 import { EinvoiceSwitch } from "@/components/gst-return/einvoice-switch";
 import { GstLockControl } from "@/components/gst-return/lock-card";
 import { GstPeriodPicker } from "@/components/gst-return/period-picker";
@@ -193,6 +194,9 @@ export default async function GstReturnsPage({ searchParams }: { searchParams: P
           ) : null}
         </section>
       ) : null}
+
+      {/* Amendments, credit notes for an amount, discounts outside GST (lib/corrections) */}
+      {!composition ? <CorrectionsCard corrections={data.corrections} monthLabel={period.label} /> : null}
 
       {/* Checks before filing */}
       {g.warnings.length > 0 && !composition ? (
