@@ -167,7 +167,7 @@ export function PosScreen({
   const stockOf = (p: CatalogProduct) => (p.stock === null ? null : new Decimal(p.stock).minus(soldOf(p.id)).toNumber());
   // Lines always follow the latest catalog: a refresh updates prices, tax rates and stock in place.
   // Then offers, full boxes first and the clothing slab, re-worked on every change (lib/retail).
-  const cart = applyRetailPricing(syncCartWithCatalog(rawCart, (id) => index.byId.get(id), soldOf), ctx);
+  const cart = applyRetailPricing(syncCartWithCatalog(rawCart, (id) => index.byId.get(id), soldOf, ctx.restaurantGstRate ?? null), ctx);
   const summary = computeCart(cart, ctx);
   const issues = cartIssues(cart, ctx, summary);
   const total = summary.totals.totalPaise;

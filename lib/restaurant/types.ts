@@ -441,6 +441,8 @@ export interface KitchenTicketItem {
   share_parts?: number | null;
   /** Every order line this ticket line stands for (parts of one dish); a tap changes them all. */
   part_ids?: string[];
+  /** The quantity of each part, in the order of part_ids. */
+  part_qty?: number[];
   /** Guests sharing the dish, or null. */
   shared_by?: number | null;
 }

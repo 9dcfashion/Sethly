@@ -465,6 +465,7 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
               sellerState={sellerState ?? null}
               tips
               tipWaiters={billWaiters(active.bill, waiterNames)}
+              outletId={order.outlet_id}
               onPaid={(result, changePaise) => {
                 setPaid({ result, changePaise, billNo: active.billNo, billCount: bills.length });
                 setSplitting(false);

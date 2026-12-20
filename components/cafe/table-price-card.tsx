@@ -66,7 +66,7 @@ export function TablePriceCard({
               <p className="font-medium">{outlets.length > 1 ? o.name : "Shelf items on a dine-in order are served at the table"}</p>
               <p className="text-sm text-muted-foreground">
                 {outlets.length > 1 ? "Shelf items on a dine-in order are served at the table. " : ""}
-                On: billed as restaurant service at the table price, and each line can be switched to take away with one tap. Off: goods at their own GST.
+                On: items with a table price start at the table on a dine-in order (restaurant service at that price); the rest start as goods. Each line switches with one tap. Off: goods at their own GST.
               </p>
             </div>
             <Switch
@@ -116,7 +116,7 @@ export function TablePriceCard({
               </li>
             ))}
           </ul>
-          <p className="mt-1.5 text-xs text-muted-foreground">Blank = the shelf price. Stock always comes from the same item.</p>
+          <p className="mt-1.5 text-xs text-muted-foreground">Blank = starts as goods (switched to the table, it bills at the shelf price). Stock always comes from the same item.</p>
         </div>
       ) : null}
     </div>

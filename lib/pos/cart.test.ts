@@ -611,3 +611,18 @@ describe("stock badge on a box line (D08)", () => {
     expect(stockShortLabel({ stock: -5, unitFactor: 12 })).toBe("Out of stock");
   });
 });
+
+describe("GST on food at the outlet (D19)", () => {
+  it("keeps an 18 % hotel café's rate on a 5 % dish when the cart follows the catalog", () => {
+    const sandwich = product({ id: "club", name: "Club sandwich", hsn_code: "996331", gst_rate: 5, sale_price_paise: 350_00, price_includes_tax: false });
+    const hotel = { ...ctx, restaurantGstRate: 18 };
+    const cart = must(addProduct(emptyCart(UUID), sandwich, hotel));
+    expect(cart.lines[0].gstRate).toBe(18);
+    const synced = syncCartWithCatalog(cart, () => sandwich, () => 0, 18);
+    expect(synced.lines[0].gstRate).toBe(18);
+    expect(computeCart(synced, hotel).totals.totalPaise).toBe(413_00);
+    // A packed good keeps its own rate at the same outlet.
+    const juice = product({ id: "juice", hsn_code: "2202", gst_rate: 40 });
+    expect(syncCartWithCatalog(must(addProduct(emptyCart(UUID), juice, hotel)), () => juice, () => 0, 18).lines[0].gstRate).toBe(40);
+  });
+});

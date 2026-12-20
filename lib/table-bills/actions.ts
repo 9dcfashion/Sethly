@@ -87,7 +87,7 @@ export async function applySplitAction(input: unknown): Promise<ActionResult<{ c
       if (added.length > 0) {
         const what = added.map((i) => `${formatQty(i.quantity)} × ${itemDisplayName(i)}`).join(", ");
         throw new ActionError(
-          `While you were splitting, ${what} ${added.length === 1 ? "was" : "were"} added to this table. They are shown on Guest ${added[0].bill_no} now: give them to the right guest, then save again.`,
+          `While you were splitting, ${what} ${added.length === 1 && Number(added[0].quantity) <= 1 ? "was" : "were"} added to this table. They are shown on Guest ${added[0].bill_no} now: give them to the right guest, then save again.`,
         );
       }
     }

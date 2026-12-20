@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupKitchenParts, partIds, sharedLabel } from "./kds-parts";
+import { groupKitchenParts, partIds, sharedLabel, strikeParts } from "./kds-parts";
 
 const row = (id: string, over: Partial<{ split_from: string | null; share_parts: number | null; status: string; quantity: number; kot_id: string; name: string }> = {}) => ({
   id,
@@ -42,5 +42,14 @@ describe("kitchen screen: parts of one dish are one line (D01, D02)", () => {
       ["d1", 2, "sent", ["d1"]],
     ]);
     expect(partIds({ id: "x" })).toEqual(["x"]);
+  });
+
+  it("strikes 1 of 3 ice creams split 2 + 1 from the last bill's part, not all three (D05)", () => {
+    const [ice] = groupKitchenParts([row("i1", { name: "Ice cream", quantity: 2 }), row("i2", { name: "Ice cream", quantity: 1, split_from: "i1" })]);
+    expect([ice.quantity, ice.part_ids, ice.part_qty]).toEqual([3, ["i1", "i2"], [2, 1]]);
+    expect(strikeParts(ice.part_ids, ice.part_qty, 1)).toEqual([{ itemIds: ["i2"], quantity: null }]);
+    expect(strikeParts(ice.part_ids, ice.part_qty, 2)).toEqual([{ itemIds: ["i2"], quantity: null }, { itemIds: ["i1"], quantity: 1 }]);
+    expect(strikeParts(ice.part_ids, ice.part_qty, 3)).toEqual([{ itemIds: ["i2", "i1"], quantity: null }]);
+    expect(strikeParts(["a", "b"], [1, 3], 2)).toEqual([{ itemIds: ["b"], quantity: 2 }]);
   });
 });
