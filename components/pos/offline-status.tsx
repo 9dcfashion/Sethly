@@ -26,13 +26,12 @@ export function PosStatus({
   businessId,
   outletId,
   canDiscard,
-  isOwner = false,
+  canAcceptOwn = false,
 }: {
   businessId: string;
   outletId: string | null;
   canDiscard: boolean;
-  /** The owner's own back-dated bills are sent again by themselves (nobody else could OK them). */
-  isOwner?: boolean;
+  canAcceptOwn?: boolean;
 }) {
   const online = useOnline();
   const now = useNow();
@@ -303,7 +302,7 @@ export function PosStatus({
               rows={rows}
               device={activeDevice}
               canDiscard={canDiscard}
-              isOwner={isOwner}
+              canAcceptOwn={canAcceptOwn}
               onChanged={() => void sync(true)}
             />
           </div>

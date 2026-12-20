@@ -30,7 +30,7 @@ function Party({ title, s }: { title: string; s: AmendmentSnapshot }) {
       <p className="font-medium">{s.customer_name || "Unregistered buyer (B2C)"}</p>
       {s.customer_gstin ? <p className="tabular">GSTIN: {s.customer_gstin}</p> : null}
       {s.customer_address ? <p className="text-zinc-600">{s.customer_address}</p> : null}
-      <p className="text-zinc-600">Place of supply: {stateLabel(s.place_of_supply_state)} ({s.place_of_supply_state})</p>
+      <p className="text-zinc-600">Place of supply: {stateLabel(s.place_of_supply_state) || s.place_of_supply_state}</p>
       <p className="tabular">
         {s.is_inter_state ? `IGST ${formatINR(Number(s.igst_paise))}` : `CGST ${formatINR(Number(s.cgst_paise))} · SGST ${formatINR(Number(s.sgst_paise))}`} · Total{" "}
         {formatINR(Number(s.total_paise))}

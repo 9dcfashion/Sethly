@@ -362,7 +362,9 @@ function PayoutForm({
             onClick={() => {
               const e = estimatePayout({
                 ordersPaise: amounts.orders_gross_paise,
-                taxablePaise: oursTaxable,
+                // TDS/TCS are on the app's own figure. Only a marketplace's order value includes GST, so only
+                // there our bills' value before GST stands in for it (and only when we found our bills).
+                taxablePaise: channel.kind === "marketplace" && oursTaxable ? oursTaxable : null,
                 commissionPercent: channel.commission_percent,
                 tdsPercent: channel.tds_percent,
                 tcsPercent: channel.kind === "marketplace" ? channel.tcs_percent : 0,
@@ -419,6 +421,11 @@ function PayoutForm({
             {summary.cancelled ? ` · ${summary.cancelled} cancelled` : ""}
             {summary.compensationPaise ? ` · compensation expected ${formatINR(summary.compensationPaise)}` : ""}
           </p>
+          {ours && ours.length === 0 && parsed.lines.length > 0 ? (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+              We found no {channel.name} orders from {formatDate(from)} to {formatDate(to)}. If their statement is for other days, change the dates above and check again.
+            </p>
+          ) : null}
           <div className="max-h-96 overflow-auto rounded-xl border">
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-muted text-left text-xs text-muted-foreground">

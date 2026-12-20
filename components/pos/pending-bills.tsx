@@ -43,7 +43,7 @@ export function PendingBills({
   rows,
   device,
   canDiscard,
-  isOwner = false,
+  canAcceptOwn = false,
   onChanged,
 }: {
   businessId: string;
@@ -52,8 +52,8 @@ export function PendingBills({
   device: DeviceRecord | null;
   /** Owners and managers only (sales.cancel). */
   canDiscard: boolean;
-  /** The owner: their own back-dated bill goes again without a PIN (nobody else could OK it). */
-  isOwner?: boolean;
+  /** Owner / manager (approvals + day close): accepts a back-dated bill without asking anyone. */
+  canAcceptOwn?: boolean;
   onChanged: () => void;
 }) {
   const [receipt, setReceipt] = useState<QueueRow | null>(null);
@@ -99,10 +99,11 @@ export function PendingBills({
   // their phone); a bill for a closed day is posted dated today instead.
   async function okBackdated(row: QueueRow) {
     const closed = row.lastCode === "backdated_closed";
-    if (isOwner) {
+    // An owner or manager at the till accepts their own bill: nobody else can approve it for them.
+    if (canAcceptOwn) {
       const ok = await act(
-        () => ownerAcceptBackdatedBill(repo(), row.clientUuid, istDateString()).then(() => undefined),
-        closed ? `Bill ${row.number} will be posted dated today` : `Bill ${row.number} will be sent again`,
+        () => approveBackdatedBill(repo(), row.clientUuid, null, closed ? { redateToday: istDateString() } : {}),
+        closed ? `Bill ${row.number} will be sent again, dated today` : `Bill ${row.number} will be sent again on its own date`,
       );
       if (ok) onChanged();
       return;
@@ -220,11 +221,11 @@ export function PendingBills({
           {row.status === "conflict" && (row.lastCode === "backdated" || row.lastCode === "backdated_closed") ? (
             <Button type="button" size="sm" disabled={busy} onClick={() => void okBackdated(row)}>
               {row.lastCode === "backdated_closed"
-                ? isOwner
+                ? canAcceptOwn
                   ? "Post dated today"
                   : "Post dated today (manager)"
-                : isOwner
-                  ? "Send again"
+                : canAcceptOwn
+                  ? "Accept on its date"
                   : "Ask manager to accept"}
             </Button>
           ) : null}

@@ -429,7 +429,7 @@ export function approvalCapError(
   const { limitDiscountPaise } = summary;
   if (cap === null || cap === undefined || limitDiscountPaise <= cap) return null;
   if (summary.limitDiscountPercent <= (ctx.canDiscount ? ctx.maxDiscountPercent : 0)) return null;
-  return `The discount is now ${formatINR(limitDiscountPaise)}, more than the ${formatINR(cap)} the manager approved. Ask again.`;
+  return `The discount is now ${formatINR(limitDiscountPaise)}, more than the ${formatINR(cap)} the manager approved. Open the discount (F8) and tap Ask again.`;
 }
 
 function discountLimitError(cart: CartState, ctx: PosContext): string | null {

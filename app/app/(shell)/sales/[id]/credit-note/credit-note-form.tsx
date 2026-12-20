@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
@@ -288,6 +289,14 @@ export function CreditNoteForm({
       {errors.root?.message ? (
         <p className="text-sm text-destructive" role="alert">
           {errors.root.message}
+          {/section 34/.test(errors.root.message) ? (
+            <>
+              {" "}
+              <Link href={`/app/sales/${invoiceId}`} className="font-medium underline underline-offset-4">
+                Open the bill and use Price drop / discount
+              </Link>
+            </>
+          ) : null}
         </p>
       ) : null}
 

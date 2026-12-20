@@ -171,7 +171,9 @@ export function eventLine(e: Pick<Attention["events"][number], "kind" | "action"
       const how =
         d.accepted === "approved"
           ? `accepted with ${String(d.approved_by ?? "the manager")}'s OK`
-          : d.closed_day
+          : d.accepted === "own_ok"
+            ? `accepted on ${String(e.by_name ?? "the maker")}'s own OK (owner or manager)`
+            : d.closed_day
             ? "dated a closed day (sent by an old till)"
             : "accepted from an old till";
       const when = d.redated_from ? `, first dated ${String(d.redated_from)}` : d.invoice_date ? ` dated ${String(d.invoice_date)}` : "";

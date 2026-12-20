@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { formatDate } from "@/lib/dates";
 import { COMPOSITION_KIND_LABELS, meterLevel, type CompositionKind, type CompositionStatus } from "@/lib/gst/composition";
 import { setCompositionOpeningAction, switchToRegularAction } from "@/lib/gst-settings/actions";
 import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
@@ -152,7 +153,7 @@ function SwitchButton({ urgent }: { urgent: boolean }) {
             disabled={pending || !prefix.trim()}
             onClick={() =>
               run(() => switchToRegularAction({ prefix }), {
-                success: (r) => `Regular GST from ${r.effectiveFrom}. Tell the GST office within 7 days.`,
+                success: (r) => `Regular GST from ${formatDate(r.effectiveFrom)}. Tell the GST office within 7 days.`,
               })
             }
           >

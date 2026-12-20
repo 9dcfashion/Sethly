@@ -79,6 +79,7 @@ export const BACKDATE_CODES = ["backdated", "backdated_closed"] as const;
 export async function approveBackdatedBill(
   repo: OfflineRepo,
   clientUuid: string,
+  /** Null: the person at the till can accept it themselves (owner / manager); the server checks that. */
   approvalId: string | null,
   opts: { redateToday?: string } = {},
 ): Promise<void> {

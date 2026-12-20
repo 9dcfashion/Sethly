@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Minus, Plus, ScanBarcode, Trash2 } from "lucide-react";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { formatRate } from "@/lib/gst";
+import { chargesTax, formatRate } from "@/lib/gst";
 import { formatINR, formatQty, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { exceedsStock, lineDiscountPaise, lineGrossPaise, stockShortLabel } from "@/lib/pos/cart";
 import type { CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
@@ -155,7 +155,8 @@ function Line({
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             {manual ? <StatusBadge tone="indigo" label="Not in product list" /> : null}
             {line.sku ? <span className="truncate">{line.sku}</span> : null}
-            <span>GST {formatRate(line.gstRate)}{line.priceIncludesTax ? " incl." : " extra"}</span>
+            {/* Composition / unregistered: no GST is charged, so do not say "GST 18% incl." under the item. */}
+            <span>{chargesTax(ctx.gstScheme) ? `GST ${formatRate(line.gstRate)}${line.priceIncludesTax ? " incl." : " extra"}` : "No GST on this bill"}</span>
             {line.serials?.length ? <span className="font-mono text-foreground">S/N {line.serials.join(", ")}</span> : null}
             {/* Weighed or measured items: the quantity and price are per kg, litre… */}
             {line.allowDecimal ? <span>per {unitShort(line.unitCode)}</span> : null}

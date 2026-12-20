@@ -42,7 +42,7 @@ export default async function PosLayout({ children }: { children: React.ReactNod
             businessId={ctx.business.id}
             outletId={ctx.outlet?.id ?? null}
             canDiscard={ctx.can("sales.cancel")}
-            isOwner={ctx.role.system_key === "owner"}
+            canAcceptOwn={ctx.can("approvals.grant") && ctx.can("day.close")}
           />
           <span className="hidden min-w-0 items-center gap-1.5 text-sm text-muted-foreground lg:flex">
             <UserRound className="size-4 shrink-0" aria-hidden />

@@ -84,6 +84,33 @@ function DiscountForm({
     onClose();
   }
 
+  // The bill grew past what the manager approved: ask again for the same % on the same items
+  // (typing the % again would add a bill discount on top of the approved item discounts).
+  const prev = cart.discountApproval;
+  const capExceeded = !!prev && typeof prev.amountPaise === "number" && summary.limitDiscountPaise > prev.amountPaise;
+  async function askAgain() {
+    if (!prev) return;
+    const keys = cart.lines.filter((_, i) => (summary.lineDiscountsPaise[i] ?? 0) > 0).map((l) => l.key);
+    const amountPaise = summary.limitDiscountPaise;
+    const granted = await approval.request("discount", {
+      outletId: ctx.outletId,
+      percent: prev.percent,
+      amountPaise,
+      documentType: "cart",
+      documentRef: cart.clientUuid,
+      documentLabel: `POS bill, ${formatINR(summary.totals.subtotalPaise)}`,
+      summary: `Again: the ${prev.percent}% ${prev.approverName} approved now comes to ${formatINR(amountPaise)} (the bill grew to ${formatINR(summary.totals.subtotalPaise)}; approved up to ${formatINR(prev.amountPaise ?? 0)}).`,
+      lines: approvalLinesOf(cart).filter((l) => keys.length === 0 || keys.includes(l.key)),
+    });
+    if (!granted) return;
+    const percent = granted.percent !== null && granted.percent < prev.percent ? granted.percent : prev.percent;
+    const approved: CartDiscountApproval = { id: granted.id, percent, approverName: granted.approverName, amountPaise: granted.amountPaise ?? amountPaise };
+    const lineKeys = granted.lineKeys?.length ? granted.lineKeys : keys;
+    const problem = lineKeys.length > 0 && onApplyLines ? onApplyLines(lineKeys, percent, approved) : onApply({ kind: "percent", percent }, approved);
+    if (problem) return setError(problem);
+    onClose();
+  }
+
   return (
     <form
       className="grid gap-4"
@@ -141,6 +168,12 @@ function DiscountForm({
           {formatINR(summary.totals.discountPaise)} ({discountNote(summary)})
         </dd>
       </dl>
+      {capExceeded && prev && !overLimit ? (
+        <Button type="button" variant="outline" className="h-11 border-saffron text-[#b85f00]" onClick={() => void askAgain()}>
+          <ShieldCheck aria-hidden />
+          Ask again: {prev.percent}% on the same items ({formatINR(summary.limitDiscountPaise)} now)
+        </Button>
+      ) : null}
       {overLimit ? (
         <Button type="button" variant="outline" className="h-11 border-saffron text-[#b85f00]" onClick={() => void askManager()}>
           <ShieldCheck aria-hidden />
