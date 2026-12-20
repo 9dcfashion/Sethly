@@ -5,6 +5,7 @@ import { stateLabel } from "@/lib/gst/states";
 import { buildEinvoice, needsEwayBill } from "@/lib/gst-return/einvoice";
 import { loadInvoiceEinvoice } from "@/lib/gst-return/einvoice-load";
 import { loadGstSettings } from "@/lib/gst-return/load";
+import { isServiceCode } from "@/lib/gst-return/uqc";
 import { formatINR } from "@/lib/money";
 import type { SalesInvoice } from "@/lib/types/db";
 import { TransportDialog, type TransportValues } from "./transport-dialog";
@@ -47,7 +48,9 @@ export async function InvoiceGstPanel({
   const settings = await loadGstSettings(ctx.supabase, ctx.business.id);
   const b2b = invoice.supply_type === "b2b";
   const eway = needsEwayBill(invoice.total_paise, hsnCodes, settings.eway_bill_threshold_paise);
-  if (!b2b && !eway) return null;
+  // A bill of services only (restaurant food, SAC 99…) moves no goods: no e-way bill block, unless the e-invoice part is needed.
+  const servicesOnly = hsnCodes.length > 0 && hsnCodes.every((c) => isServiceCode(c));
+  if (!eway && (!b2b || (servicesOnly && !settings.einvoice_enabled))) return null;
 
   const [{ data: row }, einvoiceInput] = await Promise.all([
     ctx.supabase.from("invoice_transport_details").select("*").eq("invoice_id", invoice.id).maybeSingle<TransportRow>(),
