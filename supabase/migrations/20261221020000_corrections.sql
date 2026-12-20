@@ -565,6 +565,7 @@ declare
   v_over jsonb;
   v_reissue_id uuid := gen_random_uuid();
   v_track boolean;
+  v_prev_no_return text;
 begin
   if v_client is null then
     raise exception 'Missing request id';
@@ -715,6 +716,10 @@ begin
       -- What was owed on the old bill, plus what pays for the new one; the rest is kept as store credit.
       v_old.amount_due_paise + v_applied, v_kept, null, v_actor
     );
+    -- Nothing physically comes back (the new bill sells the same lines), so a product marked
+    -- "cannot be returned" is no reason to refuse this note (refunds guard on credit_note_items).
+    v_prev_no_return := current_setting('sethly.allow_no_return', true);
+    perform set_config('sethly.allow_no_return', 'on', true);
     for v_line in select * from public.sales_invoice_items where invoice_id = v_old.id order by line_no loop
       insert into public.credit_note_items (
         credit_note_id, business_id, invoice_item_id, line_no, product_id, description, hsn_code, quantity,
@@ -726,6 +731,7 @@ begin
         v_line.cgst_paise, v_line.sgst_paise, v_line.igst_paise, v_line.cess_paise, v_line.total_paise, 'other', true
       );
     end loop;
+    perform set_config('sethly.allow_no_return', coalesce(v_prev_no_return, ''), true);
     -- Stock back as a return would (the new bill takes it again below).
     for v_item in
       select m.product_id, sum(m.quantity_delta) as qty
@@ -1035,6 +1041,7 @@ declare
   v_total bigint;
   v_adjust bigint;
   v_refund bigint;
+  v_prev_no_return text := current_setting('sethly.allow_no_return', true);
 begin
   if v_client is null then
     raise exception 'Missing request id';
@@ -1128,6 +1135,9 @@ begin
   v_number := public.format_series_number(v_series.number_format, v_series.prefix, v_fy, v_series.next_number);
   update public.invoice_series set next_number = v_series.next_number + 1 where id = v_series.id;
 
+  -- No goods come back: a product marked "cannot be returned" may still get a price drop. (This note
+  -- writes no credit_note_items rows today; the flag keeps the refunds guard out of it if it ever does.)
+  perform set_config('sethly.allow_no_return', 'on', true);
   insert into public.credit_notes (
     id, business_id, outlet_id, invoice_id, series_id, credit_note_number, financial_year, credit_note_date,
     seller_gstin, reason, restock, is_inter_state,
@@ -1155,6 +1165,7 @@ begin
         + (v_row ->> 'igst_paise')::bigint + (v_row ->> 'cess_paise')::bigint
     );
   end loop;
+  perform set_config('sethly.allow_no_return', coalesce(v_prev_no_return, ''), true);
   if v_adjust > 0 then
     update public.sales_invoices set amount_due_paise = amount_due_paise - v_adjust where id = v_inv.id;
   end if;
@@ -1413,6 +1424,7 @@ create table public.gst_amendments (
 create index gst_amendments_business_idx on public.gst_amendments (business_id, report_period);
 create index gst_amendments_invoice_idx on public.gst_amendments (invoice_id, created_at);
 create index gst_amendments_outlet_idx on public.gst_amendments (outlet_id);
+create index gst_amendments_withdrawn_by_idx on public.gst_amendments (withdrawn_by) where withdrawn_by is not null;
 
 create or replace function public.guard_gst_amendments()
 returns trigger

@@ -115,6 +115,15 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "khata.block_over_limit": "Bills over the khata limit refused / allowed",
   "khata.link_turned_off": "Khata statement link turned off",
   "khata.bill_cancelled_money_returned": "Bill cancelled: its khata payment went back to the account",
+  "khata.over_limit_allowed": "Khata limit crossed: allowed by",
+  // Corrections: change buyer, credit by amount, GST amendments, IRN
+  "sale.reissued": "Buyer changed: bill made again",
+  "sale.credit_note_value": "Credit note for an amount (price drop)",
+  "sale.commercial_credit_note": "Discount note outside GST",
+  "sale.irn_saved": "E-invoice IRN added",
+  "sale.irn_cancelled": "E-invoice IRN cancelled",
+  "gst.amendment_recorded": "GST correction of a filed bill",
+  "gst.amendment_withdrawn": "GST correction withdrawn",
   // Table bills
   "order.split": "Bill split",
   "order.bill_discount": "Discount on one split bill",
@@ -208,6 +217,8 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   offers: "Offer",
   product_units: "Box or pack size",
   retail_settings: "Shop extras settings",
+  gst_amendments: "GST correction",
+  commercial_credit_notes: "Discount note",
 };
 
 function humanise(text: string): string {
