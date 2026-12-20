@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
 import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/shared/field";
 import { Input } from "@/components/ui/input";
+import { approvalLinesOf } from "@/lib/controls/line-approval";
 import { formatINR } from "@/lib/money";
 import { discountLimitFor, discountNote, isDiscountSet, proposedDiscountPaise, proposedDiscountPercent, type CartSummary } from "@/lib/pos/cart";
 import type { CartDiscountApproval, CartState, Discount, PosContext } from "@/lib/pos/types";
@@ -17,12 +19,15 @@ function DiscountForm({
   summary,
   ctx,
   onApply,
+  onApplyLines,
   onClose,
 }: {
   cart: CartState;
   summary: CartSummary;
   ctx: PosContext;
   onApply: (discount: Discount, approval?: CartDiscountApproval) => string | null;
+  /** The owner approved it for some lines only ("bakery items only"). */
+  onApplyLines?: (lineKeys: string[], percent: number, approval: CartDiscountApproval) => string | null;
   onClose: () => void;
 }) {
   const [kind, setKind] = useState<Discount["kind"]>(isDiscountSet(cart.billDiscount) ? cart.billDiscount.kind : "percent");
@@ -57,10 +62,25 @@ function DiscountForm({
       documentRef: cart.clientUuid,
       documentLabel: `POS bill, ${formatINR(summary.totals.subtotalPaise)}`,
       summary: `${overLimit.percent}% off this bill (${formatINR(amountPaise)} before tax, on ${formatINR(summary.totals.subtotalPaise)}). Your limit is ${limit.maxPercent}%.`,
+      lines: approvalLinesOf(cart),
     });
     if (!granted) return;
-    const problem = onApply(overLimit.discount, { id: granted.id, percent: overLimit.percent, approverName: granted.approverName, amountPaise });
+    // The owner may approve less, or only some items (from her phone): use what she approved.
+    const percent = granted.percent !== null && granted.percent < overLimit.percent ? granted.percent : overLimit.percent;
+    const cap = granted.amountPaise ?? amountPaise;
+    const approved: CartDiscountApproval = { id: granted.id, percent, approverName: granted.approverName, amountPaise: cap };
+    let problem: string | null;
+    if (granted.lineKeys && granted.lineKeys.length > 0 && onApplyLines) {
+      problem = onApplyLines(granted.lineKeys, percent, approved);
+    } else if (percent < overLimit.percent) {
+      problem = onApply(overLimit.discount.kind === "amount" ? { kind: "amount", paise: cap } : { kind: "percent", percent }, approved);
+    } else {
+      problem = onApply(overLimit.discount, approved);
+    }
     if (problem) return setError(problem);
+    if (granted.lineKeys?.length || percent < overLimit.percent) {
+      toast.success(`${granted.approverName} approved ${percent}%${granted.lineKeys?.length ? " on some items" : ""} (up to ${formatINR(cap)})`);
+    }
     onClose();
   }
 
@@ -155,6 +175,7 @@ export function DiscountDialog({
   summary: CartSummary;
   ctx: PosContext;
   onApply: (discount: Discount, approval?: CartDiscountApproval) => string | null;
+  onApplyLines?: (lineKeys: string[], percent: number, approval: CartDiscountApproval) => string | null;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

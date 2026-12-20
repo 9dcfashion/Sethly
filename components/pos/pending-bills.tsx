@@ -17,7 +17,9 @@ import { Input } from "@/components/ui/input";
 import { formatDateTime } from "@/lib/dates";
 import { compareNumbers, peekNumber } from "@/lib/offline/numbering";
 import { getOfflineRepo } from "@/lib/offline/db";
-import { discardBill, reissueBill, retryBill } from "@/lib/offline/queue";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
+import { istDateString } from "@/lib/dates";
+import { approveBackdatedBill, discardBill, reissueBill, retryBill } from "@/lib/offline/queue";
 import type { DeviceRecord, QueueRow, QueueStatus } from "@/lib/offline/types";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -55,6 +57,7 @@ export function PendingBills({
   const [ask, setAsk] = useState<Ask>(null);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
+  const approval = useApproval();
 
   const byNumber = (a: QueueRow, b: QueueRow) => compareNumbers(a.number, b.number);
   const attention = rows.filter((r) => r.status === "conflict" || r.status === "failed").sort(byNumber);
@@ -87,6 +90,29 @@ export function PendingBills({
 
   async function retry(row: QueueRow) {
     if (await act(() => retryBill(repo(), row.clientUuid), `Bill ${row.number} will be sent again`)) onChanged();
+  }
+
+  // Wave 2: the server takes a back-dated bill only with the manager's OK (PIN here, or from
+  // their phone); a bill for a closed day is posted dated today instead.
+  async function okBackdated(row: QueueRow) {
+    const closed = row.lastCode === "backdated_closed";
+    const granted = await approval.request("backdated_bill", {
+      outletId: row.outletId,
+      amountPaise: row.totalPaise,
+      documentType: "cart",
+      documentRef: row.clientUuid,
+      documentLabel: `Offline bill ${row.number}`,
+      reason: row.lastError,
+      summary: closed
+        ? `Offline bill ${row.number} (${formatINR(row.totalPaise)}) is dated ${row.input.invoice_date ?? "a closed day"}, which is closed. Post it dated today.`
+        : `Offline bill ${row.number} (${formatINR(row.totalPaise)}) is dated ${row.input.invoice_date ?? "an earlier day"}. Accept it on that date.`,
+    });
+    if (!granted) return;
+    const ok = await act(
+      () => approveBackdatedBill(repo(), row.clientUuid, granted.id, closed ? { redateToday: istDateString() } : {}),
+      `Bill ${row.number} will be sent again with ${granted.approverName}'s OK`,
+    );
+    if (ok) onChanged();
   }
 
   async function confirmAsk() {
@@ -178,6 +204,11 @@ export function PendingBills({
           {stuck ? (
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void retry(row)}>
               <RotateCw aria-hidden /> Retry
+            </Button>
+          ) : null}
+          {row.status === "conflict" && (row.lastCode === "backdated" || row.lastCode === "backdated_closed") ? (
+            <Button type="button" size="sm" disabled={busy} onClick={() => void okBackdated(row)}>
+              {row.lastCode === "backdated_closed" ? "Post dated today (manager)" : "Ask manager to accept"}
             </Button>
           ) : null}
           {row.status === "conflict" && row.lastCode === "number_conflict" ? (
@@ -289,6 +320,7 @@ export function PendingBills({
           ) : null}
         </AlertDialogContent>
       </AlertDialog>
+      {approval.dialog}
     </>
   );
 }

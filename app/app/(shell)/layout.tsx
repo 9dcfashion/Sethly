@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Logo, LogoMark, PoweredBy } from "@/components/brand";
 import { AppTour } from "@/components/app/app-tour";
+import { ApprovalsBell } from "@/components/controls/approvals-bell";
 import { BottomNav } from "@/components/app/bottom-nav";
 import { navModeOf, outletKindOf } from "@/components/app/nav";
 import { NewBillButton, RailNav, SidebarNav } from "@/components/app/sidebar-nav";
@@ -68,6 +69,8 @@ export default async function ShellLayout({ children }: { children: React.ReactN
               <BusinessSwitcher data={data} variant="inline" />
             </div>
             <div className="ml-auto flex items-center gap-2 sm:gap-3">
+              {/* Wave 2: requests from cashiers ("Ask on their phone") and alerts, for approvers. */}
+              {ctx.can("approvals.grant") ? <ApprovalsBell outletId={ctx.outlet?.id ?? null} /> : null}
               <OutletSwitcher data={data} />
               <UserMenu data={data} />
             </div>

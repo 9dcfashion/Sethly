@@ -37,6 +37,9 @@ export type PostErrorCode =
   | "price_override_denied"
   | "series_missing"
   | "serial_unavailable"
+  /** Wave 2 (controls): an offline bill dated in the past needs the manager's OK / its day is closed. */
+  | "backdated"
+  | "backdated_closed"
   | "server_error";
 
 export interface PostWarning {
@@ -75,6 +78,8 @@ const HINT_CODES: Record<string, PostErrorCode> = {
   price_override_denied: "price_override_denied",
   series_missing: "series_missing",
   serial_unavailable: "serial_unavailable",
+  backdated_needs_ok: "backdated",
+  backdated_closed_day: "backdated_closed",
 };
 
 /**

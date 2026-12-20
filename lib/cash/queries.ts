@@ -17,6 +17,9 @@ const NO_EXCEPTIONS: Exceptions = {
 export function normalizeExceptions(raw: unknown): Exceptions {
   const x = (raw ?? {}) as Partial<Exceptions>;
   return {
+    ...(x.refused ? { refused: x.refused } : {}),
+    ...(x.flagged_approvals ? { flagged_approvals: x.flagged_approvals } : {}),
+    ...(x.events ? { events: x.events } : {}),
     approvals: { ...NO_EXCEPTIONS.approvals, ...(x.approvals ?? {}) },
     discounts_approved: Number(x.discounts_approved ?? 0) || 0,
     bills_cancelled: { ...NO_EXCEPTIONS.bills_cancelled, ...(x.bills_cancelled ?? {}) },

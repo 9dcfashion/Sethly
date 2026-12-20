@@ -40,7 +40,7 @@ export async function listApproversAction(input: unknown): Promise<ActionResult<
     if (!ctx.outlets.some((o) => o.id === data.outlet_id)) throw new ActionError("You do not have access to this outlet.");
     const rows = rpcResult(
       await ctx.supabase.rpc("approvers_for", { p_outlet_id: data.outlet_id, p_kind: data.kind, p_percent: data.percent ?? null }),
-    ) as Array<{ user_id: string; name: string; role_name: string; has_pin: boolean; can: boolean; max_discount_percent: number }> | null;
+    ) as Array<{ user_id: string; name: string; role_name: string; has_pin: boolean; can: boolean; max_discount_percent: number; online?: boolean }> | null;
     return (rows ?? []).map((r) => ({
       userId: r.user_id,
       name: r.name,
@@ -48,6 +48,7 @@ export async function listApproversAction(input: unknown): Promise<ActionResult<
       hasPin: r.has_pin,
       can: r.can,
       maxDiscountPercent: Number(r.max_discount_percent) || 0,
+      online: !!r.online,
     }));
   });
 }
@@ -83,6 +84,9 @@ export async function grantApprovalAction(input: unknown): Promise<ActionResult<
         document_id: data.document_id ?? null,
         document_ref: data.document_ref ?? null,
         document_label: data.document_label ?? null,
+        device_key: data.device_key ?? null,
+        device_label: data.device_label ?? null,
+        lines: data.lines ?? null,
       },
       p_pin_ok: pinOk,
     });
@@ -95,6 +99,7 @@ export async function grantApprovalAction(input: unknown): Promise<ActionResult<
       approver_name?: string;
       percent?: number | null;
       amount_paise?: number | null;
+      flags?: string[] | null;
     } | null;
     if (!r?.ok || !r.approval_id) {
       throw new ActionError(grantErrorMessage(r?.error ?? "", { attemptsLeft: r?.attempts_left ?? null, lockedUntil: r?.locked_until ?? null }));
@@ -105,6 +110,9 @@ export async function grantApprovalAction(input: unknown): Promise<ActionResult<
       kind: data.kind as ApprovalKind,
       percent: r.percent === null || r.percent === undefined ? null : Number(r.percent),
       amountPaise: r.amount_paise === null || r.amount_paise === undefined ? null : Number(r.amount_paise),
+      lineKeys: null,
+      flags: r.flags ?? [],
+      via: "pin",
     };
   });
 }
@@ -151,6 +159,7 @@ export async function saveControlSettingsAction(input: unknown): Promise<ActionR
       free_reprints: data.free_reprints,
       variance_reason_paise: Math.round(data.variance_reason_rupees * 100),
       lock_closed_days: data.lock_closed_days,
+      ...(data.offline_backdate_hours === undefined ? {} : { offline_backdate_hours: data.offline_backdate_hours }),
       updated_by: ctx.user.id,
     };
     rpcResult(await ctx.supabase.from("control_settings").upsert(row, { onConflict: "business_id" }));

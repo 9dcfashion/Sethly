@@ -35,6 +35,7 @@ import {
   setUnitPrice,
   syncCartWithCatalog,
 } from "@/lib/pos/cart";
+import { applyLineScopedDiscount } from "@/lib/controls/line-approval";
 import { toParkedBill } from "@/lib/pos/parked";
 import { matchScannedCode, parseRecent, pushRecent, recentStorageKey } from "@/lib/pos/quick-bill";
 import { buildCatalogIndex } from "@/lib/pos/search";
@@ -389,6 +390,14 @@ export function PosScreen({
   function applyBillDiscount(discount: Discount, approval?: CartDiscountApproval): string | null {
     // A manager's approval (PIN) lets this cart go above the cashier's limit.
     const result = setBillDiscount(approval ? { ...cart, discountApproval: approval } : cart, discount, ctx);
+    if (!result.ok) return result.error;
+    setRawCart(result.cart);
+    return null;
+  }
+
+  // Approved from the owner's phone for some items only ("bakery items only").
+  function applyLineDiscounts(lineKeys: string[], percent: number, approval: CartDiscountApproval): string | null {
+    const result = applyLineScopedDiscount(cart, lineKeys, percent, approval, ctx);
     if (!result.ok) return result.error;
     setRawCart(result.cart);
     return null;
@@ -880,6 +889,7 @@ export function PosScreen({
         summary={summary}
         ctx={ctx}
         onApply={applyBillDiscount}
+        onApplyLines={applyLineDiscounts}
         onClosed={afterDialog}
       />
       <PaymentDialog
@@ -890,6 +900,7 @@ export function PosScreen({
         settings={settings}
         posting={posting}
         error={payError}
+        outletId={ctx.outletId}
         onConfirm={(confirmation) => void confirmPayment(confirmation)}
         onRefreshCatalog={
           onRefreshCatalog

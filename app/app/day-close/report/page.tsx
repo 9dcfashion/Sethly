@@ -6,6 +6,7 @@ import { requireContext } from "@/lib/auth/context";
 import { DENOMINATIONS, PAYMENT_MODE_WORDS, sourceLabel, variance } from "@/lib/cash/drawer";
 import { loadClosedDrawer, loadDrawerDay } from "@/lib/cash/queries";
 import type { DrawerModes, DrawerSummary, ShiftReport } from "@/lib/cash/types";
+import { loadBusinessDay } from "@/lib/controls/queries";
 import { istDateString } from "@/lib/dates";
 import { loadDayClose } from "@/lib/day-close/queries";
 import { formatDayLabel, resolveCloseDate } from "@/lib/day-close/summary";
@@ -101,7 +102,8 @@ export default async function CashReportPage({ searchParams }: { searchParams: P
   const outlet = ctx.outlet;
   if (!outlet) redirect("/app/day-close");
   const sp = await searchParams;
-  const date = resolveCloseDate(first(sp.date), istDateString());
+  // The outlet's business day (a night shift past midnight is still that day).
+  const date = resolveCloseDate(first(sp.date), (await loadBusinessDay(ctx, outlet.id)).today ?? istDateString());
   const shiftId = first(sp.shift);
 
   const [day, closedDrawer, close] = await Promise.all([

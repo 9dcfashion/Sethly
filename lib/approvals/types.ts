@@ -24,6 +24,7 @@ export const APPROVAL_KINDS = [
   "other",
   "return_override",
   "credit_limit",
+  "backdated_bill",
 ] as const;
 
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
@@ -46,6 +47,18 @@ export interface ApprovalRequest {
   documentLabel?: string | null;
   /** One line for the manager: what happens when they approve. */
   summary: string;
+  /**
+   * A discount: the bill's lines it may cover. The owner approving from her phone can
+   * narrow it ("bakery items only"); the rupee cap is then worked out from those lines.
+   */
+  lines?: ApprovalLine[] | null;
+}
+
+/** A line of the bill a discount may cover. amountPaise: what the line comes to before the discount. */
+export interface ApprovalLine {
+  key: string;
+  label: string;
+  amountPaise: number;
 }
 
 /** A granted approval, valid for 10 minutes and for one action. */
@@ -55,6 +68,12 @@ export interface GrantedApproval {
   kind: ApprovalKind;
   percent: number | null;
   amountPaise: number | null;
+  /** The lines the discount is for (approved from the phone); null or missing = the whole bill. */
+  lineKeys?: string[] | null;
+  /** "PIN typed while that manager was on another device" and the like (shown in the log). */
+  flags?: string[];
+  /** "pin" (typed here) or "remote" (approved on their phone). */
+  via?: "pin" | "remote";
 }
 
 /** Someone who can approve, for the list on the cashier's screen. */
@@ -66,6 +85,8 @@ export interface ApproverOption {
   /** May approve this request (for a discount: their own limit covers it). */
   can: boolean;
   maxDiscountPercent: number;
+  /** Has the app open on a device right now (approvals bell, last 5 minutes). */
+  online?: boolean;
 }
 
 /** Plain words for each kind, for the log and the dialog title. */
@@ -83,6 +104,7 @@ export const APPROVAL_KIND_LABELS: Record<ApprovalKind, string> = {
   other: "Approval",
   return_override: "Return or refund needs a manager",
   credit_limit: "Khata over the credit limit",
+  backdated_bill: "Back-dated offline bill",
 };
 
 /** Messages for the hints the approval RPCs raise. */
@@ -92,6 +114,10 @@ export const APPROVAL_HINT_MESSAGES: Record<string, string> = {
   approval_expired: "The manager's approval has run out (10 minutes). Ask again.",
   day_locked: "This day has been closed. A manager has to approve this.",
   not_approver: "Only people who can approve need a PIN. Give their role \"Approve with a PIN\" first.",
+  request_closed: "This request has already been answered or withdrawn.",
+  request_expired: "This request has run out (15 minutes). The cashier can ask again.",
+  no_approver: "Nobody at this outlet can approve this. The owner can give a manager the \"Approve with a PIN\" permission.",
+  too_many: "Too many requests. Wait a few minutes and try again.",
 };
 
 /** What the grant RPC answers when it does not approve, in words for the PIN pad. */

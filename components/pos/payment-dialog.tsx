@@ -20,6 +20,7 @@ import { KhataCreditNote } from "@/components/khata/khata-credit-note";
 import { Kbd } from "./shortcut-legend";
 import { ExtraTenders } from "@/components/trade/extra-tenders";
 import { cashLimitWarning } from "@/lib/trade/money";
+import { PaymentWaiting } from "@/components/controls/payment-waiting";
 
 const MODES: Array<{ mode: PaymentMode; label: string; reference?: string }> = [
   { mode: "cash", label: "Cash" },
@@ -121,6 +122,7 @@ function PaymentForm({
   onRefreshCatalog,
   amountPaise,
   submitLabel,
+  outletId,
 }: {
   cart: CartState;
   summary: CartSummary;
@@ -133,6 +135,8 @@ function PaymentForm({
   /** What to collect when it is not the bill total (an exchange: the bill less the credit note). */
   amountPaise?: number;
   submitLabel?: string;
+  /** Wave 2: "UPI / card still waiting?" records the try (lib/controls). */
+  outletId?: string;
 }) {
   const total = amountPaise ?? summary.totals.totalPaise;
   const customer = cart.customer;
@@ -408,6 +412,16 @@ function PaymentForm({
 
           <div className="flex flex-row gap-3 md:w-40 md:flex-col">
             {settings.upiId ? <UpiQr uri={upiUri} /> : null}
+            {outletId && online && (upiPaise > 0 || paiseOf("card") > 0) ? (
+              <PaymentWaiting
+                outletId={outletId}
+                clientRef={cart.clientUuid}
+                tries={[
+                  ...(upiPaise > 0 ? [{ mode: "upi" as const, amountPaise: upiPaise }] : []),
+                  ...(paiseOf("card") > 0 ? [{ mode: "card" as const, amountPaise: paiseOf("card") }] : []),
+                ]}
+              />
+            ) : null}
             <div className="grid min-w-0 flex-1 content-start gap-1.5">
               <label htmlFor="pos-tendered" className="text-sm font-medium">
                 Cash received
@@ -560,6 +574,7 @@ export function PaymentDialog({
   amountPaise?: number;
   submitLabel?: string;
   description?: string;
+  outletId?: string;
 }) {
   const { description, ...formProps } = form;
   return (

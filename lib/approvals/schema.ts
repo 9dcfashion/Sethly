@@ -27,6 +27,12 @@ export const listApproversSchema = z.object({
   percent: z.number().min(0).max(100).nullish(),
 });
 
+export const approvalLineSchema = z.object({
+  key: z.string().trim().min(1).max(80),
+  label: z.string().trim().max(120),
+  amount_paise: z.number().int().min(0).max(99_999_999_999),
+});
+
 export const grantApprovalSchema = z.object({
   outlet_id: uuid,
   approver_id: uuid,
@@ -39,6 +45,11 @@ export const grantApprovalSchema = z.object({
   document_id: uuidOptional,
   document_ref: z.string().trim().max(80).nullish(),
   document_label: z.string().trim().max(200).nullish(),
+  /** The device the PIN is typed on (lib/controls/device.ts), for the borrowed-PIN check. */
+  device_key: z.string().trim().min(8).max(80).nullish(),
+  device_label: z.string().trim().max(80).nullish(),
+  /** A discount: the bill's lines (kept with the approval). */
+  lines: z.array(approvalLineSchema).max(200).nullish(),
 });
 
 export const approvalId = uuid;
@@ -67,4 +78,6 @@ export const controlSettingsSchema = z.object({
   free_reprints: z.coerce.number().int().min(0, "0 or more").max(20, "At most 20"),
   variance_reason_rupees: z.coerce.number().min(0, "0 or more").max(100000, "Too large"),
   lock_closed_days: z.boolean(),
+  /** Wave 2: offline bills older than this need a manager's OK. */
+  offline_backdate_hours: z.coerce.number().int().min(1, "At least 1 hour").max(720, "At most 720 hours").optional(),
 });

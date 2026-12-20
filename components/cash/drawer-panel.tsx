@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, Clock, Printer, ReceiptText, ShieldCheck, Undo2, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Bike, ChevronDown, Clock, Printer, ReceiptText, ShieldCheck, Undo2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { Field, MoneyInput } from "@/components/shared/field";
@@ -17,8 +17,8 @@ import {
   recordCashMovementAction,
   voidCashMovementAction,
 } from "@/lib/cash/actions";
-import { PAID_OUT_CATEGORIES, PAYMENT_MODE_WORDS, PICKUP_CATEGORIES, entryHref, needsReason, sourceLabel, variance } from "@/lib/cash/drawer";
-import type { CashMovement, DrawerDay, DrawerEntry, ShiftReport } from "@/lib/cash/types";
+import { OUT_KIND_WORDS, PAID_OUT_CATEGORIES, PAYMENT_MODE_WORDS, PICKUP_CATEGORIES, entryHref, needsReason, sourceLabel, variance } from "@/lib/cash/drawer";
+import type { CashMovement, DrawerDay, DrawerEntry, DrawerModes, ShiftReport } from "@/lib/cash/types";
 import { formatINR, rupeesToPaise } from "@/lib/money";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { cn } from "@/lib/utils";
@@ -99,7 +99,7 @@ export function DrawerPanel({ outletId, date, isToday, day, canApprove, canFixMo
       </div>
 
       {live ? (
-        <div className="mb-4 grid grid-cols-3 gap-2">
+        <div className={cn("mb-4 grid gap-2", (day.riders?.length ?? 0) > 0 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
           <Button variant="outline" className="h-auto min-h-12 flex-col gap-0.5 py-2 text-xs" onClick={() => setDialog({ kind: "move", move: "paid_out" })}>
             <ArrowUpFromLine className="size-4" aria-hidden />
             Paid out
@@ -112,10 +112,17 @@ export function DrawerPanel({ outletId, date, isToday, day, canApprove, canFixMo
             <ArrowDownToLine className="size-4" aria-hidden />
             Cash put in
           </Button>
+          {(day.riders?.length ?? 0) > 0 ? (
+            <Button variant="outline" className="h-auto min-h-12 flex-col gap-0.5 py-2 text-xs" onClick={() => setDialog({ kind: "move", move: "rider_float" })}>
+              <Bike className="size-4" aria-hidden />
+              Float to rider
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
       <DrawerBreakdown day={day} canFix={canFixMode} onFix={(entry) => setDialog({ kind: "fix", entry })} />
+      <MoneyByMode modes={day.modes} />
 
       {day.movements.length > 0 ? (
         <div className="mt-4">
@@ -126,8 +133,14 @@ export function DrawerPanel({ outletId, date, isToday, day, canApprove, canFixMo
                 <span className="tabular w-16 shrink-0 text-xs text-muted-foreground">{time(m.created_at)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">
-                    {m.kind === "paid_out" ? "Paid out" : m.kind === "pickup" ? `Taken by ${m.taken_by_name ?? "owner"}` : "Put in"}
-                    {m.category ? ` · ${m.category}` : ""}
+                    {m.kind === "paid_out"
+                      ? "Paid out"
+                      : m.kind === "pickup"
+                        ? `Taken by ${m.taken_by_name ?? "owner"}`
+                        : m.kind === "rider_float"
+                          ? `Float to ${m.rider_name ?? "rider"}`
+                          : "Put in"}
+                    {m.category && m.kind !== "rider_float" ? ` · ${m.category}` : ""}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
                     {[m.note, m.by_name ? `by ${m.by_name}` : null, m.approved_by_name ? `PIN: ${m.approved_by_name}` : null, m.voided ? `taken back: ${m.void_reason}` : null]
@@ -188,6 +201,7 @@ export function DrawerPanel({ outletId, date, isToday, day, canApprove, canFixMo
         onClose={close}
         outletId={outletId}
         canApprove={canApprove}
+        riders={day.riders ?? []}
       />
       <CloseShiftDialog
         shift={dialog?.kind === "close" ? dialog.shift : null}
@@ -279,6 +293,80 @@ export function DrawerBreakdown({
   );
 }
 
+/**
+ * Every rupee in and out by mode, once: money in (bills, khata, advances), tips, late
+ * payments and what went back, refunds / supplier payments / paid-outs, and the net. Only
+ * shown when there is more than plain bill money (wave 2).
+ */
+function MoneyByMode({ modes }: { modes: DrawerModes }) {
+  const out = modes.out ?? [];
+  const tips = modes.tips ?? [];
+  const late = modes.late_payments;
+  const checks = modes.checks;
+  const extra = out.length > 0 || tips.length > 0 || (late?.in_paise ?? 0) > 0 || (checks?.to_verify_paise ?? 0) > 0 || (checks?.not_received_paise ?? 0) > 0;
+  if (!extra) return null;
+  const word = (m: string) => PAYMENT_MODE_WORDS[m] ?? m;
+  return (
+    <details className="mt-4 rounded-xl border px-3 py-2 text-sm">
+      <summary className="cursor-pointer font-semibold">Money in and out by mode</summary>
+      <dl className="mt-2 grid gap-1">
+        {modes.modes.map((m) => (
+          <div key={`in-${m.mode}`} className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">In · {word(m.mode)}</dt>
+            <dd className="tabular">{formatINR(m.amount_paise)}</dd>
+          </div>
+        ))}
+        {tips.map((t) => (
+          <div key={`tip-${t.mode}`} className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">Tips · {word(t.mode)}</dt>
+            <dd className="tabular">{formatINR(t.amount_paise)}</dd>
+          </div>
+        ))}
+        {late && late.in_paise > 0 ? (
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">Late payments (not sales)</dt>
+            <dd className="tabular">
+              {formatINR(late.in_paise)}
+              {late.refunded_paise > 0 ? ` · ${formatINR(late.refunded_paise)} given back` : ""}
+              {late.open_paise > 0 ? ` · ${formatINR(late.open_paise)} still to give back` : ""}
+            </dd>
+          </div>
+        ) : null}
+        {out.map((o) => (
+          <div key={`out-${o.mode}-${o.kind}`} className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">
+              Out · {OUT_KIND_WORDS[o.kind] ?? o.kind} · {word(o.mode)}
+            </dt>
+            <dd className="tabular">− {formatINR(o.amount_paise)}</dd>
+          </div>
+        ))}
+        {checks && checks.to_verify_paise > 0 ? (
+          <div className="flex justify-between gap-3 text-amber-800">
+            <dt>UPI taken offline, still to verify ({checks.to_verify_count})</dt>
+            <dd className="tabular">{formatINR(checks.to_verify_paise)}</dd>
+          </div>
+        ) : null}
+        {checks && checks.not_received_paise > 0 ? (
+          <div className="flex justify-between gap-3 text-red-700">
+            <dt>UPI never received (left out above)</dt>
+            <dd className="tabular">{formatINR(checks.not_received_paise)}</dd>
+          </div>
+        ) : null}
+        {(modes.net ?? []).length > 0 ? (
+          <div className="mt-1 border-t pt-1.5">
+            {(modes.net ?? []).map((n) => (
+              <div key={`net-${n.mode}`} className="flex justify-between gap-3 font-medium">
+                <dt>Net · {word(n.mode)}</dt>
+                <dd className="tabular">{signed(n.amount_paise)}</dd>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </dl>
+    </details>
+  );
+}
+
 function useRun() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -359,9 +447,30 @@ const MOVE_TEXT: Record<MoveKind, { title: string; description: string; button: 
   paid_out: { title: "Paid out of the drawer", description: "Milk, porter, a small supplier bill: cash that left the drawer.", button: "Save paid out" },
   pickup: { title: "Owner took cash", description: "Cash taken by the owner or sent to the bank. The person taking it confirms with their PIN.", button: "Save" },
   cash_in: { title: "Cash put in", description: "Change or cash added to the drawer.", button: "Save" },
+  rider_float: {
+    title: "Float to a rider",
+    description: "Change a rider takes out for cash-on-delivery. It comes back at his hand-over, so the drawer stays right while he is out.",
+    button: "Save float",
+  },
 };
 
-function CashMoveDialog({ open, kind, onClose, outletId, canApprove }: { open: boolean; kind: MoveKind; onClose: () => void; outletId: string; canApprove: boolean }) {
+type Rider = { id: string; name: string; float_paise: number };
+
+function CashMoveDialog({
+  open,
+  kind,
+  onClose,
+  outletId,
+  canApprove,
+  riders,
+}: {
+  open: boolean;
+  kind: MoveKind;
+  onClose: () => void;
+  outletId: string;
+  canApprove: boolean;
+  riders: Rider[];
+}) {
   const t = MOVE_TEXT[kind];
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -370,14 +479,27 @@ function CashMoveDialog({ open, kind, onClose, outletId, canApprove }: { open: b
           <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription>{t.description}</DialogDescription>
         </DialogHeader>
-        {open ? <CashMoveForm kind={kind} outletId={outletId} canApprove={canApprove} onDone={onClose} /> : null}
+        {open ? <CashMoveForm kind={kind} outletId={outletId} canApprove={canApprove} riders={riders} onDone={onClose} /> : null}
       </DialogContent>
     </Dialog>
   );
 }
 
-function CashMoveForm({ kind, outletId, canApprove, onDone }: { kind: MoveKind; outletId: string; canApprove: boolean; onDone: () => void }) {
-  const [amount, setAmount] = useState("");
+function CashMoveForm({
+  kind,
+  outletId,
+  canApprove,
+  riders,
+  onDone,
+}: {
+  kind: MoveKind;
+  outletId: string;
+  canApprove: boolean;
+  riders: Rider[];
+  onDone: () => void;
+}) {
+  const [riderId, setRiderId] = useState<string | null>(riders.length === 1 ? riders[0].id : null);
+  const [amount, setAmount] = useState(kind === "rider_float" && riders.length === 1 && riders[0].float_paise > 0 ? String(riders[0].float_paise / 100) : "");
   const [category, setCategory] = useState<string>(kind === "pickup" ? PICKUP_CATEGORIES[0] : "");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -389,6 +511,7 @@ function CashMoveForm({ kind, outletId, canApprove, onDone }: { kind: MoveKind; 
   async function save() {
     if (paise === null || paise <= 0) return setError("Enter the amount");
     if (kind === "paid_out" && !category && !note.trim()) return setError("Pick what it was paid for");
+    if (kind === "rider_float" && !riderId) return setError("Pick the rider");
     let approvalId: string | null = null;
     if (kind === "pickup" && !canApprove) {
       const granted = await approval.request("cash_pickup", {
@@ -406,9 +529,10 @@ function CashMoveForm({ kind, outletId, canApprove, onDone }: { kind: MoveKind; 
           outlet_id: outletId,
           kind,
           amount_paise: paise,
-          category: category || null,
+          category: kind === "rider_float" ? null : category || null,
           note: note.trim() || null,
           approval_id: approvalId,
+          rider_id: kind === "rider_float" ? riderId : null,
         }),
       `${formatINR(paise)} saved`,
     );
@@ -436,6 +560,26 @@ function CashMoveForm({ kind, outletId, canApprove, onDone }: { kind: MoveKind; 
           className="h-12 text-lg"
         />
       </Field>
+      {kind === "rider_float" ? (
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Rider">
+          {riders.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              role="radio"
+              aria-checked={riderId === r.id}
+              onClick={() => {
+                setRiderId(r.id);
+                if (!amount && r.float_paise > 0) setAmount(String(r.float_paise / 100));
+                setError(null);
+              }}
+              className={cn("min-h-10 rounded-full border px-3 text-sm", riderId === r.id ? "border-navy bg-navy text-white" : "bg-background hover:bg-muted")}
+            >
+              {r.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {categories.length > 0 ? (
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="What for">
           {categories.map((c) => (

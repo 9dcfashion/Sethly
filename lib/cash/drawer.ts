@@ -58,6 +58,18 @@ export const SOURCE_LABELS: Record<string, string> = {
   supplier_payment: "Paid to suppliers",
   gift_voucher: "Gift vouchers sold for cash",
   rider_difference: "Rider hand-overs: cash short / extra",
+  rider_float: "Float handed to riders",
+  rider_float_back: "Float brought back by riders",
+  excess_refund: "Late payments given back in cash",
+};
+
+/** Money going out, by kind (drawer_modes "out"). */
+export const OUT_KIND_WORDS: Record<string, string> = {
+  refund: "Refunds on returns",
+  advance_refund: "Advances given back",
+  supplier: "Paid to suppliers",
+  paid_out: "Paid out of the drawer",
+  late_payment_refund: "Late payments given back",
 };
 
 /** Where a drawer line opens: its bill, khata receipt or advance voucher. */
@@ -66,7 +78,7 @@ export function entryHref(entry: { source: string; ref_id: string; invoice_id: s
   if (entry.source === "advance_receipt" || entry.source === "refund_voucher") return `/app/preorders/vouchers/${entry.ref_id}/print`;
   if (entry.source === "supplier_payment") return "/app/vendors/dues";
   if (entry.source === "gift_voucher") return `/app/trade/vouchers/${entry.ref_id}`;
-  if (entry.source === "rider_difference") return "/app/orders/riders";
+  if (entry.source === "rider_difference" || entry.source === "rider_float_back") return "/app/orders/riders";
   return entry.invoice_id ? `/app/sales/${entry.invoice_id}` : null;
 }
 

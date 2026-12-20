@@ -7,6 +7,7 @@ import { Field, MoneyInput } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { approvedDiscount } from "@/lib/controls/types";
 import { discountPercent, percentOf } from "@/lib/gst";
 import { formatINR, rupeesToPaise } from "@/lib/money";
 import { updateOrderDiscountApprovedAction } from "@/lib/approvals/actions";
@@ -98,7 +99,9 @@ function DiscountForm({
       } It covers every bill of this order.`,
     });
     if (!granted) return;
-    run(() => updateOrderDiscountApprovedAction({ order_id: orderId, discount: next, approval_id: granted.id }), {
+    // From the owner's phone she may approve less than asked.
+    const approved = approvedDiscount(next, Math.min(100, Math.ceil(asPercent * 100) / 100), granted);
+    run(() => updateOrderDiscountApprovedAction({ order_id: orderId, discount: approved, approval_id: granted.id }), {
       success: `Discount approved by ${granted.approverName}`,
       onSuccess: onDone,
       onError: (message) => setError(message),
