@@ -228,6 +228,11 @@ describe("customer from the pay screen", () => {
     expect(cart.customer).toMatchObject({ id: null, name: "Ramesh", phone: "+919876543210" });
   });
 
+  it("a saved customer with a GSTIN turns the bill into B2B; one without leaves it B2C", () => {
+    expect(attachCustomerRecord(emptyCart(UUID), { ...record, gstin: "27AAPFU0939F1ZV" }).supplyType).toBe("b2b");
+    expect(attachCustomerRecord(emptyCart(UUID), record).supplyType).toBe("b2c");
+  });
+
   it("a number cleared again leaves no customer at all", () => {
     expect(patchCustomer(emptyCart(UUID), { phone: "" }).customer).toBeNull();
   });
