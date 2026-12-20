@@ -14,6 +14,14 @@ import { loadCount } from "@/lib/stock-count/queries";
 import { cn } from "@/lib/utils";
 import { uuid } from "@/lib/validation/common";
 
+/** "5 BOX of 12 + 3" or "150 + 26.150 − 0.150": how the row was counted. */
+function countedAs(d: Record<string, string | number> | null | undefined): string | null {
+  if (!d) return null;
+  if (d.pack_unit) return `${d.packs} ${d.pack_unit} of ${d.factor} + ${d.pieces}`;
+  if (d.gross !== undefined) return `${d.full} + ${d.gross} on scale − ${d.tare}`;
+  return null;
+}
+
 export const metadata = { title: "Stock count" };
 
 export default async function StockCountPage({ params }: { params: Promise<{ id: string }> }) {
@@ -106,7 +114,12 @@ export default async function StockCountPage({ params }: { params: Promise<{ id:
                     </Link>
                   </td>
                   <td className="tabular px-3 py-2 text-right">{formatQty(l.system_qty)} {unit}</td>
-                  <td className="tabular px-3 py-2 text-right font-medium">{formatQty(l.counted_qty)} {unit}</td>
+                  <td className="tabular px-3 py-2 text-right font-medium">
+                    {formatQty(l.counted_qty)} {unit}
+                    {countedAs(l.count_detail) ? <span className="block text-xs font-normal text-muted-foreground">{countedAs(l.count_detail)}</span> : null}
+                    {Number(l.damaged_qty ?? 0) > 0 ? <span className="block text-xs font-normal text-[#b85f00]">+ {formatQty(l.damaged_qty)} to Damaged</span> : null}
+                    {Number(l.expired_qty ?? 0) > 0 ? <span className="block text-xs font-normal text-[#b85f00]">+ {formatQty(l.expired_qty)} to Expired</span> : null}
+                  </td>
                   <td className={cn("tabular px-3 py-2 text-right", v.isNegative() ? "text-red-700" : v.isZero() ? "text-muted-foreground" : "text-emerald-700")}>
                     {formatVariance(v)}
                   </td>

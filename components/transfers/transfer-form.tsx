@@ -3,15 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDownUp, ArrowRight, Loader2, PackageSearch, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { Field, NativeSelect } from "@/components/shared/field";
+import { Field, MoneyInput, NativeSelect } from "@/components/shared/field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { newClientUuid } from "@/lib/pos/uuid";
-import { postTransferAction, searchTransferProductsAction, transferStockAction } from "@/lib/transfers/actions";
+import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
+import { dispatchTransferAction, searchTransferProductsAction, sendTransferInvoiceAction, transferStockAction } from "@/lib/transfers/actions";
 import { checkLine, itemsLabel, qtyWithUnit, stockAfter } from "@/lib/transfers/format";
-import { postTransferSchema, TRANSFER_MAX_LINES } from "@/lib/transfers/schema";
+import { consignmentValuePaise, EWAY_LIMIT_PAISE, transferDocKind, transferPricePaise } from "@/lib/transfers/pricing";
+import { dispatchTransferSchema, TRANSFER_MAX_LINES } from "@/lib/transfers/schema";
 import type { TransferDraftLine, TransferProductOption } from "@/lib/transfers/types";
 import { useAction } from "@/lib/use-action";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
@@ -30,6 +32,21 @@ interface Line {
   sku: string | null;
   unit_code: string;
   quantity: string;
+  /** Tax-invoice transfer: price per unit before GST, typed in rupees (prefilled cost + markup). */
+  rate: string;
+  gst_rate: number;
+}
+
+/** The transfer price box: cost + markup, in rupees ("" when the cost is unknown). */
+function priceText(costPaise: number | null | undefined, markupPercent: number): string {
+  const p = transferPricePaise(costPaise, markupPercent);
+  return p === null ? "" : paiseToRupees(p);
+}
+
+function daysBefore(day: string, days: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
 }
 
 /** Stock is remembered per "outlet:product", so a slow reply is never shown against the wrong outlet. */
@@ -46,6 +63,8 @@ export function TransferForm({
   defaultToId,
   initialLines,
   allowNegative,
+  markupPercent = 10,
+  today,
 }: {
   /** Active outlets the user can work with (at least two). */
   outlets: OutletOption[];
@@ -55,18 +74,33 @@ export function TransferForm({
   initialLines: TransferDraftLine[];
   /** businesses.allow_negative_stock: when false the database refuses more than the source has. */
   allowNegative: boolean;
+  /** Default transfer price = cost + this % (stock settings). */
+  markupPercent?: number;
+  /** Today (IST), YYYY-MM-DD: a challan may be dated up to 7 days back. */
+  today: string;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
   const [fromId, setFromId] = useState(defaultFromId);
   const [toId, setToId] = useState(defaultToId);
   const [lines, setLines] = useState<Line[]>(() =>
-    initialLines.map((l) => ({ id: l.product.id, name: l.product.name, sku: l.product.sku, unit_code: l.product.unit_code, quantity: l.quantity })),
+    initialLines.map((l) => ({
+      id: l.product.id,
+      name: l.product.name,
+      sku: l.product.sku,
+      unit_code: l.product.unit_code,
+      quantity: l.quantity,
+      rate: priceText(l.product.cost_paise, markupPercent),
+      gst_rate: l.product.gst_rate ?? 0,
+    })),
   );
   const [stock, setStock] = useState<Record<string, string>>(() =>
     Object.fromEntries(initialLines.map((l) => [stockKey(defaultFromId, l.product.id), l.product.stock])),
   );
   const [note, setNote] = useState("");
+  const [vehicle, setVehicle] = useState("");
+  const [sentOn, setSentOn] = useState(today);
+  const [receivedNow, setReceivedNow] = useState(false);
   // One request id per transfer, made on the first tap of "Move stock": a double
   // tap or a retry after a lost reply returns the transfer already made. It lives
   // in a ref (not a server prop) because browser Back re-shows this page from the
@@ -82,8 +116,12 @@ export function TransferForm({
   // Two GSTINs are two "distinct persons": the goods are a taxable supply even with no payment.
   const fromGstin = outlets.find((o) => o.id === fromId)?.gstin ?? null;
   const toGstin = outlets.find((o) => o.id === toId)?.gstin ?? null;
-  const otherGstin = !!fromGstin && !!toGstin && fromGstin !== toGstin;
+  const otherGstin = transferDocKind(fromGstin, toGstin) === "tax_invoice";
   const taxKind = fromGstin && toGstin && fromGstin.slice(0, 2) === toGstin.slice(0, 2) ? "CGST + SGST" : "IGST";
+  const priced = lines.map((l) => ({ quantity: Number(l.quantity) || 0, ratePaise: rupeesToPaise(l.rate) ?? 0, gstRate: l.gst_rate }));
+  const taxablePaise = priced.reduce((a, l) => a + Math.round(l.quantity * l.ratePaise), 0);
+  const gstPaise = priced.reduce((a, l) => a + Math.round((Math.round(l.quantity * l.ratePaise) * l.gstRate) / 100), 0);
+  const consignment = consignmentValuePaise(priced);
 
   async function loadStock(outletId: string, productIds: string[]) {
     if (productIds.length === 0) return;
@@ -125,7 +163,15 @@ export function TransferForm({
     }
     setLines((current) => [
       ...current,
-      { id: product.id, name: product.name, sku: product.sku, unit_code: product.unit_code, quantity: "" },
+      {
+        id: product.id,
+        name: product.name,
+        sku: product.sku,
+        unit_code: product.unit_code,
+        quantity: "",
+        rate: priceText(product.cost_paise, markupPercent),
+        gst_rate: product.gst_rate ?? 0,
+      },
     ]);
     setFocusId(product.id);
     setErrors((e) => ({ ...e, items: "" }));
@@ -133,6 +179,10 @@ export function TransferForm({
 
   function setQuantity(id: string, quantity: string) {
     setLines((current) => current.map((l) => (l.id === id ? { ...l, quantity } : l)));
+  }
+
+  function setRate(id: string, rate: string) {
+    setLines((current) => current.map((l) => (l.id === id ? { ...l, rate } : l)));
   }
 
   function removeLine(id: string) {
@@ -148,9 +198,46 @@ export function TransferForm({
       from_outlet_id: fromId,
       to_outlet_id: toId,
       note,
+      vehicle_no: vehicle,
+      dispatched_on: sentOn || null,
+      receive_now: receivedNow,
       items: lines.map((l) => ({ product_id: l.id, quantity: l.quantity })),
     };
-    const parsed = postTransferSchema.safeParse(payload);
+    if (otherGstin) {
+      // Another GSTIN: a tax invoice at the transfer price.
+      const missing = lines.findIndex((l) => !(rupeesToPaise(l.rate) ?? 0));
+      if (missing >= 0) {
+        setErrors({ [`items.${missing}.rate`]: "Enter the transfer price" });
+        toast.error(`Enter the transfer price of ${lines[missing].name}`);
+        return;
+      }
+      setErrors({});
+      run(
+        () =>
+          sendTransferInvoiceAction({
+            client_uuid: payload.client_uuid,
+            from_outlet_id: fromId,
+            to_outlet_id: toId,
+            note,
+            vehicle_no: vehicle,
+            items: lines.map((l) => ({ product_id: l.id, quantity: l.quantity, rate_paise: rupeesToPaise(l.rate) ?? 0 })),
+          }),
+        {
+          success: (data) => `Tax invoice ${data.invoiceNumber} made. The goods are on the way to ${toName}.`,
+          onSuccess: (data) => {
+            requestId.current = null;
+            router.push(data.transferId ? `/app/transfers/${data.transferId}` : `/app/sales/${data.invoiceId}`);
+          },
+          onError: (_error, fieldErrors) => {
+            const next: Record<string, string> = {};
+            for (const [key, messages] of Object.entries(fieldErrors ?? {})) if (messages[0]) next[key] = messages[0];
+            setErrors(next);
+          },
+        },
+      );
+      return;
+    }
+    const parsed = dispatchTransferSchema.safeParse(payload);
     if (!parsed.success) {
       const next: Record<string, string> = {};
       for (const issue of parsed.error.issues) next[issue.path.join(".")] ??= issue.message;
@@ -159,8 +246,9 @@ export function TransferForm({
       return;
     }
     setErrors({});
-    run(() => postTransferAction(payload), {
-      success: (data) => `Transfer #${data.transfer_no} done. Stock moved to ${toName}.`,
+    run(() => dispatchTransferAction(payload), {
+      success: (data) =>
+        data.in_transit ? `Challan #${data.transfer_no} made. On the way until ${toName} receives it.` : `Challan #${data.transfer_no} done. Stock is at ${toName}.`,
       onSuccess: (data) => {
         // The next transfer made from this form gets a new request id.
         requestId.current = null;
@@ -241,11 +329,15 @@ export function TransferForm({
         </p>
         {otherGstin ? (
           <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">
-            {toName} bills under another GSTIN (<span className="tabular">{toGstin}</span>). Goods sent there are taxed like a sale: make a tax
-            invoice from {fromName} to {toName} ({taxKind}) and enter it as a
-            purchase at {toName}, instead of this transfer. A transfer only moves the stock, with no tax document.
+            <span className="font-semibold">Tax invoice.</span> {toName} bills under another GSTIN (<span className="tabular">{toGstin}</span>), so
+            this goes on a tax invoice with {taxKind}, at the transfer price (cost + {markupPercent}%, or type the market value). {toName} receives
+            it when it arrives.
           </p>
-        ) : null}
+        ) : (
+          <p className="mt-3 rounded-lg bg-muted/60 px-3 py-2 text-sm" role="status">
+            <span className="font-semibold">Delivery challan.</span> Same GSTIN, so no tax. The stock is on the way until {toName} receives it.
+          </p>
+        )}
       </section>
 
       <section className="rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="items-heading">
@@ -325,9 +417,26 @@ export function TransferForm({
                     />
                     <span className="text-sm text-muted-foreground">{line.unit_code}</span>
                   </div>
-                  {qtyError ? (
+                  {otherGstin ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <label htmlFor={`rate-${line.id}`} className="text-sm text-muted-foreground">
+                        Price per {line.unit_code} (before GST)
+                      </label>
+                      <MoneyInput
+                        id={`rate-${line.id}`}
+                        value={line.rate}
+                        onChange={(e) => setRate(line.id, e.target.value)}
+                        aria-invalid={!!errors[`items.${i}.rate`] || undefined}
+                        className="h-11 w-32 text-right"
+                      />
+                      <span className="tabular text-sm text-muted-foreground">
+                        GST {line.gst_rate}% · {formatINR(Math.round((Number(line.quantity) || 0) * (rupeesToPaise(line.rate) ?? 0)))}
+                      </span>
+                    </div>
+                  ) : null}
+                  {qtyError || errors[`items.${i}.rate`] ? (
                     <p className="mt-1.5 text-xs text-destructive" role="alert">
-                      {qtyError}
+                      {qtyError ?? errors[`items.${i}.rate`]}
                     </p>
                   ) : check ? (
                     <p className={cn("mt-1.5 text-xs", check.kind === "short" ? "text-destructive" : "text-amber-700")}>{check.text}</p>
@@ -339,10 +448,35 @@ export function TransferForm({
         )}
       </section>
 
-      <section className="rounded-xl border bg-card p-4 sm:p-5">
-        <Field label="Note" htmlFor="transfer-note" error={errors.note} hint="Optional. For example: morning dispatch, van number">
+      <section className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 sm:p-5">
+        <Field label="Vehicle no." htmlFor="transfer-vehicle" error={errors.vehicle_no} hint="Optional">
+          <Input id="transfer-vehicle" className="h-11 uppercase" maxLength={20} autoComplete="off" value={vehicle} onChange={(e) => setVehicle(e.target.value)} />
+        </Field>
+        {otherGstin ? null : (
+          <Field label="Sent on" htmlFor="transfer-date" error={errors.dispatched_on} hint="Up to 7 days back, e.g. sent last night">
+            <Input id="transfer-date" type="date" className="h-11" max={today} min={daysBefore(today, 7)} value={sentOn} onChange={(e) => setSentOn(e.target.value)} />
+          </Field>
+        )}
+        <Field label="Note" htmlFor="transfer-note" error={errors.note} hint="Optional" className="sm:col-span-2">
           <Textarea id="transfer-note" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
+        {otherGstin ? (
+          <div className="grid gap-1 text-sm sm:col-span-2" aria-live="polite">
+            <p className="tabular">
+              Value {formatINR(taxablePaise)} + {taxKind} {formatINR(gstPaise)} = <span className="font-semibold">{formatINR(taxablePaise + gstPaise)}</span>
+            </p>
+            {consignment > EWAY_LIMIT_PAISE ? (
+              <p className="font-medium text-[#b85f00]">Over ₹50,000 of taxed goods: make an e-way bill before the van leaves.</p>
+            ) : (
+              <p className="text-muted-foreground">Under ₹50,000 of taxed goods: no e-way bill needed.</p>
+            )}
+          </div>
+        ) : (
+          <label className="flex min-h-11 items-center gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" className="size-5" checked={receivedNow} onChange={(e) => setReceivedNow(e.target.checked)} />
+            {toName} has it already (same building): no receiving step
+          </label>
+        )}
       </section>
 
       <div className="grid gap-2 sm:flex sm:items-center sm:justify-between">
@@ -353,8 +487,8 @@ export function TransferForm({
               ? `${shortCount === 1 ? "1 item needs" : `${shortCount} items need`} more stock than ${fromName} has.`
               : `${itemsLabel(lines.length)} from ${fromName} to ${toName}.`}
         </p>
-        <SubmitButton size="lg" variant="brand" pending={pending} pendingText="Moving stock…" disabled={lines.length === 0}>
-          Move stock
+        <SubmitButton size="lg" variant="brand" pending={pending} pendingText="Sending…" disabled={lines.length === 0}>
+          {otherGstin ? "Make tax invoice and send" : "Send on challan"}
         </SubmitButton>
       </div>
     </form>

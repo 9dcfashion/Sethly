@@ -25,6 +25,8 @@ export function ProductionForm({ outletId, items: initialItems }: { outletId: st
   const { run, pending } = useAction();
   const [items, setItems] = useState(initialItems);
   const [made, setMade] = useState<Record<string, string>>({});
+  // Burnt / wasted while making: ingredients are used for them too (D29).
+  const [wasted, setWasted] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ id: string; name: string; unit_code: string }[]>([]);
@@ -35,7 +37,8 @@ export function ProductionForm({ outletId, items: initialItems }: { outletId: st
   const typed = items.filter((i) => (made[i.id] ?? "").trim() !== "");
   const invalid = typed.filter((i) => !isMadeQuantity(made[i.id]));
   const ready = typed.filter((i) => isMadeQuantity(made[i.id]));
-  const uses = totalIngredientUse(ready.map((i) => ({ recipe: i.recipe, made: made[i.id] })));
+  const madeIncludingWaste = (id: string) => String(Number(made[id] || 0) + (Number(wasted[id] || 0) || 0));
+  const uses = totalIngredientUse(ready.map((i) => ({ recipe: i.recipe, made: madeIncludingWaste(i.id) })));
 
   function setQty(id: string, value: string) {
     setMade((m) => {
@@ -89,12 +92,17 @@ export function ProductionForm({ outletId, items: initialItems }: { outletId: st
           client_uuid: requestId.current,
           outlet_id: outletId,
           note,
-          items: ready.map((i) => ({ product_id: i.id, quantity: made[i.id].trim() })),
+          items: ready.map((i) => ({
+            product_id: i.id,
+            quantity: made[i.id].trim(),
+            ...(Number(wasted[i.id] || 0) > 0 ? { wasted: String(Number(wasted[i.id])) } : {}),
+          })),
         }),
       {
         onSuccess: (r) => {
           requestId.current = null;
           setMade({});
+          setWasted({});
           setNote("");
           toast.success(`Production #${r.entry_no} saved: added to stock`);
           if (r.short.length > 0) {
@@ -174,6 +182,21 @@ export function ProductionForm({ outletId, items: initialItems }: { outletId: st
                   </Button>
                   <span className="w-10 text-sm text-muted-foreground">{unit}</span>
                 </div>
+                {value && !bad ? (
+                  <label className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+                    Burnt / wasted
+                    <Input
+                      value={wasted[item.id] ?? ""}
+                      onChange={(e) => setWasted((w) => ({ ...w, [item.id]: e.target.value.replace(/[^\d.]/g, "") }))}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      placeholder="0"
+                      aria-label={`${item.name}: burnt or wasted while making`}
+                      className="tabular h-10 w-20 text-center"
+                    />
+                    <span>{unit}</span>
+                  </label>
+                ) : null}
               </li>
             );
           })}

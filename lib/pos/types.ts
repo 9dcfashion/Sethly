@@ -10,6 +10,7 @@ import type { SaleInput } from "@/lib/validation/sales";
 import type { GstSlab, OfferApplication, OfferHint, PackUnit, RetailPosData, SlabNote } from "@/lib/retail/types";
 import type { TradePaymentDetails } from "@/lib/trade/sale-schema";
 import type { PosTrade } from "@/lib/trade/pos";
+import type { LineBatch, PosBatch } from "@/lib/batches/till";
 
 /** Everything billing needs to know about a product, online or offline. */
 export interface CatalogProduct {
@@ -54,6 +55,10 @@ export interface CatalogProduct {
   track_serials?: boolean;
   /** A kit / hamper made of other products; `stock` is then how many the components make. */
   is_kit?: boolean;
+  /** Batches with stock at this outlet, for the pharmacy till (lib/batches/till). Optional like the fields above. */
+  batches?: PosBatch[];
+  /** Schedule H medicine: the till asks for the prescription. */
+  requires_prescription?: boolean;
 }
 
 /** A discount typed by the cashier, as an amount or a percentage. */
@@ -110,6 +115,17 @@ export interface CartLine {
   slabFixPaise?: number | null;
   /** Serial-tracked product: one serial (IMEI) per piece, so quantity = serials.length (lib/trade/cart). */
   serials?: string[];
+  // ── Stock extras (lib/pos/stock-lines). Optional, so held bills saved before them still load. ──
+  /** Facts for the server, copied onto the bill line (items[i].meta): batch_id, handover_outlet_id … */
+  meta?: Record<string, unknown>;
+  /** The batch sold (pharmacy till). */
+  batch?: LineBatch | null;
+  /** The line's price before the batch capped it at the batch's MRP. */
+  basePricePaise?: number;
+  /** Handed over at another outlet of the business: the stock leaves there, not here. */
+  fulfil?: { outletId: string; outletName: string } | null;
+  /** Schedule H medicine. */
+  requiresPrescription?: boolean;
 }
 
 /** The customer on the bill. `id` is null for a walk-in whose details were only typed in. */
@@ -142,6 +158,8 @@ export interface CartState {
   offerHints?: OfferHint[];
   /** A manager's PIN approval for a discount above the cashier's limit (this cart only). */
   discountApproval?: CartDiscountApproval | null;
+  /** Facts for the server, copied onto the bill (payload meta), e.g. the prescription (lib/pos/stock-lines). */
+  meta?: Record<string, unknown>;
 }
 
 /** See lib/approvals/types.ts. Lets this cart carry a discount up to `percent`. */

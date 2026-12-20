@@ -85,7 +85,7 @@ export function allocateOldestFirst(bills: readonly OpenBill[], amountPaise: num
   return out;
 }
 
-export type LedgerKind = "bill" | "payment" | "return" | "shortage";
+export type LedgerKind = "bill" | "payment" | "return" | "shortage" | "rate";
 
 export interface LedgerEntry {
   id: string;

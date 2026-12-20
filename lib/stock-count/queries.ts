@@ -22,6 +22,8 @@ export interface CountProduct {
   stock: string;
   /** Purchase price per unit before tax; null when unknown or hidden from this user. */
   costPaise: number | null;
+  /** Box / carton sizes: counted as "5 boxes + 3" (D25). */
+  packs?: Array<{ unitCode: string; factor: number }>;
 }
 
 const CHUNK = 1000;
@@ -71,6 +73,19 @@ export async function loadCountProducts(ctx: Ctx, outletId: string): Promise<{ p
     if (rows.length < CHUNK) break;
     if (from + CHUNK >= COUNT_MAX_PRODUCTS) truncated = true;
   }
+  // Box / carton sizes, so a shelf is counted as cartons + pieces.
+  const { data: packRows } = await ctx.supabase
+    .from("product_units")
+    .select("product_id, unit_code, factor")
+    .eq("business_id", ctx.business.id)
+    .eq("is_active", true)
+    .order("factor", { ascending: false })
+    .limit(5000);
+  const packs = new Map<string, Array<{ unitCode: string; factor: number }>>();
+  for (const u of (packRows ?? []) as Array<{ product_id: string; unit_code: string; factor: number | string }>) {
+    packs.set(u.product_id, [...(packs.get(u.product_id) ?? []), { unitCode: u.unit_code, factor: Number(u.factor) }]);
+  }
+  for (const p of products) if (packs.has(p.id)) p.packs = packs.get(p.id);
   return { products, truncated };
 }
 
@@ -122,6 +137,10 @@ export interface CountDetailLine {
   variance: string;
   reason: string;
   cost_paise: number | null;
+  /** Wave 2 (D25): set aside to the bins, and how it was counted. */
+  damaged_qty?: string;
+  expired_qty?: string;
+  count_detail?: Record<string, string | number> | null;
 }
 
 export interface CountDetail {
@@ -141,7 +160,7 @@ export async function loadCount(ctx: Ctx, id: string): Promise<CountDetail | nul
     .from("stock_counts")
     .select(
       "id, count_no, outlet_id, outlet_name, note, line_count, created_at, created_by, " +
-        "lines:stock_count_items(line_no, product_id, product_name, unit_code, system_qty, counted_qty, variance, reason)",
+        "lines:stock_count_items(line_no, product_id, product_name, unit_code, system_qty, counted_qty, variance, reason, damaged_qty, expired_qty, count_detail)",
     )
     .eq("id", id)
     .eq("business_id", ctx.business.id)
@@ -171,6 +190,9 @@ export async function loadCount(ctx: Ctx, id: string): Promise<CountDetail | nul
       variance: String(l.variance),
       reason: l.reason,
       cost_paise: costs.get(l.product_id) ?? null,
+      damaged_qty: l.damaged_qty === undefined ? undefined : String(l.damaged_qty),
+      expired_qty: l.expired_qty === undefined ? undefined : String(l.expired_qty),
+      count_detail: l.count_detail ?? null,
     })),
   };
 }

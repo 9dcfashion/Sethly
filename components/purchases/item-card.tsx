@@ -44,6 +44,7 @@ export function ItemCard({
   lastRatePaise,
   tracksBatches = false,
   stockUnit,
+  packs,
   showAllErrors = false,
   onRemove,
 }: {
@@ -59,6 +60,8 @@ export function ItemCard({
   tracksBatches?: boolean;
   /** The unit the product's stock is kept in, when known (picked in this session). */
   stockUnit?: string;
+  /** The product's box / pack sizes: buying in one adds factor × quantity to stock. */
+  packs?: Array<{ unit_code: string; factor: number }>;
   /** After a save or "Next" was tried: show every problem, even on fields not visited yet. */
   showAllErrors?: boolean;
   onRemove: () => void;
@@ -86,6 +89,7 @@ export function ItemCard({
     batch: shown(e?.batch_no?.message, t?.batch_no),
     expiry: shown(e?.expiry_date?.message, t?.expiry_date),
     mrp: shown(e?.mrp?.message, t?.mrp),
+    factor: shown(e?.unit_factor?.message, t?.unit_factor),
   };
   const hasError = Object.values(err).some(Boolean);
   const p = `line-${fieldId}`;
@@ -110,8 +114,14 @@ export function ItemCard({
   const expiry = String(line?.expiry_date ?? "").trim();
   // Chemists refuse batches with under 6 months left; an expired one must never go into stock unnoticed.
   const expiryWarning = isExpense ? null : purchaseExpiryWarning(expiry, istDateString());
-  // The stock goes up by the quantity in the product's own unit whatever unit is picked here (D08: "6 BOX" added 6 pieces).
+  // Buy by the box (D08): a line in a pack unit adds quantity × pieces per pack ("6 BOX × 12 = 72 PCS").
   const otherUnit = !isExpense && !!stockUnit && !!unit && unit !== stockUnit;
+  const pack = otherUnit ? packs?.find((x) => x.unit_code === unit) : undefined;
+  const typedFactor = Number(String(line?.unit_factor ?? "").trim() || 0);
+  const factor = pack?.factor ?? (typedFactor > 0 ? typedFactor : null);
+  const qtyNow = Number(String(line?.quantity ?? "").trim() || 0);
+  const piecesIn = factor && qtyNow > 0 ? Math.round((qtyNow - short + free) * factor * 1000) / 1000 : null;
+  const costPerPiece = factor && result && piecesIn && piecesIn > 0 && !free && !short ? Math.round(result.taxablePaise / piecesIn) : null;
   // What one unit really costs once free goods and the short supply are counted.
   const costAfterScheme =
     result && !isExpense && (free > 0 || short > 0)
@@ -124,7 +134,7 @@ export function ItemCard({
     batchNo && !tracksBatches ? `Batch ${batchNo}` : null,
     expiry && !tracksBatches ? `Exp ${expiry}` : null,
     expiryWarning ? (expiryWarning.startsWith("Already") ? "Expired batch" : "Short expiry") : null,
-    otherUnit ? `Unit ${unit}, stock in ${stockUnit}` : null,
+    otherUnit ? (factor ? `${unit} of ${factor} ${stockUnit}` : `Unit ${unit}: how many ${stockUnit} in one?`) : null,
   ].filter(Boolean);
 
   const batchFields = (
@@ -250,13 +260,47 @@ export function ItemCard({
               <Plus className="size-5" aria-hidden />
             </Button>
           </div>
+          {!isExpense && stockUnit && packs?.length ? (
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Bought in">
+              {[{ unit_code: stockUnit, factor: 1 }, ...packs].map((u) => (
+                <button
+                  key={u.unit_code}
+                  type="button"
+                  aria-pressed={unit === u.unit_code}
+                  className={cn(
+                    "min-h-10 rounded-full border px-3 text-sm font-medium",
+                    unit === u.unit_code ? "border-primary bg-primary text-primary-foreground" : "bg-background",
+                  )}
+                  onClick={() => form.setValue(`lines.${index}.unit_code`, u.unit_code, { shouldDirty: true })}
+                >
+                  {u.factor === 1 ? `In ${u.unit_code}` : `In ${u.unit_code} of ${u.factor}`}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {err.quantity ? (
             <FieldError message={err.quantity} />
-          ) : otherUnit ? (
-            <p className="mt-1 text-sm font-medium text-[#b85f00]" role="status">
-              Stock is kept in {stockUnit}: {String(line?.quantity ?? "").trim() || "this"} here adds that many {stockUnit} and the rate becomes the
-              cost of one {stockUnit}. Type the quantity and rate in {stockUnit} (6 boxes of 12 = 72).
+          ) : otherUnit && factor ? (
+            <p className="mt-1 text-sm font-medium text-[#0b6b3a]" role="status">
+              {piecesIn !== null ? `${piecesIn} ${stockUnit} go into stock` : `1 ${unit} = ${factor} ${stockUnit}`}
+              {costPerPiece !== null ? ` · ${formatINR(costPerPiece)} per ${stockUnit}` : ""}
             </p>
+          ) : otherUnit ? (
+            <div className="mt-2">
+              <Label htmlFor={`${p}-factor`} className="text-sm font-medium text-[#b85f00]">
+                1 {unit} holds how many {stockUnit}?
+              </Label>
+              <Input
+                id={`${p}-factor`}
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="12"
+                className={cn("mt-1 tabular", big)}
+                aria-invalid={!!err.factor || undefined}
+                {...form.register(`lines.${index}.unit_factor`)}
+              />
+              <FieldError message={err.factor} />
+            </div>
           ) : null}
         </div>
         <div>

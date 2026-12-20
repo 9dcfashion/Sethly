@@ -59,7 +59,7 @@ export default async function DaySheetPage({ searchParams }: { searchParams: Pro
     const [dayRes, afterRes, levelRes, productRes] = await Promise.all([
       ctx.supabase
         .from("stock_movements")
-        .select("product_id, movement_type, quantity_delta")
+        .select("product_id, movement_type, quantity_delta, reason, source_table")
         .eq("business_id", ctx.business.id)
         .eq("outlet_id", outlet.id)
         .in("product_id", productIds)
@@ -101,7 +101,7 @@ export default async function DaySheetPage({ searchParams }: { searchParams: Pro
         <EmptyState icon={CalendarDays} title="Nothing made that day" description="Enter what was made under Made today, and close the day with a stock count." />
       ) : (
         <div className="overflow-x-auto rounded-xl border bg-card">
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="w-full min-w-[900px] text-sm">
             <thead className="border-b bg-muted/50 text-left text-xs text-muted-foreground">
               <tr>
                 <th scope="col" className="px-3 py-2 font-medium">Item</th>
@@ -111,7 +111,10 @@ export default async function DaySheetPage({ searchParams }: { searchParams: Pro
                 <th scope="col" className="px-3 py-2 text-right font-medium">Sold</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">Wasted</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">Staff</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium" title="Counts, transfers, recipe use">Other</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium" title="Sent to or received from your other outlets">Sent / in</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium" title="Used to make something else">Used to make</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium" title="Missing at the stock count">Short at count</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium" title="Returns, count surplus and anything else">Other</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">Closing</th>
               </tr>
             </thead>
@@ -128,7 +131,10 @@ export default async function DaySheetPage({ searchParams }: { searchParams: Pro
                   <Cell value={r.sold} />
                   <Cell value={r.wasted} tone="red" />
                   <Cell value={r.staff} tone="red" />
-                  <Cell value={r.other} />
+                  <Cell value={r.moved} />
+                  <Cell value={r.used} />
+                  <Cell value={r.short} tone="red" />
+                  <Cell value={r.rest} />
                   <td className="tabular px-3 py-2 text-right font-semibold">{formatQty(r.closing.toString())}</td>
                 </tr>
               ))}

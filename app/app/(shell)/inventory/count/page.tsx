@@ -31,6 +31,12 @@ export default async function CountStockPage({ searchParams }: { searchParams: P
     ctx.supabase.from("product_categories").select("id, name").eq("business_id", ctx.business.id).order("name"),
   ]);
   const categories = (categoryRows.data ?? []) as { id: string; name: string }[];
+  // Recount above this % and the write-off that needs the owner or a manager's PIN (Settings → Stock).
+  const { data: settings } = await ctx.supabase
+    .from("stock_settings")
+    .select("recount_percent, count_approval_paise")
+    .eq("business_id", ctx.business.id)
+    .maybeSingle<{ recount_percent: number | string; count_approval_paise: number | null }>();
 
   return (
     <>
@@ -45,6 +51,9 @@ export default async function CountStockPage({ searchParams }: { searchParams: P
               <Link href="/app/inventory/counts">
                 <History aria-hidden /> Past counts
               </Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href={`/app/inventory/bins${outlet.id !== ctx.outlet?.id ? `?outlet=${outlet.id}` : ""}`}>Damaged and expired</Link>
             </Button>
           </>
         }
@@ -65,6 +74,9 @@ export default async function CountStockPage({ searchParams }: { searchParams: P
           madeToday={madeToday}
           showCost={ctx.can("products.view_cost")}
           truncated={truncated}
+          recountPercent={settings ? Number(settings.recount_percent) : 5}
+          approvalPaise={settings ? (settings.count_approval_paise === null ? null : Number(settings.count_approval_paise)) : 100_00}
+          isOwner={ctx.role.system_key === "owner"}
         />
       )}
     </>

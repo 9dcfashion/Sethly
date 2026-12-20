@@ -10,6 +10,7 @@ import type { CartLine, CartState, Discount, PosContext } from "@/lib/pos/types"
 import { unitShort } from "@/lib/recipes/units";
 import { cn } from "@/lib/utils";
 import { RetailLineInfo } from "@/components/retail/line-retail-info";
+import { StockLineInfo, type StockLineExtras } from "@/components/batches/stock-line-info";
 import { CommitInput } from "./commit-input";
 
 export const lineElementId = (key: string) => `pos-line-${key}`;
@@ -23,6 +24,8 @@ export interface CartLineHandlers {
   onRemove: (key: string) => void;
   onInvalid: (message: string) => void;
   focusSearch: () => void;
+  /** Batch, other outlets' stock, prescription (components/batches/use-pos-stock). */
+  stock?: StockLineExtras;
 }
 
 /** "50" → ₹50, "5%" → 5 percent, "" → no discount. Null when it is not a number. */
@@ -173,6 +176,7 @@ function Line({
           </div>
           {/* Retail: offer, clothing-slab rate, container weight. */}
           <RetailLineInfo line={line} canDiscount={ctx.canDiscount} onSetDiscount={(d) => handlers.onSetDiscount(key, d)} />
+          <StockLineInfo line={line} extras={handlers.stock} short={overStock} />
         </div>
         <button
           type="button"

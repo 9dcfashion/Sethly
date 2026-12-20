@@ -184,6 +184,8 @@ function PurchaseFlow(
   const [batchTracked, setBatchTracked] = useState<Record<string, boolean>>({});
   // The unit each product's stock is kept in: a line in another unit still adds its quantity in this one.
   const [stockUnits, setStockUnits] = useState<Record<string, string>>({});
+  // Box / pack sizes per product: "6 BOX" adds 6 × 12 pieces (D08).
+  const [stockPacks, setStockPacks] = useState<Record<string, Array<{ unit_code: string; factor: number }>>>({});
   // Set once the user asks to move on or save: from then on every item problem is shown, even on
   // fields not visited yet. Before that, a line just added does not turn red before anything is typed.
   const [checkedItems, setCheckedItems] = useState(false);
@@ -264,6 +266,7 @@ function PurchaseFlow(
     setLastRates((rates) => ({ ...rates, [product.id]: product.cost_paise }));
     if (product.track_batches) setBatchTracked((known) => ({ ...known, [product.id]: true }));
     setStockUnits((known) => ({ ...known, [product.id]: product.unit_code }));
+    if (product.packs?.length) setStockPacks((known) => ({ ...known, [product.id]: product.packs! }));
     const current = form.getValues("lines");
     // A line that already has its batch number is one batch: picking the item again starts the next batch's line (D09: B1 and B2 on one bill).
     const index = current.map((l) => l.product_id).lastIndexOf(product.id);
@@ -621,6 +624,7 @@ function PurchaseFlow(
                       lastRatePaise={lines?.[i]?.product_id ? (lastRates[String(lines[i].product_id)] ?? null) : null}
                       tracksBatches={!!lines?.[i]?.product_id && !!batchTracked[String(lines[i].product_id)]}
                       stockUnit={lines?.[i]?.product_id ? stockUnits[String(lines[i].product_id)] : undefined}
+                      packs={lines?.[i]?.product_id ? stockPacks[String(lines[i].product_id)] : undefined}
                       showAllErrors={checkedItems}
                       onRemove={() => removeLine(i)}
                     />

@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { Ban, Printer, ReceiptText } from "lucide-react";
-import { Field } from "@/components/shared/field";
+import { Field, MoneyInput } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cancelPurchaseReturnAction, matchPurchaseReturnAction } from "@/lib/purchase-returns/actions";
+import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { useAction } from "@/lib/use-action";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 
@@ -18,14 +19,21 @@ export function PrintButton() {
   );
 }
 
-/** The supplier's credit note arrived: note its number and date. That closes the claim. */
-export function MatchCreditNoteDialog({ returnId, today }: { returnId: string; today: string }) {
+/**
+ * The supplier's credit note arrived: note its number and date. That closes the claim. Its amount is
+ * pre-filled with ours; when the supplier rounded it (₹2,000.04 → ₹2,000.00), what is owed follows theirs.
+ */
+export function MatchCreditNoteDialog({ returnId, today, totalPaise }: { returnId: string; today: string; totalPaise?: number }) {
   const router = useRouter();
   const { run, pending } = useAction();
   const [open, setOpen] = useState(false);
   const [no, setNo] = useState("");
   const [date, setDate] = useState(today);
+  const [amount, setAmount] = useState(totalPaise === undefined ? "" : paiseToRupees(totalPaise));
   const [errors, setErrors] = useState<Record<string, string[]>>({});
+  const typed = rupeesToPaise(amount);
+  const diff = totalPaise !== undefined && typed !== null ? typed - totalPaise : 0;
+  const tooFar = Math.abs(diff) > 100;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -42,7 +50,8 @@ export function MatchCreditNoteDialog({ returnId, today }: { returnId: string; t
           className="grid gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            run(() => matchPurchaseReturnAction({ id: returnId, credit_note_no: no, credit_note_date: date }), {
+            const vendorTotal = totalPaise !== undefined && typed !== null && diff !== 0 && !tooFar ? typed : null;
+            run(() => matchPurchaseReturnAction({ id: returnId, credit_note_no: no, credit_note_date: date, vendor_total_paise: vendorTotal }), {
               success: "Credit note noted. The claim is closed.",
               onSuccess: () => {
                 setOpen(false);
@@ -58,8 +67,18 @@ export function MatchCreditNoteDialog({ returnId, today }: { returnId: string; t
           <Field label="Date on it" htmlFor="cn-date" error={errors.credit_note_date?.[0]}>
             <Input id="cn-date" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="h-11" />
           </Field>
+          {totalPaise !== undefined ? (
+            <Field
+              label="Amount on it"
+              htmlFor="cn-amount"
+              error={tooFar ? "More than ₹1 away from this debit note: check the items with the supplier." : errors.vendor_total_paise?.[0]}
+              hint={diff !== 0 && !tooFar ? `Round-off ${diff > 0 ? "+" : "−"}${formatINR(Math.abs(diff))}: what you owe follows the supplier's figure.` : undefined}
+            >
+              <MoneyInput id="cn-amount" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11" />
+            </Field>
+          ) : null}
           <DialogFooter>
-            <Button type="submit" className="h-11" disabled={pending || !no.trim()}>
+            <Button type="submit" className="h-11" disabled={pending || !no.trim() || tooFar}>
               Save
             </Button>
           </DialogFooter>
@@ -70,7 +89,7 @@ export function MatchCreditNoteDialog({ returnId, today }: { returnId: string; t
 }
 
 /** Cancel a debit note with a reason. */
-export function CancelReturnDialog({ returnId, kind }: { returnId: string; kind: "return" | "shortage" }) {
+export function CancelReturnDialog({ returnId, kind }: { returnId: string; kind: "return" | "shortage" | "rate" }) {
   const router = useRouter();
   const { run, pending } = useAction();
   const [open, setOpen] = useState(false);

@@ -14,6 +14,14 @@ export const countLineSchema = z.object({
   reason: z.enum(COUNT_REASONS).default("recount"),
   // When the row was typed; the database ignores anything older than 18 h or in the future.
   counted_at: z.string().max(40).optional(),
+  // Wave 2 (D25): counted but not sellable (to the bins), how it was counted, the first count of a recount.
+  damaged: z.string().trim().regex(/^\d{1,10}(\.\d{1,3})?$/, "Enter the damaged quantity").optional(),
+  expired: z.string().trim().regex(/^\d{1,10}(\.\d{1,3})?$/, "Enter the expired quantity").optional(),
+  detail: z
+    .record(z.string(), z.union([z.string().max(40), z.number()]))
+    .refine((d) => JSON.stringify(d).length <= 500, "Too much detail")
+    .optional(),
+  first_counted: z.string().trim().regex(/^\d{1,10}(\.\d{1,3})?$/).optional(),
 });
 
 export const postCountSchema = z
@@ -21,6 +29,8 @@ export const postCountSchema = z
     client_uuid: uuid,
     outlet_id: z.uuid("Choose the outlet you counted"),
     note: optionalText(300),
+    /** A manager's PIN approval (kind "other") for write-offs above the limit (Settings → Stock). */
+    approval_id: z.uuid().nullish(),
     items: z
       .array(countLineSchema)
       .min(1, "Type the counted quantity for at least one item")

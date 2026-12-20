@@ -18,6 +18,7 @@ export interface DraftPrefillLine {
   hsn_code?: string | null;
   quantity?: string | number | null;
   unit_code?: string | null;
+  unit_factor?: string | number | null;
   rate_paise?: number | null;
   price_includes_tax?: boolean | null;
   discount_paise?: number | null;
@@ -65,6 +66,7 @@ export function prefillLineToForm(line: DraftPrefillLine): PurchaseLineInput {
     hsn_code: line.hsn_code ?? "",
     quantity: line.quantity === null || line.quantity === undefined ? "1" : String(Number(line.quantity)),
     unit_code: line.unit_code ?? "PCS",
+    unit_factor: line.unit_factor === null || line.unit_factor === undefined ? "" : String(Number(line.unit_factor)),
     rate: money(line.rate_paise),
     price_includes_tax: line.price_includes_tax ?? false,
     discount: money(line.discount_paise, true),
@@ -125,6 +127,7 @@ export function billToPrefill(
     hsn_code: string | null;
     quantity: number | string;
     unit_code: string;
+    unit_factor?: number | string | null;
     rate_paise: number;
     price_includes_tax: boolean;
     discount_paise: number;
@@ -156,6 +159,7 @@ export function billToPrefill(
       hsn_code: i.hsn_code,
       quantity: i.quantity,
       unit_code: i.unit_code,
+      unit_factor: i.unit_factor ?? null,
       rate_paise: Number(i.rate_paise),
       price_includes_tax: i.price_includes_tax,
       discount_paise: Number(i.discount_paise),

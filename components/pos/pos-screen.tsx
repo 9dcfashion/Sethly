@@ -24,6 +24,7 @@ import {
   changeQuantity,
   computeCart,
   emptyCart,
+  exceedsStock,
   hasUnsavedWork,
   patchCustomer,
   removeLine,
@@ -59,6 +60,7 @@ import { applyRetailPricing } from "@/lib/retail/pricing";
 import { OfferStrip } from "@/components/retail/line-retail-info";
 import { VariantGridDialog } from "@/components/retail/variant-grid-dialog";
 import { WeighDialog } from "@/components/retail/weigh-dialog";
+import { usePosStock } from "@/components/batches/use-pos-stock";
 import { BillSheet, type BillSheetHandlers } from "./bill-sheet";
 import { BillSummary } from "./bill-summary";
 import { CameraScanner, type ScanOutcome } from "./camera-scanner";
@@ -173,6 +175,14 @@ export function PosScreen({
   const recentIds = parseRecent(recentRaw);
   // Only for a catalog that really came from the server: the offline shell starts empty while the saved one loads.
   const nothingToSell = catalogVersion !== "" && catalog.length === 0 && settings.quickItems.length === 0;
+  // Stock extras: batch picker, "B Vesu has 2 · hand over there", prescription (components/batches).
+  const posStock = usePosStock({
+    cart,
+    setCart: setRawCart,
+    byId: index.byId,
+    ctx,
+    shortProductIds: cart.lines.filter((l) => l.productId && exceedsStock(l)).map((l) => l.productId as string),
+  });
 
   const focusSearch = () => searchRef.current?.focus();
   /**
@@ -359,6 +369,7 @@ export function PosScreen({
     },
     onInvalid: (message) => void toast.error(message),
     focusSearch,
+    stock: posStock.extras,
   };
 
   /** Phone: remove at once and offer Undo, instead of asking "are you sure?". */
@@ -382,6 +393,7 @@ export function PosScreen({
     onSetDiscount: lineHandlers.onSetDiscount,
     onRemove: removeWithUndo,
     onInvalid: lineHandlers.onInvalid,
+    stock: posStock.extras,
   };
 
   function applyBillDiscount(discount: Discount, approval?: CartDiscountApproval): string | null {
@@ -408,6 +420,8 @@ export function PosScreen({
       else if (!desktop && issues[0].lineKey) setBillOpen(true); // show the item with the problem
       return;
     }
+    // Schedule H medicine: note the prescription first, then straight on to pay (components/batches).
+    if (posStock.askPrescriptionFirst(openPay)) return;
     if (desktop) {
       setDialog("pay");
     } else {
@@ -789,6 +803,7 @@ export function PosScreen({
         }
       />
       <CameraScanner open={scanOpen} onOpenChange={setScanOpen} onDetected={addScanned} />
+      {posStock.dialogs}
       <WeighDialog
         product={weighing}
         variant={isDesktop ? "dialog" : "sheet"}

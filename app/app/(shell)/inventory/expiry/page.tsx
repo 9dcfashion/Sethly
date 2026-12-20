@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CalendarClock, Store, Undo2 } from "lucide-react";
 import { WriteOffDialog } from "@/components/batches/write-off-dialog";
+import { BatchPriceDialog } from "@/components/batches/batch-price-dialog";
 import { OutletFilter } from "@/components/inventory/outlet-filter";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterSelect } from "@/components/shared/list-controls";
@@ -77,6 +78,12 @@ export default async function ExpiryPage({ searchParams }: { searchParams: Promi
     .reduce((s, b) => s + (costs.has(b.product_id) ? new Decimal(b.remaining_qty).times(costs.get(b.product_id)!).round().toNumber() : 0), 0);
   const canAdjust = ctx.can("inventory.adjust");
   const canReturn = ctx.can("purchases.post");
+  // Revised MRP per batch after a GST cut (D09).
+  const canPrice = ctx.can("products.manage");
+  const { data: priceRows } = shown.length
+    ? await ctx.supabase.from("stock_batch_prices").select("batch_id, sale_mrp_paise").in("batch_id", shown.map((b) => b.batch_id))
+    : { data: [] };
+  const revised = new Map(((priceRows ?? []) as { batch_id: string; sale_mrp_paise: number }[]).map((r) => [r.batch_id, Number(r.sale_mrp_paise)]));
 
   return (
     <>
@@ -120,6 +127,7 @@ export default async function ExpiryPage({ searchParams }: { searchParams: Promi
                   <p className="text-sm text-muted-foreground">
                     Batch {b.batch_no ?? "–"}
                     {b.mrp_paise !== null ? ` · MRP ${formatINR(b.mrp_paise)}` : ""}
+                    {revised.has(b.batch_id) ? ` · sold at ${formatINR(revised.get(b.batch_id)!)}` : ""}
                     {` · bought ${formatDate(b.received_on)}`}
                   </p>
                 </div>
@@ -142,6 +150,9 @@ export default async function ExpiryPage({ searchParams }: { searchParams: Promi
                   {showCost && cost !== undefined ? <span className="block text-xs text-muted-foreground">{formatINR(new Decimal(b.remaining_qty).times(cost).round().toNumber())}</span> : null}
                 </div>
                 <div className="flex gap-1.5">
+                  {canPrice && b.mrp_paise !== null && state !== "expired" ? (
+                    <BatchPriceDialog batchId={b.batch_id} batchNo={b.batch_no} mrpPaise={b.mrp_paise} salePaise={revised.get(b.batch_id) ?? null} />
+                  ) : null}
                   {canReturn && b.purchase_bill_id && b.purchase_bill_item_id ? (
                     <Button variant="outline" size="sm" asChild>
                       <Link href={`/app/purchases/${b.purchase_bill_id}/return?item=${b.purchase_bill_item_id}`}>
@@ -150,7 +161,7 @@ export default async function ExpiryPage({ searchParams }: { searchParams: Promi
                     </Button>
                   ) : null}
                   {canAdjust && state === "expired" ? (
-                    <WriteOffDialog outletId={outlet.id} productId={b.product_id} productName={p?.name ?? "Item"} batchNo={b.batch_no} left={b.remaining_qty} unit={unit} />
+                    <WriteOffDialog outletId={outlet.id} productId={b.product_id} productName={p?.name ?? "Item"} batchNo={b.batch_no} batchId={b.batch_id} left={b.remaining_qty} unit={unit} />
                   ) : null}
                 </div>
               </li>

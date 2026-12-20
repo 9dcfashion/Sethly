@@ -80,6 +80,11 @@ export interface CountRowState {
   reason: CountReason;
   /** When the row was last typed (ISO): the server works out the difference against the stock at that moment. */
   countedAt?: string;
+  // Wave 2 (D25): counted but not sellable (to the Damaged / Expired bin), how it was counted, the first count.
+  damaged?: string;
+  expired?: string;
+  detail?: Record<string, string | number>;
+  firstCounted?: string;
 }
 
 export interface CountSummary {
@@ -100,38 +105,114 @@ export interface CountSummary {
 export function summariseCount(rows: readonly CountRowState[]): CountSummary {
   const summary: CountSummary = { counted: 0, differing: 0, invalid: 0, valuePaise: 0, lossByReason: {}, gainPaise: 0 };
   for (const row of rows) {
-    if (isInvalidCount(row.counted)) {
+    if (isInvalidCount(row.counted) || isInvalidCount(row.damaged) || isInvalidCount(row.expired)) {
       summary.invalid += 1;
       continue;
     }
     const variance = countVariance(row.counted, row.stock);
     if (variance === null) continue;
     summary.counted += 1;
-    if (variance.isZero()) continue;
+    const bins = binQty(row);
+    if (variance.isZero() && bins.isZero()) continue;
     summary.differing += 1;
     const value = varianceValuePaise(variance, row.costPaise);
     if (value === null) continue;
     summary.valuePaise += value;
-    if (value > 0) {
-      summary.gainPaise += value;
-    } else {
-      const reason = effectiveReason(variance, row.reason);
-      summary.lossByReason[reason] = (summary.lossByReason[reason] ?? 0) - value;
+    // The damaged / expired ones set aside are their own loss; what is left is the real difference.
+    const residual = residualVariance(row) ?? variance;
+    const damaged = varianceValuePaise(parseCounted(row.damaged) ?? new Decimal(0), row.costPaise) ?? 0;
+    const expired = varianceValuePaise(parseCounted(row.expired) ?? new Decimal(0), row.costPaise) ?? 0;
+    if (damaged > 0) summary.lossByReason.damage = (summary.lossByReason.damage ?? 0) + damaged;
+    if (expired > 0) summary.lossByReason.expired = (summary.lossByReason.expired ?? 0) + expired;
+    const rest = varianceValuePaise(residual, row.costPaise) ?? 0;
+    if (rest > 0) {
+      summary.gainPaise += rest;
+    } else if (rest < 0) {
+      const reason = effectiveReason(residual, row.reason);
+      summary.lossByReason[reason] = (summary.lossByReason[reason] ?? 0) - rest;
     }
   }
   return summary;
 }
 
+/** Damaged + expired set aside on a row (0 when none typed). */
+export function binQty(row: Pick<CountRowState, "damaged" | "expired">): Decimal {
+  return (parseCounted(row.damaged) ?? new Decimal(0)).plus(parseCounted(row.expired) ?? new Decimal(0));
+}
+
+/** The real difference once damaged and expired are set aside: counted + bins − stock. Null when nothing typed. */
+export function residualVariance(row: Pick<CountRowState, "counted" | "stock" | "damaged" | "expired">): Decimal | null {
+  const v = countVariance(row.counted, row.stock);
+  return v === null ? null : v.plus(binQty(row));
+}
+
+/** What a row writes off at cost (shortage + damaged + expired), whole paise. Null without a price. */
+export function rowLossPaise(row: CountRowState): number | null {
+  if (row.costPaise === null || row.costPaise === undefined) return null;
+  const residual = residualVariance(row);
+  if (residual === null) return null;
+  const lost = Decimal.max(residual.negated(), 0).plus(binQty(row));
+  return lost.times(row.costPaise).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+}
+
+/** A difference bigger than `percent` of the stock: the screen asks to count it again (D25: noodles −32 of 294). */
+export function needsRecount(row: Pick<CountRowState, "counted" | "stock" | "damaged" | "expired">, percent: number): boolean {
+  const residual = residualVariance(row);
+  if (residual === null || residual.isZero()) return false;
+  const stock = new Decimal(row.stock || 0);
+  if (stock.lte(0)) return false;
+  return residual.abs().times(100).gt(stock.times(percent));
+}
+
+/** Cartons + pieces → pieces: 5 boxes of 12 + 3 = 63. Null while a box is not a number. */
+export function countFromPacks(packs: string, factor: number, pieces: string): string | null {
+  const p = parseCounted(packs || "0");
+  const q = parseCounted(pieces || "0");
+  if (p === null || q === null || !(factor > 0)) return null;
+  return p.times(factor).plus(q).toString();
+}
+
+/** Sealed sacks + what is on the scale less the sack: 150 + 26.150 − 0.150 = 176. Null while not numbers or below zero. */
+export function countFromWeight(full: string, gross: string, tare: string): string | null {
+  const f = parseCounted(full || "0");
+  const g = parseCounted(gross || "0");
+  const t = parseCounted(tare || "0");
+  if (f === null || g === null || t === null) return null;
+  const net = f.plus(g).minus(t);
+  return net.isNegative() ? null : net.toDecimalPlaces(3).toString();
+}
+
 /** The lines to send: only rows with a valid count typed. */
-export function countPayloadItems(
-  rows: readonly CountRowState[],
-): Array<{ product_id: string; counted: string; reason: CountReason; counted_at?: string }> {
+export function countPayloadItems(rows: readonly CountRowState[]): Array<{
+  product_id: string;
+  counted: string;
+  reason: CountReason;
+  counted_at?: string;
+  damaged?: string;
+  expired?: string;
+  detail?: Record<string, string | number>;
+  first_counted?: string;
+}> {
   return rows.flatMap((row) => {
     const counted = parseCounted(row.counted);
     if (counted === null) return [];
-    const variance = counted.minus(new Decimal(row.stock || 0));
-    const item = { product_id: row.productId, counted: counted.toString(), reason: effectiveReason(variance, row.reason) };
-    return [row.countedAt ? { ...item, counted_at: row.countedAt } : item];
+    const damaged = parseCounted(row.damaged);
+    const expired = parseCounted(row.expired);
+    const first = parseCounted(row.firstCounted);
+    // The reason is for what is left after the damaged / expired ones are set aside.
+    const residual = counted.minus(new Decimal(row.stock || 0)).plus(damaged ?? 0).plus(expired ?? 0);
+    return [
+      {
+        product_id: row.productId,
+        counted: counted.toString(),
+        reason: effectiveReason(residual, row.reason),
+        ...(row.countedAt ? { counted_at: row.countedAt } : {}),
+        ...(damaged && damaged.gt(0) ? { damaged: damaged.toString() } : {}),
+        ...(expired && expired.gt(0) ? { expired: expired.toString() } : {}),
+        ...(row.detail && Object.keys(row.detail).length > 0 ? { detail: row.detail } : {}),
+        ...(first !== null ? { first_counted: first.toString() } : {}),
+      },
+    ];
   });
 }
 

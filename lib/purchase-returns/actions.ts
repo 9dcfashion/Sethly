@@ -55,6 +55,10 @@ export async function matchPurchaseReturnAction(input: unknown): Promise<ActionR
         p_credit_note_date: data.credit_note_date,
       }),
     );
+    // The supplier rounded its credit note (within ₹1): what is owed follows its figure (wave 2 stock, D27).
+    if (data.vendor_total_paise !== null && data.vendor_total_paise !== undefined) {
+      unwrap(await ctx.supabase.rpc("set_purchase_return_vendor_total", { p_return_id: data.id, p_total_paise: data.vendor_total_paise }));
+    }
     refresh();
     return undefined;
   });

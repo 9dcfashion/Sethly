@@ -41,6 +41,8 @@ export interface PurchaseProductOption {
   stock: number | null;
   /** Ask for batch, expiry and MRP when buying it (products.track_batches). */
   track_batches?: boolean;
+  /** Box / pack sizes of the product: a line in that unit adds factor × quantity to stock (D08). */
+  packs?: Array<{ unit_code: string; factor: number }>;
 }
 
 export interface ProductSuggestions {

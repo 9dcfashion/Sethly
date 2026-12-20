@@ -2,6 +2,7 @@ import "server-only";
 import type { AppContext } from "@/lib/auth/context";
 import { itemDisplayName } from "@/lib/restaurant/labels";
 import { loadPacks } from "@/lib/retail/queries";
+import type { PosBatch } from "@/lib/batches/till";
 import type { CatalogProduct } from "./types";
 
 /**
@@ -41,6 +42,9 @@ interface ProductRow {
   /** Specialist trades (lib/trade). */
   track_serials?: boolean;
   is_kit?: boolean;
+  /** Pharmacy till (20261221070100). */
+  track_batches?: boolean;
+  requires_prescription?: boolean;
 }
 
 async function loadProducts(ctx: AppContext): Promise<ProductRow[]> {
@@ -48,7 +52,7 @@ async function loadProducts(ctx: AppContext): Promise<ProductRow[]> {
   for (let page = 0; page < MAX_PAGES; page++) {
     const { data, error } = await ctx.supabase
       .from("products")
-      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label, category_id, gst_slab, tare_grams, scale_code, variant_of, variant_size, variant_colour, is_style, track_serials, is_kit")
+      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label, category_id, gst_slab, tare_grams, scale_code, variant_of, variant_size, variant_colour, is_style, track_serials, is_kit, track_batches, requires_prescription")
       .eq("business_id", ctx.business.id)
       .eq("is_active", true)
       // Second-hand pieces are sold one by one under the margin scheme (Serials & vouchers → Old items).
@@ -85,6 +89,39 @@ async function loadStock(ctx: AppContext, outletId: string): Promise<Map<string,
   return stock;
 }
 
+/** Batches with stock at the outlet, for products the till sells by batch. */
+async function loadBatches(ctx: AppContext, outletId: string): Promise<Map<string, PosBatch[]>> {
+  const out = new Map<string, PosBatch[]>();
+  const { data, error } = await ctx.supabase.rpc("pos_batches", { p_outlet_id: outletId });
+  if (error) {
+    console.error("[pos] could not load batches", error.message);
+    return out;
+  }
+  for (const r of (data ?? []) as Array<{
+    batch_id: string;
+    product_id: string;
+    batch_no: string | null;
+    expiry_date: string | null;
+    mrp_paise: number | null;
+    sale_mrp_paise: number | null;
+    unit_factor: number | string;
+    remaining_qty: number | string;
+  }>) {
+    const list = out.get(r.product_id) ?? [];
+    list.push({
+      id: r.batch_id,
+      batchNo: r.batch_no,
+      expiry: r.expiry_date,
+      mrpPaise: r.mrp_paise === null ? null : Number(r.mrp_paise),
+      saleMrpPaise: r.sale_mrp_paise === null ? null : Number(r.sale_mrp_paise),
+      unitFactor: Number(r.unit_factor) || 1,
+      remaining: Number(r.remaining_qty),
+    });
+    out.set(r.product_id, list);
+  }
+  return out;
+}
+
 /** How many of each kit the components in stock make (components without stock tracking do not limit it). */
 async function loadKitStock(ctx: AppContext, products: ProductRow[], stock: Map<string, number>): Promise<Map<string, number>> {
   const kitIds = products.filter((p) => p.is_kit).map((p) => p.id);
@@ -105,11 +142,12 @@ async function loadKitStock(ctx: AppContext, products: ProductRow[], stock: Map<
 export async function loadPosCatalog(ctx: AppContext, outletId: string): Promise<CatalogProduct[]> {
   if (!ctx.can("products.view")) return [];
   const showStock = ctx.can("inventory.view");
-  const [unitsResult, products, stock, packs] = await Promise.all([
+  const [unitsResult, products, stock, packs, batches] = await Promise.all([
     ctx.supabase.from("units").select("code, allow_decimal"),
     loadProducts(ctx),
     showStock ? loadStock(ctx, outletId) : Promise.resolve(new Map<string, number>()),
     loadPacks(ctx.supabase, ctx.business.id),
+    showStock ? loadBatches(ctx, outletId) : Promise.resolve(new Map<string, PosBatch[]>()),
   ]);
   const styles = new Set(products.filter((p) => p.is_style).map((p) => p.id));
   const kitStock = await loadKitStock(ctx, products, stock);
@@ -148,6 +186,9 @@ export async function loadPosCatalog(ctx: AppContext, outletId: string): Promise
     search_hidden: !!p.variant_of && styles.has(p.variant_of),
     ...(p.track_serials ? { track_serials: true } : {}),
     ...(p.is_kit ? kitFields(p.id) : {}),
+    // Pharmacy till: the batches on the shelf (first expiry first) and Schedule H.
+    ...(p.track_batches && batches.has(p.id) ? { batches: batches.get(p.id) } : {}),
+    ...(p.requires_prescription ? { requires_prescription: true } : {}),
   }));
 
   /** A kit has no stock of its own: it shows (and stops at) how many its components make. */

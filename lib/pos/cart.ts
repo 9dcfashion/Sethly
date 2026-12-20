@@ -29,6 +29,8 @@ import { Decimal, formatINR, formatQty } from "@/lib/money";
 import { applyRetailPricing } from "@/lib/retail/pricing";
 import { offerPayload, syncRetailLine } from "@/lib/retail/catalog";
 import { serialIssue } from "@/lib/trade/serials";
+import { istDateString } from "@/lib/dates";
+import { syncBatchLine, withPickedBatch } from "./stock-lines";
 import type { SaleInput } from "@/lib/validation/sales";
 import type {
   CartCustomer,
@@ -143,7 +145,9 @@ function replaceLine(cart: CartState, line: CartLine): CartState {
 }
 
 /** True when the line asks for more than the outlet has (only knowable for tracked items with known stock). */
-export function exceedsStock(line: Pick<CartLine, "trackInventory" | "stock" | "quantity">): boolean {
+export function exceedsStock(line: Pick<CartLine, "trackInventory" | "stock" | "quantity"> & Pick<Partial<CartLine>, "fulfil">): boolean {
+  // Handed over at another outlet: this outlet's shelf is not used (lib/pos/stock-lines).
+  if (line.fulfil) return false;
   return line.trackInventory && line.stock !== null && new Decimal(line.quantity).greaterThan(line.stock);
 }
 
@@ -202,6 +206,7 @@ export function lineFromProduct(product: CatalogProduct, quantity: string, clear
     baseGstRate: Number(product.gst_rate) || 0,
     packs: product.packs,
     ownStock: product.stock,
+    ...(product.requires_prescription ? { requiresPrescription: true } : {}),
   };
 }
 
@@ -237,7 +242,12 @@ export function addProduct(cart: CartState, product: CatalogProduct, ctx: PosCon
   }
 
   if (cart.lines.length >= MAX_LINES) return fail(`A bill can have at most ${MAX_LINES} lines`);
-  const line = lineFromProduct(product, parsed.quantity, clearanceFor(ctx.clearance, product.id, ctx.now?.() ?? new Date()));
+  // Pharmacy till: the first-expiry batch that is not expired, at no more than its MRP.
+  const line = withPickedBatch(
+    lineFromProduct(product, parsed.quantity, clearanceFor(ctx.clearance, product.id, ctx.now?.() ?? new Date())),
+    product,
+    istDateString(ctx.now?.() ?? new Date()),
+  );
   const error = stockError(line, ctx);
   return error ? fail(error) : ok({ ...cart, lines: [...cart.lines, line] });
 }
@@ -721,10 +731,15 @@ export function syncCartWithCatalog(
     };
     // Retail fields; a box line keeps its box price and unit (lib/retail/catalog).
     syncRetailLine(next, line, p, stock);
-    const same = (Object.keys(next) as Array<keyof CartLine>).every((k) => next[k] === line[k]);
+    // Stock extras: the batch (and its price cap) and the hand-over outlet stay on the line.
+    const synced = syncBatchLine(next, line, p, istDateString());
+    if (line.fulfil) synced.fulfil = line.fulfil;
+    if (line.meta && !synced.meta) synced.meta = line.meta;
+    const keys = new Set([...Object.keys(synced), ...Object.keys(line)]) as Set<keyof CartLine>;
+    const same = [...keys].every((k) => synced[k] === line[k] || (k === "batch" && JSON.stringify(synced.batch) === JSON.stringify(line.batch)));
     if (same) return line;
     changed = true;
-    return next;
+    return synced;
   });
   return changed ? { ...cart, lines } : cart;
 }
@@ -847,6 +862,8 @@ export function buildSaleInput(cartIn: CartState, ctx: PosContext, payments: Pay
       cess_rate: l.cessRate,
       offer_discount_paise: Math.min(l.offerDiscountPaise ?? 0, summary.lineDiscountsPaise[i]),
       ...(l.serials?.length ? { serials: l.serials } : {}),
+      // Wave-2 seam: per-line facts for the server (batch sold, hand-over outlet …).
+      ...(l.meta && Object.keys(l.meta).length > 0 ? { meta: l.meta } : {}),
     })),
     offers: offerPayload(cart),
     bill_discount_paise: summary.billDiscountPaise,
@@ -857,6 +874,7 @@ export function buildSaleInput(cartIn: CartState, ctx: PosContext, payments: Pay
     whatsapp_opt_in: !!options.whatsappOptIn && !!customer?.id && !customer.whatsapp_opt_in,
     notes: cart.notes.trim() || null,
     approval_id: cart.discountApproval?.id ?? null,
+    ...(cart.meta && Object.keys(cart.meta).length > 0 ? { meta: cart.meta } : {}),
     totals: {
       subtotalPaise: totals.subtotalPaise,
       discountPaise: totals.discountPaise,

@@ -25,7 +25,7 @@ export default async function DebitNotePage({ params }: { params: Promise<{ id: 
   const matched = !!note.matched_at;
   const business = ctx.business;
   const ourGstin = note.outlet?.gstin ?? business.gstin;
-  const title = note.kind === "shortage" ? "Debit note (short supply)" : "Debit note (goods returned)";
+  const title = note.kind === "shortage" ? "Debit note (short supply)" : note.kind === "rate" ? "Rate-difference credit from the supplier" : "Debit note (goods returned)";
 
   return (
     <>
@@ -43,8 +43,8 @@ export default async function DebitNotePage({ params }: { params: Promise<{ id: 
           actions={
             <>
               <PrintButton />
-              {posted && canPost && !matched ? <MatchCreditNoteDialog returnId={note.id} today={istDateString()} /> : null}
-              {posted && canPost && !matched ? <CancelReturnDialog returnId={note.id} kind={note.kind} /> : null}
+              {posted && canPost && !matched ? <MatchCreditNoteDialog returnId={note.id} today={istDateString()} totalPaise={note.total_paise} /> : null}
+              {posted && canPost && (!matched || note.kind === "rate") ? <CancelReturnDialog returnId={note.id} kind={note.kind} /> : null}
             </>
           }
         />
@@ -161,6 +161,18 @@ export default async function DebitNotePage({ params }: { params: Promise<{ id: 
           ) : null}
           <dt className="border-t pt-1 font-semibold">Total</dt>
           <dd className="border-t pt-1 text-right text-base font-semibold">{formatINR(note.total_paise)}</dd>
+          {note.vendor_total_paise !== null && note.vendor_total_paise !== undefined ? (
+            <>
+              <dt className="text-muted-foreground">Supplier&apos;s credit note (rounded)</dt>
+              <dd className="text-right">
+                {formatINR(note.vendor_total_paise)}
+                <span className="block text-xs text-muted-foreground">
+                  round-off {Number(note.vendor_total_paise) >= Number(note.total_paise) ? "+" : "−"}
+                  {formatINR(Math.abs(Number(note.vendor_total_paise) - Number(note.total_paise)))}
+                </span>
+              </dd>
+            </>
+          ) : null}
         </dl>
       </article>
     </>
