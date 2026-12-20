@@ -17,6 +17,8 @@ import { formatINR, formatQty } from "@/lib/money";
 import type { CreditNote, Outlet, SalesInvoice, SalesInvoiceItem, SalesPayment } from "@/lib/types/db";
 import { SOURCE_LABELS, PAYMENT_MODE_LABELS } from "../labels";
 import { InvoiceActions } from "./invoice-actions";
+import { RefundByApp } from "@/components/channels/refund-by-app";
+import { loadChannelRefunds } from "@/lib/channels/queries";
 
 export const metadata = { title: "Bill" };
 
@@ -194,6 +196,16 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
               : null
           }
         />
+        {invoice.sales_channel_id && (ctx.can("sales.credit_note") || ctx.can("reports.view")) ? (
+          // An app / marketplace order: the app refunded the customer (credit note, nothing paid out by the shop).
+          <RefundByApp
+            invoiceId={invoice.id}
+            channelName={invoice.channel_name || "the app"}
+            leftPaise={cancelled || !ctx.can("sales.credit_note") ? 0 : Math.max(invoice.total_paise - creditNotes.reduce((s, n) => s + Number(n.total_paise), 0), 0)}
+            food={!!invoice.tax_by_operator}
+            refunds={await loadChannelRefunds(ctx, { invoiceId: invoice.id })}
+          />
+        ) : null}
         {!cancelled && invoice.amount_due_paise > 0 && invoice.customer_id && ctx.can("customers.view") ? (
           <p className="mt-2 text-sm text-muted-foreground">
             This bill is on {invoice.customer_name || "the customer"}&apos;s khata. Money they bring for several bills is easier to take on the{" "}

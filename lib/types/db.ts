@@ -371,8 +371,9 @@ export interface InvoiceSeries {
 }
 
 /** advance: an advance taken earlier on a receipt voucher (pre-orders, bookings), used on this bill.
- * store_credit: a credit note (return/exchange) spent on this bill. */
-export type PaymentMode = "cash" | "upi" | "card" | "bank_transfer" | "credit" | "advance" | "store_credit" | TradePaymentMode;
+ * store_credit: a credit note (return/exchange) spent on this bill.
+ * channel: an order from an app or a marketplace, paid by its payout later (lib/channels). */
+export type PaymentMode = "cash" | "upi" | "card" | "bank_transfer" | "credit" | "advance" | "store_credit" | TradePaymentMode | "channel";
 /**
  * Specialist trades (lib/trade): an old item taken in exchange, the part a finance company pays,
  * an offer funded by a bank, a gift voucher. None of them lowers the taxable value of the bill.

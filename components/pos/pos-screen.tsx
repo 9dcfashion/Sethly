@@ -64,6 +64,8 @@ import { BillSummary } from "./bill-summary";
 import { CameraScanner, type ScanOutcome } from "./camera-scanner";
 import { CartLines, lineElementId, type CartLineHandlers } from "./cart-lines";
 import { AddToOrder } from "@/components/both/add-to-order";
+import { MarketplaceOrderButton, MarketplaceOrderStrip } from "@/components/channels/marketplace-order";
+import { channelPayment, oversoldLines } from "@/lib/channels/marketplace";
 import { JewelleryDialog } from "@/components/trade/jewellery-dialog";
 import { SerialPickDialog } from "@/components/trade/serial-pick-dialog";
 import { scanSerialAtPosAction } from "@/lib/trade/actions";
@@ -408,6 +410,16 @@ export function PosScreen({
       else if (!desktop && issues[0].lineKey) setBillOpen(true); // show the item with the problem
       return;
     }
+    // A marketplace order: the whole bill is paid on the marketplace, in one tap (no pay screen).
+    if (cart.channelOrder) {
+      const short = oversoldLines(cart.lines);
+      if (short.length > 0 && !ctx.allowNegativeStock) {
+        toast.error(`Oversold: ${short.map((l) => l.name).join(", ")} is no longer in stock. Cancel the order on ${cart.channelOrder.channelName}.`);
+        return;
+      }
+      void confirmPayment({ payments: [channelPayment(cart.channelOrder, total)], options: {}, email: "", changePaise: 0 });
+      return;
+    }
     if (desktop) {
       setDialog("pay");
     } else {
@@ -472,7 +484,11 @@ export function PosScreen({
     const withCustomer = applyCustomerChoice(cart, confirmation.customer);
     const billCart = confirmation.email ? patchCustomer(withCustomer, { email: confirmation.email }) : withCustomer;
     const built = buildSaleInput(billCart, ctx, confirmation.payments, confirmation.options);
-    if (!built.ok) return setPayError({ code: "invalid", message: built.error });
+    if (!built.ok) {
+      // A marketplace order is paid without the pay dialog: say what is wrong right here.
+      if (billCart.channelOrder) toast.error(built.error);
+      return setPayError({ code: "invalid", message: built.error });
+    }
 
     postingRef.current = true;
     setPosting(true);
@@ -491,6 +507,7 @@ export function PosScreen({
     if (!result.ok) {
       // The cart and its client_uuid stay exactly as they are, so "Try again" can never make a second bill.
       setPayError({ code: result.code, message: result.message });
+      if (billCart.channelOrder) toast.error(result.message);
       return;
     }
 
@@ -614,7 +631,7 @@ export function PosScreen({
       onClick={openPay}
       aria-keyshortcuts="F9"
     >
-      <span>Pay</span>
+      <span>{cart.channelOrder ? `Paid on ${cart.channelOrder.channelName}` : "Pay"}</span>
       <span className="tabular">{formatINR(total)}</span>
       <Kbd>F9</Kbd>
     </Button>
@@ -652,6 +669,14 @@ export function PosScreen({
             onUnknownCode={serialsOn ? lookupSerial : undefined}
           />
           <OfferStrip cart={cart} className="mt-2" />
+          <MarketplaceOrderStrip
+            cart={cart}
+            outletId={ctx.outletId}
+            sellerStateCode={ctx.sellerStateCode}
+            onCart={setRawCart}
+            onCancelled={startNewBill}
+            className="mt-2"
+          />
           {settings.trade && hasTool(settings.trade.tools, "jewellery") ? (
             <div className="mt-2 flex items-center gap-1.5">
               <Button type="button" variant="outline" size="sm" onClick={() => setGoldOpen(true)}>
@@ -693,6 +718,7 @@ export function PosScreen({
             <span className="tabular inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-xs">{parkedCount}</span>
           </Button>
           {addToOrder("")}
+          <MarketplaceOrderButton marketplaces={settings.marketplaces ?? []} cart={cart} sellerStateCode={ctx.sellerStateCode} onCart={setRawCart} />
           <Button type="button" variant="ghost" onClick={requestClear} disabled={!dirty}>
             <Trash2 aria-hidden /> Clear <Kbd>Esc</Kbd>
           </Button>
@@ -764,7 +790,29 @@ export function PosScreen({
         onOpenParked={() => setDialog("parked")}
         onClear={requestClear}
         onPay={openPay}
-        extraAction={addToOrder("h-11 flex-1 text-base")}
+        extraAction={
+          <>
+            {addToOrder("h-11 flex-1 text-base")}
+            <MarketplaceOrderButton
+              marketplaces={settings.marketplaces ?? []}
+              cart={cart}
+              sellerStateCode={ctx.sellerStateCode}
+              onCart={setRawCart}
+              className="h-11 flex-1 text-base"
+            />
+            <MarketplaceOrderStrip
+              cart={cart}
+              outletId={ctx.outletId}
+              sellerStateCode={ctx.sellerStateCode}
+              onCart={setRawCart}
+              onCancelled={() => {
+                startNewBill();
+                setBillOpen(false);
+              }}
+              className="basis-full"
+            />
+          </>
+        }
       />
       <QuickPaySheet
         open={quickPayOpen}

@@ -32,13 +32,15 @@ export const PAYMENT_MODE_NAMES: Readonly<Record<string, string>> = {
   finance: "Finance (EMI) (no money in today)",
   bank_offer: "Bank offer (no money in today)",
   voucher: "Gift voucher (no money in)",
+  // An app / marketplace order: the app pays it in its payout, not today.
+  channel: "Paid on the app (comes in its payout)",
 };
 
 /**
  * Payment modes that settle a bill without money coming in that day: an advance or a gift
  * voucher taken earlier, a credit note, an old item, a finance company or a bank paying later.
  */
-export const NO_MONEY_MODES: ReadonlySet<string> = new Set(["advance", "store_credit", "exchange", "finance", "bank_offer", "voucher"]);
+export const NO_MONEY_MODES: ReadonlySet<string> = new Set(["advance", "store_credit", "exchange", "finance", "bank_offer", "voucher", "channel"]);
 
 export function paymentModeName(mode: string): string {
   return PAYMENT_MODE_NAMES[mode] ?? mode;

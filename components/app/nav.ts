@@ -103,7 +103,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/app/staff", label: "Staff", hint: "Logins and what they can do", icon: Users, perms: ["staff.manage"], group: "People", tint: "rose" },
   // Business
   { href: "/app/tables", label: "Tables & QR", hint: "Tables, areas and table QR codes", icon: QrCode, perms: ["tables.manage"], group: "Business", tint: "sky", only: "restaurant" },
-  { href: "/app/channels", label: "Online orders", hint: "Swiggy, Zomato: prices, brands, payouts", icon: Smartphone, perms: ["menu.manage", "reports.view"], group: "Business", tint: "orange", only: "restaurant" },
+  { href: "/app/channels", label: "Online orders", hint: "Swiggy, Zomato, Amazon, ONDC: payouts and fees", icon: Smartphone, perms: ["menu.manage", "reports.view"], group: "Business", tint: "orange" },
   { href: "/app/reports", label: "Reports", hint: "Downloads for your CA", icon: BarChart3, perms: ["reports.view"], group: "Business", tint: "violet" },
   { href: "/app/approvals", label: "Approvals", hint: "Manager PIN, approvals and reprints", icon: ShieldCheck, perms: ["approvals.grant"], group: "Business", tint: "rose" },
   { href: "/app/settings", label: "Settings", hint: "Shop, invoice and printer", icon: Settings, perms: ["settings.manage"], group: "Business", tint: "navy" },

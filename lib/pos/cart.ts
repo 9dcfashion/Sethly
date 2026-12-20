@@ -857,6 +857,10 @@ export function buildSaleInput(cartIn: CartState, ctx: PosContext, payments: Pay
     whatsapp_opt_in: !!options.whatsappOptIn && !!customer?.id && !customer.whatsapp_opt_in,
     notes: cart.notes.trim() || null,
     approval_id: cart.discountApproval?.id ?? null,
+    // A marketplace order: the database stamps the bill with the marketplace and its order number.
+    ...(cart.channelOrder
+      ? { meta: { channel_id: cart.channelOrder.channelId, channel_order_ref: cart.channelOrder.ref.replace(/\s/g, "").replace(/^#+/, "") } }
+      : {}),
     totals: {
       subtotalPaise: totals.subtotalPaise,
       discountPaise: totals.discountPaise,

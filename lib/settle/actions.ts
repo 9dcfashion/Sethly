@@ -385,7 +385,8 @@ export async function settleChannelOrderAction(input: unknown): Promise<ActionRe
     const app = order.channel?.name ?? "App";
     const reference = `${app} order${order.channel_order_ref ? ` ${order.channel_order_ref}` : ""}`.slice(0, 100);
     const payments = (data.expected_total_paise > 0
-      ? [{ mode: "bank_transfer", amount_paise: data.expected_total_paise, reference }]
+      ? // Paid on the app: it comes in the app's payout, not at the counter (lib/channels, mode 'channel').
+        [{ mode: "channel", amount_paise: data.expected_total_paise, reference }]
       : []) as unknown as SettleOrderBillData["payments"];
     return settle(
       {

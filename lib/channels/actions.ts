@@ -2,16 +2,24 @@
 
 import { revalidatePath } from "next/cache";
 import { ActionError, runAction, unwrap, type ActionResult } from "@/lib/actions";
+import { formatDate, istDateString } from "@/lib/dates";
+import { creditNoteDeadline } from "@/lib/gst-return/period";
+import type { ServerClient } from "@/lib/supabase/server";
 import { loadPayoutOrders } from "./queries";
 import {
   assignBrandSchema,
   brandSchema,
   cancelChannelOrderSchema,
+  channelCancelSchema,
   channelPricesSchema,
   channelSchema,
+  claimSchema,
+  deletePayoutSchema,
+  enteredTwiceSchema,
   openChannelOrderSchema,
   payoutPeriodSchema,
   payoutSchema,
+  refundChannelBillSchema,
   setOrderChannelSchema,
   setOrderChargesSchema,
   settlePayoutSchema,
@@ -36,6 +44,7 @@ const HINT_MESSAGES: Record<string, string> = {
   order_closed: "This order is already paid or cancelled.",
   bill_paid: "A bill of this order is already paid, so this cannot change now.",
   payout_settled: "This payout is marked settled. Open it again to change it.",
+  cancel_window_passed: "This bill is too old to cancel.",
 };
 
 /** The database message names the order or the app: use it for these. */
@@ -131,6 +140,10 @@ export async function saveChannelAction(input: unknown): Promise<ActionResult<{ 
       packing_charge_paise: data.packing_charge_paise,
       commission_percent: data.commission_percent,
       is_active: data.is_active,
+      kind: data.kind,
+      tcs_percent: data.tcs_percent,
+      tds_percent: data.tds_percent,
+      fees_itc: data.fees_itc,
     };
     const result = data.id
       ? await ctx.supabase.from("sales_channels").update(row).eq("business_id", ctx.business.id).eq("id", data.id).select("id").single()
@@ -217,10 +230,133 @@ export async function payoutOrdersAction(input: unknown): Promise<ActionResult<P
 
 export async function savePayoutAction(input: unknown): Promise<ActionResult<{ id: string }>> {
   return runAction(payoutSchema, input, { perm: "reports.view" }, async (data, ctx) => {
+    // Booking the fees writes a purchase bill: it needs the purchase permissions too.
+    if (data.book_fees && !(ctx.can("purchases.create") && ctx.can("purchases.post"))) {
+      throw new ActionError("Booking the fees as a purchase needs the purchases permission. Save without booking, or ask the owner.");
+    }
+    if (data.outlet_id && !ctx.outlets.some((o) => o.id === data.outlet_id)) throw new ActionError("You do not have access to that outlet");
     const id = rpc(await ctx.supabase.rpc("save_channel_payout", { p: data })) as string | null;
     if (!id) throw new ActionError("The payout could not be saved. Please try again.");
     revalidatePath("/app/channels", "layout");
+    if (data.book_fees) revalidatePath("/app/purchases");
     return { id };
+  });
+}
+
+/** Take off a payout typed wrongly (open payouts only); its booked fee bill is cancelled. */
+export async function deletePayoutAction(input: unknown): Promise<ActionResult<null>> {
+  return runAction(deletePayoutSchema, input, { perm: "reports.view" }, async (data, ctx) => {
+    rpc(await ctx.supabase.rpc("delete_channel_payout", { p_payout_id: data.payout_id }));
+    revalidatePath("/app/channels", "layout");
+    revalidatePath("/app/purchases");
+    return null;
+  });
+}
+
+// ── Refunds, duplicates, cancelled orders, claims ────────────────────────────
+
+function refreshBill(invoiceId: string) {
+  revalidatePath("/app/sales");
+  revalidatePath(`/app/sales/${invoiceId}`);
+  revalidatePath("/app/channels", "layout");
+}
+
+/** s.34(2): a GST credit note cannot reduce tax after 30 Nov following the bill's financial year. */
+async function assertCreditNoteAllowed(ctx: { supabase: ServerClient }, invoiceId: string): Promise<void> {
+  const { data: bill } = await ctx.supabase
+    .from("sales_invoices")
+    .select("invoice_number, invoice_date, cgst_paise, sgst_paise, igst_paise, cess_paise")
+    .eq("id", invoiceId)
+    .maybeSingle<{ invoice_number: string; invoice_date: string; cgst_paise: number; sgst_paise: number; igst_paise: number; cess_paise: number }>();
+  if (bill && bill.cgst_paise + bill.sgst_paise + bill.igst_paise + bill.cess_paise > 0) {
+    const deadline = creditNoteDeadline(bill.invoice_date);
+    if (istDateString() > deadline) {
+      throw new ActionError(
+        `Bill ${bill.invoice_number} is dated ${formatDate(bill.invoice_date)}. GST credit notes for it were allowed only until ${formatDate(deadline)} (section 34), so its GST cannot be reduced now.`,
+      );
+    }
+  }
+}
+
+/**
+ * "Refunded by the app": the app refunded the customer and takes it back from its payout.
+ * A credit note with nothing paid out by the shop; goods go back on the shelf only when
+ * they came back fine; food keeps its cost.
+ */
+export async function refundChannelBillAction(
+  input: unknown,
+): Promise<ActionResult<{ creditNoteId: string; creditNoteNumber: string; totalPaise: number }>> {
+  return runAction(refundChannelBillSchema, input, { perm: "sales.credit_note" }, async (data, ctx) => {
+    await assertCreditNoteAllowed(ctx, data.invoice_id);
+    const result = rpc(
+      await ctx.supabase.rpc("refund_channel_bill", {
+        p: {
+          invoice_id: data.invoice_id,
+          condition: data.condition,
+          reason: data.reason,
+          items: data.items,
+          claim_paise: data.claim_paise,
+        },
+      }),
+    ) as { credit_note_id?: string; credit_note_number?: string; total_paise?: number } | null;
+    if (!result?.credit_note_id) throw new ActionError("The refund could not be recorded. Please try again.");
+    refreshBill(data.invoice_id);
+    return { creditNoteId: result.credit_note_id, creditNoteNumber: result.credit_note_number ?? "", totalPaise: Number(result.total_paise ?? 0) };
+  });
+}
+
+/**
+ * A bill entered twice (it is not in the app's statement): cancelled, or, when it is too
+ * old to cancel, credited in full with nothing paid out.
+ */
+export async function enteredTwiceAction(input: unknown): Promise<ActionResult<{ cancelled: boolean }>> {
+  return runAction(enteredTwiceSchema, input, { perm: "sales.cancel" }, async (data, ctx) => {
+    const cancel = await ctx.supabase.rpc("cancel_sales_invoice", {
+      p_invoice_id: data.invoice_id,
+      p_reason: "Entered twice: not in the app's statement",
+    });
+    if (!cancel.error) {
+      refreshBill(data.invoice_id);
+      return { cancelled: true };
+    }
+    if (cancel.error.hint !== "cancel_window_passed") rpc(cancel);
+    if (!ctx.can("sales.credit_note")) throw new ActionError("This bill is too old to cancel. Someone who may issue credit notes can credit it instead.");
+    await assertCreditNoteAllowed(ctx, data.invoice_id);
+    rpc(
+      await ctx.supabase.rpc("refund_channel_bill", {
+        p: { invoice_id: data.invoice_id, condition: "restocked", reason: "Entered twice: not in the app's statement" },
+      }),
+    );
+    refreshBill(data.invoice_id);
+    return { cancelled: false };
+  });
+}
+
+/** A marketplace order cancelled before it was billed ("out of stock"): no bill, the reason is kept. */
+export async function recordChannelCancelAction(input: unknown): Promise<ActionResult<{ id: string }>> {
+  return runAction(channelCancelSchema, input, { perm: "sales.create" }, async (data, ctx) => {
+    if (!ctx.outlets.some((o) => o.id === data.outlet_id)) throw new ActionError("You do not have access to that outlet");
+    const id = rpc(await ctx.supabase.rpc("record_channel_order_cancel", { p: data })) as string | null;
+    if (!id) throw new ActionError("The cancellation could not be saved. Please try again.");
+    revalidatePath("/app/channels", "layout");
+    return { id };
+  });
+}
+
+/** A claim against the app or the courier: paid, refused, or open again. */
+export async function settleClaimAction(input: unknown): Promise<ActionResult<null>> {
+  return runAction(claimSchema, input, { perm: ["reports.view", "sales.credit_note"] }, async (data, ctx) => {
+    rpc(
+      await ctx.supabase.rpc("settle_channel_claim", {
+        p_refund_id: data.refund_id,
+        p_status: data.status,
+        p_paid_paise: data.paid_paise ?? null,
+        p_note: data.note,
+      }),
+    );
+    revalidatePath("/app/channels", "layout");
+    revalidatePath("/app/sales", "layout");
+    return null;
   });
 }
 

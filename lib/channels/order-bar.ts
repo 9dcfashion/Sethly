@@ -31,7 +31,8 @@ export async function loadOrderOnline(
   ]);
   const app = order.sales_channel_id ? (apps.find((a) => a.id === order.sales_channel_id) ?? null) : null;
   const pricedMenu = app ? applyChannelPricing(menu, { markupPercent: app.price_markup_percent, prices }) : menu;
-  const active = apps.filter((a) => a.is_active);
+  // Food apps only: a marketplace (Amazon, ONDC store) is billed on the billing screen.
+  const active = apps.filter((a) => a.is_active && a.kind !== "marketplace");
   // "Came on an app?" only on a counter / takeaway order not yet sent to the kitchen.
   if (!app && !delivery && (order.order_type === "dine_in" || active.length === 0 || detail.kots.length > 0)) return { menu: pricedMenu, bar: null };
 

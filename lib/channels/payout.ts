@@ -3,7 +3,8 @@
  *
  *   expected net = statement order value + compensation
  *                − (commission + GST on it + gateway fee + GST on it + ads + GST on it
- *                   + TDS 194-O + TCS + refunds / penalties + other)
+ *                   + shipping + GST on it + penalties + GST on them
+ *                   + TDS 194-O + TCS + refunds + other)
  *   difference   = what reached the bank − expected net
  *
  * Order by order: a statement line is matched to our order by the app's order
@@ -26,6 +27,12 @@ export interface PayoutAmounts {
   other_deductions_paise: number;
   compensation_paise: number;
   net_paid_paise: number;
+  /** Shipping / delivery the app charged (marketplaces), and its GST. Optional: older payouts have none. */
+  shipping_paise?: number;
+  shipping_gst_paise?: number;
+  /** Penalties (an order the shop rejected), and their GST. */
+  penalty_paise?: number;
+  penalty_gst_paise?: number;
 }
 
 export const PAYOUT_DEDUCTIONS = [
@@ -35,9 +42,13 @@ export const PAYOUT_DEDUCTIONS = [
   { key: "pg_fee_gst_paise", label: "GST on gateway fee" },
   { key: "ads_paise", label: "Ads" },
   { key: "ads_gst_paise", label: "GST on ads" },
+  { key: "shipping_paise", label: "Shipping / delivery" },
+  { key: "shipping_gst_paise", label: "GST on shipping" },
+  { key: "penalty_paise", label: "Penalties" },
+  { key: "penalty_gst_paise", label: "GST on penalties" },
   { key: "tds_paise", label: "TDS (194-O)" },
-  { key: "tcs_paise", label: "TCS" },
-  { key: "refunds_paise", label: "Refunds and penalties" },
+  { key: "tcs_paise", label: "TCS (GST)" },
+  { key: "refunds_paise", label: "Refunds taken back" },
   { key: "other_deductions_paise", label: "Other deductions" },
 ] as const satisfies ReadonlyArray<{ key: keyof PayoutAmounts; label: string }>;
 
@@ -55,10 +66,28 @@ export const EMPTY_PAYOUT: PayoutAmounts = {
   other_deductions_paise: 0,
   compensation_paise: 0,
   net_paid_paise: 0,
+  shipping_paise: 0,
+  shipping_gst_paise: 0,
+  penalty_paise: 0,
+  penalty_gst_paise: 0,
 };
 
 export function totalDeductions(p: PayoutAmounts): number {
   return PAYOUT_DEDUCTIONS.reduce((sum, d) => sum + (p[d.key] || 0), 0);
+}
+
+/** The app's fees on a payout (commission, gateway, ads, shipping, penalties) and the GST on them. */
+export function payoutFees(p: PayoutAmounts): { feesPaise: number; gstPaise: number } {
+  return {
+    feesPaise: p.commission_paise + p.pg_fee_paise + p.ads_paise + (p.shipping_paise ?? 0) + (p.penalty_paise ?? 0),
+    gstPaise: p.commission_gst_paise + p.pg_fee_gst_paise + p.ads_gst_paise + (p.shipping_gst_paise ?? 0) + (p.penalty_gst_paise ?? 0),
+  };
+}
+
+/** What reached the bank as a share of the statement's order value ("71.45 %"), or null. */
+export function receivedShare(p: PayoutAmounts): number | null {
+  if (p.orders_gross_paise <= 0) return null;
+  return Math.round((p.net_paid_paise * 10000) / p.orders_gross_paise) / 100;
 }
 
 /** What the app should have paid, from its own statement. */
@@ -81,6 +110,29 @@ export function estimateDeductions(grossPaise: number, commissionPercent: number
     commission_paise: commission,
     commission_gst_paise: Math.round(commission * 0.18),
     tds_paise: Math.round(grossPaise / 1000),
+  };
+}
+
+/**
+ * The same guess with the channel's own rates: commission % of the order value, 18 % GST on
+ * it, TDS (194-O) and TCS (section 52, marketplaces) on the value before GST. For food under
+ * 9(5) the bill has no GST, so the value before GST is the order value.
+ */
+export function estimatePayout(args: {
+  ordersPaise: number;
+  /** Value before GST of our bills for the period; the order value when unknown. */
+  taxablePaise?: number | null;
+  commissionPercent: number;
+  tdsPercent: number;
+  tcsPercent: number;
+}): Pick<PayoutAmounts, "commission_paise" | "commission_gst_paise" | "tds_paise" | "tcs_paise"> {
+  const base = args.taxablePaise ?? args.ordersPaise;
+  const commission = Math.round((args.ordersPaise * args.commissionPercent) / 100);
+  return {
+    commission_paise: commission,
+    commission_gst_paise: Math.round(commission * 0.18),
+    tds_paise: Math.round((base * args.tdsPercent) / 100),
+    tcs_paise: Math.round((base * args.tcsPercent) / 100),
   };
 }
 
@@ -136,7 +188,7 @@ function parseAmount(cell: string): number | null {
   return negative ? -paise : paise;
 }
 
-export type MatchStatus = "matched" | "amount_differs" | "missing_in_statement" | "not_ours" | "cancelled";
+export type MatchStatus = "matched" | "amount_differs" | "missing_in_statement" | "not_ours" | "cancelled" | "refunded";
 
 export interface MatchRow {
   ref: string;
@@ -163,8 +215,10 @@ export function matchPayout(orders: readonly PayoutOrder[], statement: readonly 
     if (ref) seen.add(ref);
     const ours = order.status === "cancelled" ? order.expected_compensation_paise : order.total_paise;
     let status: MatchStatus;
-    if (amount === undefined) status = order.status === "cancelled" ? "cancelled" : "missing_in_statement";
-    else status = amount === ours ? "matched" : order.status === "cancelled" ? "cancelled" : "amount_differs";
+    if (amount === undefined) status = order.status === "settled" ? "missing_in_statement" : order.status;
+    else if (amount === ours) status = "matched";
+    // A refunded order the app still lists at its value, or a cancelled one: not a difference to chase.
+    else status = order.status === "settled" ? "amount_differs" : order.status;
     rows.push({ ref: order.channel_order_ref ?? `#${order.order_no}`, status, order, oursPaise: ours, theirsPaise: amount ?? null });
   }
   for (const [ref, amount] of theirs) {
@@ -184,6 +238,7 @@ export interface MatchSummary {
   missing: number;
   notOurs: number;
   cancelled: number;
+  refunded: number;
   /** Our bills for the period (settled orders). */
   oursPaise: number;
   /** Expected compensation on cancelled orders. */
@@ -191,14 +246,16 @@ export interface MatchSummary {
 }
 
 export function summariseMatch(rows: readonly MatchRow[]): MatchSummary {
-  const s: MatchSummary = { matched: 0, differs: 0, missing: 0, notOurs: 0, cancelled: 0, oursPaise: 0, compensationPaise: 0 };
+  const s: MatchSummary = { matched: 0, differs: 0, missing: 0, notOurs: 0, cancelled: 0, refunded: 0, oursPaise: 0, compensationPaise: 0 };
   for (const r of rows) {
     if (r.status === "matched") s.matched += 1;
     else if (r.status === "amount_differs") s.differs += 1;
     else if (r.status === "missing_in_statement") s.missing += 1;
     else if (r.status === "not_ours") s.notOurs += 1;
+    else if (r.status === "refunded") s.refunded += 1;
     else s.cancelled += 1;
-    if (r.order?.status === "settled") s.oursPaise += r.order.total_paise;
+    // Our bills net of credit notes (a refunded order counts 0, a part refund its rest).
+    if (r.order && r.order.status !== "cancelled") s.oursPaise += r.order.total_paise;
     if (r.order?.status === "cancelled") s.compensationPaise += r.order.expected_compensation_paise;
   }
   return s;
@@ -210,4 +267,20 @@ export const MATCH_LABELS: Record<MatchStatus, string> = {
   missing_in_statement: "Not in their statement",
   not_ours: "Not in our orders",
   cancelled: "Cancelled",
+  refunded: "Refunded by the app",
 };
+
+/** One-tap fixes offered on a row of the payout check. */
+export type MatchFix = "entered_twice" | "refunded_by_app" | "add_order";
+
+/**
+ * Ours but not in their statement: entered twice (cancel it) or refunded by the app
+ * (credit note, nothing paid out). Theirs but not ours: add the order.
+ */
+export function matchFixes(row: MatchRow): MatchFix[] {
+  if (row.status === "not_ours") return ["add_order"];
+  if ((row.status === "missing_in_statement" || row.status === "amount_differs") && row.order?.invoice_id && row.order.total_paise > 0) {
+    return row.status === "missing_in_statement" ? ["entered_twice", "refunded_by_app"] : ["refunded_by_app"];
+  }
+  return [];
+}
