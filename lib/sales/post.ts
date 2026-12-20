@@ -413,6 +413,8 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
         // Specialist trades (lib/trade): pieces by serial, second-hand margin-scheme lines.
         ...(line.serials?.length ? { serials: line.serials } : {}),
         ...(line.margin ? { margin: line.margin } : {}),
+        // Wave-2 seam: copied to sales_invoice_items.meta (see 20261221000000_invoice_meta_seam.sql).
+        ...(line.meta ? { meta: line.meta } : {}),
       };
     }),
     offers: retail.offers,
@@ -424,6 +426,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     })),
     notify: data.notify,
     whatsapp_opt_in: data.whatsapp_opt_in,
+    ...(data.meta ? { meta: data.meta } : {}),
   };
 
   // post_sales_invoice_trade wraps post_sales_invoice (same payload) and, in the same transaction,

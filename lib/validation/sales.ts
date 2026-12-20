@@ -16,6 +16,12 @@ const blankToNull = (max: number) =>
 /** "advance" must name a receipt voucher with that much advance left (the database checks it). */
 export const PAYMENT_MODES = ["cash", "upi", "card", "bank_transfer", "credit", "advance", "store_credit", ...TRADE_PAYMENT_MODES] as const;
 
+/** Small free-form object carried to sales_invoices.meta / sales_invoice_items.meta (feature triggers read it). */
+const metaObject = z
+  .record(z.string(), z.unknown())
+  .nullish()
+  .refine((m) => !m || JSON.stringify(m).length <= 2000, "Too much detail on one line");
+
 export const saleLineSchema = z.object({
   /** Null for a free-text line that is not in the product master. */
   product_id: uuidOptional,
@@ -33,6 +39,8 @@ export const saleLineSchema = z.object({
   ...tradeLineFields,
   /** Retail: the part of discount_paise that came from offers (not counted against the cashier's limit). */
   offer_discount_paise: paise.default(0),
+  /** Wave-2 seam: facts for this line, stored on sales_invoice_items.meta at posting (batch sold, served at the table, ...). */
+  meta: metaObject,
 });
 
 /** Retail: one offer's share on one line (lib/retail). The server re-checks it before it counts as an offer. */
@@ -120,6 +128,8 @@ export const saleInputSchema = z.object({
   offers: z.array(saleOfferSchema).max(1200).default([]),
   bill_discount_paise: paise.default(0),
   payments: z.array(salePaymentSchema).max(10),
+  /** Wave-2 seam: facts for the whole bill, stored on sales_invoices.meta at posting. */
+  meta: metaObject,
   notify: z.object({ email: z.boolean().default(false), whatsapp: z.boolean().default(false) }).default({ email: false, whatsapp: false }),
   /** True when the customer agreed at the counter to receive bills on WhatsApp. */
   whatsapp_opt_in: z.boolean().default(false),
