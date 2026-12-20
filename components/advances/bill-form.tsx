@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, MessageCircle, Plus, Printer, Trash2 } from "lucide-react";
 import { useApproval } from "@/components/approvals/ask-manager-dialog";
+import { KhataCreditNote } from "@/components/khata/khata-credit-note";
 import { MoneyInput } from "@/components/shared/field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
@@ -139,6 +140,8 @@ export function AdvanceBillForm({
   const granted = useRef<{ charge?: { id: string; amount: number }; refund?: string }>({});
 
   const group = groups.find((g) => g.key === place) ?? null;
+  // The bill goes on this customer's khata: the branch the goods go to, else the order's customer.
+  const creditCustomerId = group?.customerId ?? order.customer_id ?? null;
   const inPlace = (i: AdvanceItemRow) => !group || shipToKey(i.ship_to_customer_id ?? null, i.ship_to_state ?? null) === group.key;
   const visible = lines.filter((l) => {
     const item = items.find((i) => i.line_no === l.line_no);
@@ -523,6 +526,10 @@ export function AdvanceBillForm({
             />
             {mode !== "cash" && mode !== "credit" ? (
               <Input className="h-10 max-w-xs" placeholder="Reference (optional)" value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} />
+            ) : null}
+            {/* Khata before/after and the limit, with "Ask manager" (PIN here or on their phone) when a cashier's bill goes over it. */}
+            {mode === "credit" && creditCustomerId ? (
+              <KhataCreditNote customerId={creditCustomerId} creditPaise={plan.balancePaise} outletId={outletId || null} />
             ) : null}
           </>
         ) : null}
