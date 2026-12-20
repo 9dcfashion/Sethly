@@ -17,7 +17,8 @@ export const metadata = { title: "New transfer" };
 export default async function NewTransferPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const ctx = await requirePage("inventory.adjust");
   const sp = await searchParams;
-  const outlets = ctx.outlets.map((o) => ({ id: o.id, name: o.name }));
+  // The GSTIN each outlet bills under: goods moving to another GSTIN need a tax invoice, not a transfer (D21).
+  const outlets = ctx.outlets.map((o) => ({ id: o.id, name: o.name, gstin: o.gstin || ctx.business.gstin || null }));
 
   if (outlets.length < 2) {
     return (
