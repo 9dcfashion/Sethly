@@ -216,7 +216,7 @@ function taxCharges(view: InvoiceView): SheetCharge[] {
     // A single-rate bill keeps all three rows, like the printed sheet; the unused ones stay blank.
     if (intra || single) {
       rows.push(
-        { label: "Add SGST", rate: halfRate(g.gstRate), amount: intra ? pdfMoney(g.sgstPaise) : "" },
+        { label: `Add ${view.stateTax ?? "SGST"}`, rate: halfRate(g.gstRate), amount: intra ? pdfMoney(g.sgstPaise) : "" },
         { label: "Add CGST", rate: halfRate(g.gstRate), amount: intra ? pdfMoney(g.cgstPaise) : "" },
       );
     }

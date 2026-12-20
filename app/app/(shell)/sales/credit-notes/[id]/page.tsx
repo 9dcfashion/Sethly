@@ -5,7 +5,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { requirePage } from "@/lib/auth/context";
 import { formatDate } from "@/lib/dates";
-import { amountInWords, displayHsn, formatMobile, formatRate, stateLabel } from "@/lib/gst";
+import { amountInWords, displayHsn, formatMobile, formatRate, stateLabel, stateTaxName } from "@/lib/gst";
 import { formatINR, formatQty } from "@/lib/money";
 import type { CreditNote, CreditNoteItem, SalesInvoice } from "@/lib/types/db";
 import { CreditNoteSettlement } from "@/components/exchange/credit-note-settlement";
@@ -196,7 +196,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
               ) : (
                 <>
                   <Line label="CGST" value={formatINR(note.cgst_paise)} />
-                  <Line label="SGST" value={formatINR(note.sgst_paise)} />
+                  <Line label={stateTaxName(invoice?.place_of_supply_state)} value={formatINR(note.sgst_paise)} />
                 </>
               )
             ) : null}

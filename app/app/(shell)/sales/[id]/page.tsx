@@ -11,7 +11,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePage } from "@/lib/auth/context";
 import { formatDate, formatDateTime, istDateString } from "@/lib/dates";
-import { DOCUMENT_TITLES, displayHsn, formatMobile, formatRate, stateLabel, summariseByRate } from "@/lib/gst";
+import { DOCUMENT_TITLES, displayHsn, formatMobile, formatRate, stateLabel, stateTaxName, summariseByRate } from "@/lib/gst";
 import { mrpSavingsPaise } from "@/lib/invoices/savings";
 import { formatINR, formatQty } from "@/lib/money";
 import type { CreditNote, Outlet, SalesInvoice, SalesInvoiceItem, SalesPayment } from "@/lib/types/db";
@@ -230,7 +230,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
           <p>
             Place of supply: <span className="font-medium">{stateLabel(invoice.place_of_supply_state)}</span>
           </p>
-          {taxed ? <p className="text-muted-foreground">{invoice.is_inter_state ? "Another state: IGST" : "Same state: CGST + SGST"}</p> : null}
+          {taxed ? <p className="text-muted-foreground">{invoice.is_inter_state ? "Another state: IGST" : `Same state: CGST + ${stateTaxName(invoice.place_of_supply_state)}`}</p> : null}
           {invoice.pos_override_reason ? <p className="text-muted-foreground">Place of supply changed by the cashier: {invoice.pos_override_reason}</p> : null}
           <p className="text-muted-foreground">Reverse charge: {invoice.reverse_charge ? "Yes" : "No"}</p>
           <p className="text-muted-foreground">
@@ -326,7 +326,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
                       ) : (
                         <>
                           <TableHead className="text-right">CGST</TableHead>
-                          <TableHead className="text-right">SGST</TableHead>
+                          <TableHead className="text-right">{stateTaxName(invoice.place_of_supply_state)}</TableHead>
                         </>
                       )}
                       <TableHead className="text-right">Cess</TableHead>
@@ -429,7 +429,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
                 ) : (
                   <>
                     <TotalRow label="CGST" value={formatINR(invoice.cgst_paise)} />
-                    <TotalRow label="SGST" value={formatINR(invoice.sgst_paise)} />
+                    <TotalRow label={stateTaxName(invoice.place_of_supply_state)} value={formatINR(invoice.sgst_paise)} />
                   </>
                 )}
                 {invoice.cess_paise > 0 ? <TotalRow label="Cess" value={formatINR(invoice.cess_paise)} /> : null}

@@ -2,7 +2,7 @@ import { formatDate } from "@/lib/dates";
 import { COMPOSITION_DECLARATION, DOCUMENT_TITLES, type DocumentType } from "@/lib/gst/config";
 import { upiPaymentUri } from "@/lib/gst/document";
 import { formatRate, summariseByRate, type RateSummaryRow } from "@/lib/gst/engine";
-import { getState, stateLabel } from "@/lib/gst/states";
+import { getState, stateLabel, stateTaxName } from "@/lib/gst/states";
 import { displayHsn, maskAccountNumber } from "@/lib/gst/validators";
 import { amountInWords } from "@/lib/gst/words";
 import { Decimal, formatQty, roundPaise } from "@/lib/money";
@@ -120,6 +120,8 @@ export interface InvoiceView {
   showTax: boolean;
   showHsn: boolean;
   interState: boolean;
+  /** The state half of intra-state GST: UTGST in a union territory without a legislature (Chandigarh…). */
+  stateTax?: "SGST" | "UTGST";
   showCess: boolean;
   showDiscount: boolean;
 
@@ -471,6 +473,7 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
     // A code on a charge line alone (the service charge's SAC) is no reason for an HSN column of blanks.
     showHsn: showGstFields && lines.some((l) => l.kind !== "charge" && l.hsn.length > 0),
     interState: invoice.is_inter_state,
+    stateTax: stateTaxName(invoice.place_of_supply_state ?? invoice.seller_state_code),
     showCess,
     showDiscount: items.some((i) => i.discount_paise > 0),
 

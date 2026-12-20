@@ -109,11 +109,14 @@ export function ThermalReceipt({
   logoSrc,
   upiQr,
   cashier,
+  reprintNo = 0,
 }: {
   view: InvoiceView;
   logoSrc: string | null;
   upiQr: string | null;
   cashier: string | null;
+  /** 1 for the first reprint of this bill, 2 for the next…: the slip then says DUPLICATE. */
+  reprintNo?: number;
 }) {
   const t = view.totals;
   const received = view.payments.filter((p) => p.mode !== "credit");
@@ -129,6 +132,7 @@ export function ThermalReceipt({
 
   return (
     <article className="thermal" aria-label={`${view.title} ${view.number}`}>
+      {reprintNo > 0 ? <p className="thermal-center thermal-bold">*** DUPLICATE · reprint {reprintNo} ***</p> : null}
       <header className="thermal-center">
         {logoSrc ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -189,7 +193,7 @@ export function ThermalReceipt({
       )}
       {t.discountPaise > 0 ? <Row left={view.showTax ? "Discount given" : "Discount"} right={`-${money(t.discountPaise)}`} /> : null}
       {view.showTax && !view.interState ? <Row left="CGST" right={money(t.cgstPaise)} /> : null}
-      {view.showTax && !view.interState ? <Row left="SGST" right={money(t.sgstPaise)} /> : null}
+      {view.showTax && !view.interState ? <Row left={view.stateTax ?? "SGST"} right={money(t.sgstPaise)} /> : null}
       {view.showTax && view.interState ? <Row left="IGST" right={money(t.igstPaise)} /> : null}
       {view.showCess ? <Row left="Cess" right={money(t.cessPaise)} /> : null}
       {t.roundOffPaise !== 0 ? (
@@ -215,7 +219,7 @@ export function ThermalReceipt({
               right={
                 view.interState
                   ? `IGST ${money(row.igstPaise)}`
-                  : `C ${money(row.cgstPaise)} S ${money(row.sgstPaise)}`
+                  : `C ${money(row.cgstPaise)} ${view.stateTax === "UTGST" ? "U" : "S"} ${money(row.sgstPaise)}`
               }
             />
           ))}

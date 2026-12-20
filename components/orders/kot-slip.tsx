@@ -39,9 +39,11 @@ function Line({ line, cancelled = false }: { line: KotLine; cancelled?: boolean 
 }
 
 /** The printed kitchen ticket. No prices: a KOT is not a bill. */
-export function KotSlip({ view }: { view: KotView }) {
+export function KotSlip({ view, reprint = false }: { view: KotView; reprint?: boolean }) {
   return (
     <article className="thermal" aria-label={`KOT ${view.kotNo}`}>
+      {/* A ticket printed again (paper jam, lost slip) must not be cooked twice. */}
+      {reprint ? <p className="thermal-center thermal-bold kot-station">REPRINT · already sent, do not prepare</p> : null}
       <p className="thermal-center thermal-title">Kitchen order ticket</p>
       <p className="kot-heading">{view.heading}</p>
       <p className="thermal-center thermal-bold">{view.orderLine}</p>
