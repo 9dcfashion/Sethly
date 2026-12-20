@@ -236,8 +236,8 @@ function ApprovalForm({
           </p>
         ) : approvers.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            Nobody at this outlet can approve yet. The owner can set their own PIN under Approvals, or give a manager the
-            &quot;Approve with a PIN&quot; permission.
+            Nobody else at this outlet can approve this (nobody approves their own request). The owner can set their own PIN
+            under Approvals, or give a manager the &quot;Approve with a PIN&quot; permission.
           </p>
         ) : (
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Person approving">

@@ -772,6 +772,7 @@ export function ExchangeScreen({
             amountPaise={customerPays}
             description="The new items less the credit note. Split across modes, or take an old item or a bank offer."
             submitLabel="Confirm exchange"
+            outletId={context.outletId}
             onConfirm={(c) => void confirm(c)}
           />
           <DiscountDialog
