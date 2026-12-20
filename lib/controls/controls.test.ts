@@ -3,7 +3,7 @@ import { addManualItem, computeCart, emptyCart, setQuantity, approvalCapError } 
 import type { CartResult, CartState, PosContext } from "@/lib/pos/types";
 import { fixtureContext, fixtureDevice, fixtureSale, fixtureSeller, OUTLET_ID, uuidOf } from "@/lib/offline/fixtures";
 import { createMemoryRepo } from "@/lib/offline/memory";
-import { approveBackdatedBill } from "@/lib/offline/queue";
+import { approveBackdatedBill, ownerAcceptBackdatedBill } from "@/lib/offline/queue";
 import { submitSale } from "@/lib/offline/sale";
 import { META_LAST_SYNC } from "@/lib/offline/types";
 import { deviceLabel } from "./device";
@@ -221,5 +221,32 @@ describe("offline bills carry when they were made (back-dating guard)", () => {
     });
     // The printed number stays.
     expect(row.input.invoice_number).toBe(row.number);
+  });
+
+  it("the owner's own bill goes again with no OK: dated today when its day was closed, as printed otherwise", async () => {
+    const t = setup();
+    await submitSale(t.deps, fixtureSale(1));
+    await submitSale(t.deps, fixtureSale(2));
+    await submitSale(t.deps, fixtureSale(3));
+    await t.repo.patchQueueRows([
+      { clientUuid: uuidOf(1), patch: { status: "conflict", lastCode: "backdated_closed", lastError: "closed" } },
+      { clientUuid: uuidOf(2), patch: { status: "conflict", lastCode: "backdated", lastError: "older than 24 hours" } },
+      { clientUuid: uuidOf(3), patch: { status: "conflict", lastCode: "number_conflict", lastError: "taken" } },
+    ]);
+    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(1), "2026-12-21")).toBe(true);
+    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(2), "2026-12-21")).toBe(true);
+    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(3), "2026-12-21")).toBe(false);
+    const closed = t.repo.queue.get(uuidOf(1))!;
+    expect(closed).toMatchObject({ status: "pending", lastCode: null });
+    expect(closed.input.invoice_date).toBe("2026-12-21");
+    expect(closed.input.meta).toMatchObject({ offline: { redated_from: "2026-12-20" } });
+    expect(closed.input.meta).not.toHaveProperty("backdate_approval_id");
+    const late = t.repo.queue.get(uuidOf(2))!;
+    expect(late).toMatchObject({ status: "pending", lastCode: null });
+    expect(late.input.invoice_date).toBe("2026-12-20");
+    expect(late.input.meta).not.toHaveProperty("backdate_approval_id");
+    expect(t.repo.queue.get(uuidOf(3))!.status).toBe("conflict");
+    // Already sent again: a second call does nothing.
+    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(1), "2026-12-21")).toBe(false);
   });
 });

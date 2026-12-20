@@ -2,7 +2,9 @@
  * 30-case re-run (group c): the owner's own back-dated offline bill.
  * Migration 20261222030000_owner_backdated_offline.sql. Nobody else can OK the owner's
  * bill (the asker is left out of the approvers), so it is accepted and logged instead;
- * everyone else's bill still needs the OK, and a closed day still refuses it.
+ * everyone else's bill still needs the OK. A closed day still refuses it; the till then
+ * sends the owner's bill again dated today (lib/offline/queue ownerAcceptBackdatedBill),
+ * which goes in with no PIN and keeps the original date in the log.
  */
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -14,7 +16,7 @@ type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-exp
 let db: Db;
 let owner: string, cashier: string;
 let biz: TestBusiness;
-let fy: string, yesterday: string, twoDaysAgo: string;
+let fy: string, today: string, yesterday: string, twoDaysAgo: string;
 const devices: Record<string, string> = {};
 
 function rpc<T = any>(user: string, fn: string, args: Record<string, unknown>): Promise<T> { // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -54,9 +56,10 @@ beforeAll(async () => {
   biz = await createBusiness(db, owner, { name: "FreshMart" });
   await addMember(db, biz, cashier, "cashier");
   const r = (await db.query<Row>(
-    `select public.financial_year(public.ist_today()) as fy, (public.ist_today() - 1)::text as y, (public.ist_today() - 2)::text as y2`,
+    `select public.financial_year(public.ist_today()) as fy, public.ist_today()::text as t, (public.ist_today() - 1)::text as y, (public.ist_today() - 2)::text as y2`,
   )).rows[0];
   fy = r.fy;
+  today = r.t;
   yesterday = r.y;
   twoDaysAgo = r.y2;
   for (const prefix of ["O1", "C1", "O2"]) {
@@ -98,8 +101,26 @@ describe("a day that has been closed", () => {
     });
   });
 
-  it("still refuses the owner's bill dated that day (it is posted dated today instead)", async () => {
-    const m = { offline: { made_at: ist(yesterday, "23:59"), last_sync_at: ist(yesterday, "23:00") } };
-    await expectHint(offline({ device: "O2", seq: 1, date: yesterday, meta: m, actor: owner, clientUuid: randomUUID() }), "backdated_closed_day");
+  const stuck = randomUUID();
+  const made = { made_at: ist(yesterday, "23:59"), last_sync_at: ist(yesterday, "23:00") };
+
+  it("never puts the owner's bill into the closed day", async () => {
+    await expectHint(offline({ device: "O2", seq: 1, date: yesterday, meta: { offline: made }, actor: owner, clientUuid: stuck }), "backdated_closed_day");
+  });
+
+  it("takes it dated today when the till sends it again as the owner's, with no PIN, and logs the original date", async () => {
+    const r = await offline({ device: "O2", seq: 1, date: today, meta: { offline: { ...made, redated_from: yesterday } }, actor: owner, clientUuid: stuck });
+    const inv = (await db.query<Row>(
+      `select invoice_date::text as d, (select min(received_on)::text from public.sales_payments p where p.invoice_id = i.id) as paid
+         from public.sales_invoices i where id = $1`, [r.invoice_id])).rows[0];
+    expect(inv.d).toBe(today);
+    if (inv.paid) expect(inv.paid).toBe(today); // the money counts in today's drawer, not the closed day
+    const ev = (await db.query<Row>(`select kind, approval_id, detail from public.control_events where document_id = $1`, [r.invoice_id])).rows[0];
+    expect(ev).toMatchObject({ kind: "backdated", approval_id: null, detail: { accepted: "owner", redated_from: yesterday } });
+  });
+
+  it("a cashier's bill for the closed day still needs a manager's OK to be dated today", async () => {
+    const m = { offline: { made_at: ist(yesterday, "22:00"), last_sync_at: ist(yesterday, "21:00"), redated_from: yesterday } };
+    await expectHint(offline({ device: "C1", seq: 3, date: today, meta: m, actor: cashier, clientUuid: randomUUID() }), "backdated_needs_ok");
   });
 });

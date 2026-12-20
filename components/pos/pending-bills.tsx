@@ -19,7 +19,7 @@ import { compareNumbers, peekNumber } from "@/lib/offline/numbering";
 import { getOfflineRepo } from "@/lib/offline/db";
 import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { istDateString } from "@/lib/dates";
-import { approveBackdatedBill, discardBill, reissueBill, retryBill } from "@/lib/offline/queue";
+import { approveBackdatedBill, discardBill, ownerAcceptBackdatedBill, reissueBill, retryBill } from "@/lib/offline/queue";
 import type { DeviceRecord, QueueRow, QueueStatus } from "@/lib/offline/types";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -43,6 +43,7 @@ export function PendingBills({
   rows,
   device,
   canDiscard,
+  isOwner = false,
   onChanged,
 }: {
   businessId: string;
@@ -51,6 +52,8 @@ export function PendingBills({
   device: DeviceRecord | null;
   /** Owners and managers only (sales.cancel). */
   canDiscard: boolean;
+  /** The owner: their own back-dated bill goes again without a PIN (nobody else could OK it). */
+  isOwner?: boolean;
   onChanged: () => void;
 }) {
   const [receipt, setReceipt] = useState<QueueRow | null>(null);
@@ -96,6 +99,14 @@ export function PendingBills({
   // their phone); a bill for a closed day is posted dated today instead.
   async function okBackdated(row: QueueRow) {
     const closed = row.lastCode === "backdated_closed";
+    if (isOwner) {
+      const ok = await act(
+        () => ownerAcceptBackdatedBill(repo(), row.clientUuid, istDateString()).then(() => undefined),
+        closed ? `Bill ${row.number} will be posted dated today` : `Bill ${row.number} will be sent again`,
+      );
+      if (ok) onChanged();
+      return;
+    }
     const granted = await approval.request("backdated_bill", {
       outletId: row.outletId,
       amountPaise: row.totalPaise,
@@ -208,7 +219,13 @@ export function PendingBills({
           ) : null}
           {row.status === "conflict" && (row.lastCode === "backdated" || row.lastCode === "backdated_closed") ? (
             <Button type="button" size="sm" disabled={busy} onClick={() => void okBackdated(row)}>
-              {row.lastCode === "backdated_closed" ? "Post dated today (manager)" : "Ask manager to accept"}
+              {row.lastCode === "backdated_closed"
+                ? isOwner
+                  ? "Post dated today"
+                  : "Post dated today (manager)"
+                : isOwner
+                  ? "Send again"
+                  : "Ask manager to accept"}
             </Button>
           ) : null}
           {row.status === "conflict" && row.lastCode === "number_conflict" ? (

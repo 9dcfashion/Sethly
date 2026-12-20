@@ -79,7 +79,7 @@ export const BACKDATE_CODES = ["backdated", "backdated_closed"] as const;
 export async function approveBackdatedBill(
   repo: OfflineRepo,
   clientUuid: string,
-  approvalId: string,
+  approvalId: string | null,
   opts: { redateToday?: string } = {},
 ): Promise<void> {
   const row = await repo.getQueueRow(clientUuid);
@@ -93,11 +93,24 @@ export async function approveBackdatedBill(
     ...(redate ? { invoice_date: opts.redateToday } : {}),
     meta: {
       ...meta,
-      backdate_approval_id: approvalId,
+      ...(approvalId ? { backdate_approval_id: approvalId } : {}),
       offline: { ...offline, ...(redate ? { redated_from: row.input.invoice_date } : {}) },
     },
   };
   await repo.patchQueueRows([{ clientUuid, patch: { input, status: "pending", nextAttemptAt: 0, lastError: null, lastCode: null } }]);
+}
+
+/**
+ * The owner is the one who would OK a back-dated bill, so the server takes the owner's own
+ * bill without anyone's PIN (20261222030000). The till sends such a bill again by itself:
+ * dated `today` when its day has been closed (the slip keeps its date; the server records the
+ * original as redated_from). Returns false when the row is not such a conflict.
+ */
+export async function ownerAcceptBackdatedBill(repo: OfflineRepo, clientUuid: string, today: string): Promise<boolean> {
+  const row = await repo.getQueueRow(clientUuid);
+  if (!row || row.status !== "conflict" || !(BACKDATE_CODES as readonly string[]).includes(row.lastCode ?? "")) return false;
+  await approveBackdatedBill(repo, clientUuid, null, row.lastCode === "backdated_closed" ? { redateToday: today } : {});
+  return true;
 }
 
 /**

@@ -11,7 +11,7 @@ import { istDateString } from "@/lib/dates";
 import { describeAge } from "@/lib/offline/age";
 import { getOfflineRepo, requestPersistentStorage } from "@/lib/offline/db";
 import { peekNumber, reconcileCounters } from "@/lib/offline/numbering";
-import { countQueue } from "@/lib/offline/queue";
+import { BACKDATE_CODES, countQueue, ownerAcceptBackdatedBill } from "@/lib/offline/queue";
 import { createFetchSender, runSync, SYNC_INTERVAL_MS, withSyncLock, type SyncState } from "@/lib/offline/sync";
 import { cn } from "@/lib/utils";
 import { PendingBills } from "./pending-bills";
@@ -22,7 +22,18 @@ import { useCatalogMeta, useDevice, useLastSync, useNow, useOnline, useQueueRows
  * queued bills: on load, when the connection returns, every minute while
  * anything is waiting, and on demand. Opens the "Pending and conflicts" panel.
  */
-export function PosStatus({ businessId, outletId, canDiscard }: { businessId: string; outletId: string | null; canDiscard: boolean }) {
+export function PosStatus({
+  businessId,
+  outletId,
+  canDiscard,
+  isOwner = false,
+}: {
+  businessId: string;
+  outletId: string | null;
+  canDiscard: boolean;
+  /** The owner's own back-dated bills are sent again by themselves (nobody else could OK them). */
+  isOwner?: boolean;
+}) {
   const online = useOnline();
   const now = useNow();
   const rows = useQueueRows(businessId);
@@ -33,6 +44,7 @@ export function PosStatus({ businessId, outletId, canDiscard }: { businessId: st
   const [running, setRunning] = useState(false);
   const [state, setState] = useState<SyncState | null>(null);
   const runningRef = useRef(false);
+  const ownerTried = useRef(new Set<string>());
 
   const counts = countQueue(rows);
   const needsSignIn = state === "auth";
@@ -114,6 +126,30 @@ export function PosStatus({ businessId, outletId, canDiscard }: { businessId: st
       window.removeEventListener("online", onOnline);
     };
   }, [businessId, outletId]);
+
+  // The owner's own back-dated bill: the server takes it without a PIN (a closed day's bill dated
+  // today), so it never waits for an OK nobody can give. Once per bill, so a refusal cannot loop.
+  const onOwnerConflicts = useEffectEvent(async () => {
+    const repo = getOfflineRepo(businessId);
+    if (!repo || !navigator.onLine) return;
+    const stuck = rows.filter(
+      (r) => r.status === "conflict" && (BACKDATE_CODES as readonly string[]).includes(r.lastCode ?? "") && !ownerTried.current.has(r.clientUuid),
+    );
+    if (stuck.length === 0) return;
+    let sent = 0;
+    for (const r of stuck) {
+      ownerTried.current.add(r.clientUuid);
+      if (await ownerAcceptBackdatedBill(repo, r.clientUuid, istDateString()).catch(() => false)) sent += 1;
+    }
+    if (sent === 0) return;
+    toast.message(`${sent === 1 ? `Bill ${stuck[0].number}` : `${sent} bills`} sent again as yours`, {
+      description: "Made on this tablet earlier. A bill whose day is already closed is posted dated today; its slip keeps the date it was printed with.",
+    });
+    void sync(true);
+  });
+  useEffect(() => {
+    if (isOwner && online) void onOwnerConflicts();
+  }, [rows, isOwner, online]);
 
   // Every minute while anything is waiting.
   const waiting = counts.pending > 0;
@@ -267,6 +303,7 @@ export function PosStatus({ businessId, outletId, canDiscard }: { businessId: st
               rows={rows}
               device={activeDevice}
               canDiscard={canDiscard}
+              isOwner={isOwner}
               onChanged={() => void sync(true)}
             />
           </div>
