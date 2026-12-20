@@ -25,7 +25,7 @@ import {
   type RateSummaryRow,
 } from "@/lib/gst";
 import { clearanceFor, type ClearanceMatch } from "@/lib/clearance/rules";
-import { Decimal } from "@/lib/money";
+import { Decimal, formatQty } from "@/lib/money";
 import { applyRetailPricing } from "@/lib/retail/pricing";
 import { offerPayload, syncRetailLine } from "@/lib/retail/catalog";
 import { serialIssue } from "@/lib/trade/serials";
@@ -147,9 +147,27 @@ export function exceedsStock(line: Pick<CartLine, "trackInventory" | "stock" | "
   return line.trackInventory && line.stock !== null && new Decimal(line.quantity).greaterThan(line.stock);
 }
 
+/**
+ * What is left, in the product's own unit: a box line's stock is a fraction of
+ * a box ("0.583 in stock" for 7 biscuit packs, D08), so it is shown in pieces.
+ */
+export function stockLeft(line: Pick<CartLine, "stock" | "unitFactor">): string {
+  const left = Math.max(line.stock ?? 0, 0);
+  const factor = line.unitFactor && line.unitFactor !== 1 ? line.unitFactor : 1;
+  return new Decimal(left).times(factor).toDecimalPlaces(factor === 1 ? 3 : 2).toFixed();
+}
+
+/** The badge on a line that asks for more than the outlet has. */
+export function stockShortLabel(line: Pick<CartLine, "stock" | "unitFactor">): string {
+  return (line.stock ?? 0) > 0 ? `Only ${formatQty(stockLeft(line))} in stock` : "Out of stock";
+}
+
 function stockError(line: CartLine, ctx: PosContext): string | null {
   if (ctx.allowNegativeStock || !exceedsStock(line)) return null;
   const left = Math.max(line.stock ?? 0, 0);
+  if (left > 0 && line.unitFactor && line.unitFactor !== 1) {
+    return `Not enough stock for "${line.name}": ${stockLeft(line)} left, ${new Decimal(line.quantity).times(line.unitFactor).toFixed()} needed`;
+  }
   return left > 0
     ? `Only ${new Decimal(left).toFixed()} ${line.unitCode} of "${line.name}" in stock`
     : `"${line.name}" is out of stock`;

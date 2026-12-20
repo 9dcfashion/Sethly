@@ -27,6 +27,8 @@ import {
   setUnitPrice,
   isManualLine,
   syncCartWithCatalog,
+  stockLeft,
+  stockShortLabel,
 } from "./cart";
 import { createLocalParkedStore, toParkedBill } from "./parked";
 import { buildCatalogIndex, resolveScan, searchCatalog } from "./search";
@@ -562,5 +564,15 @@ describe("manual items (not in the product list)", () => {
     const parked = toParkedBill(cart, 2500_00);
     expect(parked.cart.lines[0].productId).toBeNull();
     expect(parked.itemCount).toBe(1);
+  });
+});
+
+describe("stock badge on a box line (D08)", () => {
+  it("shows what is left in the product's own pieces, not a fraction of a box", () => {
+    // 10 Good Day packs, 3 on the loose line: 7 left for the box line = 0.5833 of a box.
+    expect(stockShortLabel({ stock: 7 / 12, unitFactor: 12 })).toBe("Only 7 in stock");
+    expect(stockLeft({ stock: 7 / 12, unitFactor: 12 })).toBe("7");
+    expect(stockShortLabel({ stock: 2.5, unitFactor: undefined })).toBe("Only 2.5 in stock");
+    expect(stockShortLabel({ stock: -5, unitFactor: 12 })).toBe("Out of stock");
   });
 });

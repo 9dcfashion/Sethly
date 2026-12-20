@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { formatMobile, formatRate } from "@/lib/gst";
 import { mrpSavingsPaise } from "@/lib/invoices/savings";
-import { Decimal, formatINR, formatQty, paiseToRupees, rupeesToPaise } from "@/lib/money";
-import { exceedsStock, isDiscountSet, lineDiscountPaise, lineGrossPaise, type CartSummary } from "@/lib/pos/cart";
+import { Decimal, formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
+import { exceedsStock, isDiscountSet, lineDiscountPaise, lineGrossPaise, stockShortLabel, type CartSummary } from "@/lib/pos/cart";
 import type { CartIssue, CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { cn } from "@/lib/utils";
 import { OfferStrip, RetailLineInfo } from "@/components/retail/line-retail-info";
@@ -57,7 +57,7 @@ function LineCard({ line, ctx, handlers }: { line: CartLine; ctx: PosContext; ha
               {overStock ? (
                 <StatusBadge
                   tone={ctx.allowNegativeStock ? "amber" : "red"}
-                  label={(line.stock ?? 0) > 0 ? `Only ${formatQty(line.stock)} in stock` : "Out of stock"}
+                  label={stockShortLabel(line)}
                 />
               ) : null}
               {overridden ? <StatusBadge tone="blue" label={`Price changed from ${formatINR(line.listPricePaise)}`} /> : null}
