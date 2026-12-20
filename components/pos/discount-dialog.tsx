@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field } from "@/components/shared/field";
 import { Input } from "@/components/ui/input";
 import { formatINR } from "@/lib/money";
-import { discountLimitFor, isDiscountSet, proposedDiscountPercent, type CartSummary } from "@/lib/pos/cart";
+import { discountLimitFor, isDiscountSet, proposedDiscountPaise, proposedDiscountPercent, type CartSummary } from "@/lib/pos/cart";
 import type { CartDiscountApproval, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { DiscountKindToggle, discountInputValue, parseDiscountInput } from "./cart-lines";
 
@@ -47,16 +47,19 @@ function DiscountForm({
 
   async function askManager() {
     if (!overLimit) return;
+    // The manager approves a % AND the rupees it comes to now; items added later that push it higher need a new approval.
+    const amountPaise = proposedDiscountPaise(cart, overLimit.discount, ctx);
     const granted = await approval.request("discount", {
       outletId: ctx.outletId,
       percent: overLimit.percent,
+      amountPaise,
       documentType: "cart",
       documentRef: cart.clientUuid,
       documentLabel: `POS bill, ${formatINR(summary.totals.subtotalPaise)}`,
-      summary: `${overLimit.percent}% off this bill (before tax). Your limit is ${limit.maxPercent}%.`,
+      summary: `${overLimit.percent}% off this bill (${formatINR(amountPaise)} before tax, on ${formatINR(summary.totals.subtotalPaise)}). Your limit is ${limit.maxPercent}%.`,
     });
     if (!granted) return;
-    const problem = onApply(overLimit.discount, { id: granted.id, percent: overLimit.percent, approverName: granted.approverName });
+    const problem = onApply(overLimit.discount, { id: granted.id, percent: overLimit.percent, approverName: granted.approverName, amountPaise });
     if (problem) return setError(problem);
     onClose();
   }

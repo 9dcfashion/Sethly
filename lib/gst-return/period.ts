@@ -100,3 +100,14 @@ export function irpDate(date: string): string {
   const [y, m, d] = date.slice(0, 10).split("-");
   return `${d}/${m}/${y}`;
 }
+
+/**
+ * The last day a GST credit note may reduce the tax on a bill (CGST Act s.34(2)): 30 November after
+ * the end of the bill's financial year. "2025-03-15" → "2025-11-30"; "2025-04-01" → "2026-11-30".
+ * (The annual return, if filed earlier, ends it sooner; the app does not know that date.)
+ */
+export function creditNoteDeadline(invoiceDate: string): string {
+  const [y, m] = invoiceDate.slice(0, 7).split("-").map(Number);
+  const fyEnd = m >= 4 ? y + 1 : y;
+  return `${fyEnd}-11-30`;
+}

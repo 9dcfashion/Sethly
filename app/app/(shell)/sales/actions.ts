@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ActionError, runAction, unwrap, type ActionResult } from "@/lib/actions";
+import { formatDate, istDateString } from "@/lib/dates";
+import { creditNoteDeadline } from "@/lib/gst-return/period";
 import { uuid } from "@/lib/validation/common";
 import { cancelInvoiceSchema, collectionSchema, creditNoteSchema } from "@/lib/validation/sales";
 
@@ -23,6 +25,20 @@ export async function cancelInvoiceAction(input: unknown): Promise<ActionResult<
 /** Issue a credit note for returned items. Returns the new credit note's id. */
 export async function createCreditNoteAction(input: unknown): Promise<ActionResult<{ id: string }>> {
   return runAction(creditNoteSchema, input, { perm: "sales.credit_note" }, async (data, ctx) => {
+    // s.34(2): a credit note cannot reduce GST after 30 Nov following the bill's financial year.
+    const { data: bill } = await ctx.supabase
+      .from("sales_invoices")
+      .select("invoice_number, invoice_date, cgst_paise, sgst_paise, igst_paise, cess_paise")
+      .eq("id", data.invoice_id)
+      .maybeSingle<{ invoice_number: string; invoice_date: string; cgst_paise: number; sgst_paise: number; igst_paise: number; cess_paise: number }>();
+    if (bill && bill.cgst_paise + bill.sgst_paise + bill.igst_paise + bill.cess_paise > 0) {
+      const deadline = creditNoteDeadline(bill.invoice_date);
+      if (istDateString() > deadline) {
+        throw new ActionError(
+          `Bill ${bill.invoice_number} is dated ${formatDate(bill.invoice_date)}. GST credit notes for it were allowed only until ${formatDate(deadline)} (section 34), so its GST cannot be reduced now. Give the customer a discount outside GST (a commercial credit note) instead.`,
+        );
+      }
+    }
     const id = unwrap(
       await ctx.supabase.rpc("create_credit_note", {
         p_invoice_id: data.invoice_id,

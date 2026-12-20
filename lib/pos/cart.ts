@@ -25,7 +25,7 @@ import {
   type RateSummaryRow,
 } from "@/lib/gst";
 import { clearanceFor, type ClearanceMatch } from "@/lib/clearance/rules";
-import { Decimal } from "@/lib/money";
+import { Decimal, formatINR } from "@/lib/money";
 import { applyRetailPricing } from "@/lib/retail/pricing";
 import { offerPayload, syncRetailLine } from "@/lib/retail/catalog";
 import { serialIssue } from "@/lib/trade/serials";
@@ -376,6 +376,27 @@ export function proposedDiscountPercent(cart: CartState, discount: Discount, ctx
   return computeCart({ ...cart, billDiscount: discount }, ctx).limitDiscountPercent;
 }
 
+/** The discount in rupees (offers and clearance left out) if this bill discount were applied: what the manager approves. */
+export function proposedDiscountPaise(cart: CartState, discount: Discount, ctx: PosContext): number {
+  return computeCart({ ...cart, billDiscount: discount }, ctx).limitDiscountPaise;
+}
+
+/**
+ * "The bill grew": above the cashier's own limit, the discount is now more rupees than the manager
+ * approved. Null when the approval still covers it (or the cashier's own limit does).
+ */
+export function approvalCapError(
+  cart: Pick<CartState, "discountApproval">,
+  summary: Pick<CartSummary, "limitDiscountPaise" | "limitDiscountPercent">,
+  ctx: Pick<PosContext, "canDiscount" | "maxDiscountPercent">,
+): string | null {
+  const cap = cart.discountApproval?.amountPaise;
+  const { limitDiscountPaise } = summary;
+  if (cap === null || cap === undefined || limitDiscountPaise <= cap) return null;
+  if (summary.limitDiscountPercent <= (ctx.canDiscount ? ctx.maxDiscountPercent : 0)) return null;
+  return `The discount is now ${formatINR(limitDiscountPaise)}, more than the ${formatINR(cap)} the manager approved. Ask again.`;
+}
+
 function discountLimitError(cart: CartState, ctx: PosContext): string | null {
   const summary = computeCart(cart, ctx);
   if (summary.limitDiscountPaise === 0) return null;
@@ -384,7 +405,7 @@ function discountLimitError(cart: CartState, ctx: PosContext): string | null {
   if (summary.limitDiscountPercent > limit.maxPercent) {
     return `Discount of ${summary.limitDiscountPercent}% is above your limit of ${limit.maxPercent}%`;
   }
-  return null;
+  return approvalCapError(cart, summary, ctx);
 }
 
 /** Line discount as an amount or a percentage. Refused when the bill would go over the role's limit. */
@@ -595,11 +616,23 @@ export function cartIssues(cartIn: CartState, ctx: PosContext, summary: CartSumm
         code: "discount_over_limit",
         message: `Discount of ${summary.limitDiscountPercent}% is above your limit of ${limit.maxPercent}%`,
       });
+    } else {
+      // Items added after the approval: the same % is now more rupees than the manager agreed to.
+      const capped = approvalCapError(cart, summary, ctx);
+      if (capped) issues.push({ code: "discount_over_limit", message: capped });
     }
   }
 
   if (cart.placeOfSupplyOverride && cart.placeOfSupplyOverride.reason.trim().length < 3) {
     issues.push({ code: "override_reason", message: "Give a reason for changing the place of supply" });
+  }
+
+  // A composition dealer cannot supply to another state (CGST Act s.10(2)(c)).
+  if (ctx.gstScheme === "composition" && summary.interState) {
+    issues.push({
+      code: "composition_inter_state",
+      message: `Under the composition scheme you cannot sell to another state (${summary.placeOfSupply.label}). Goods handed over at your shop: set the place of supply to your own state.`,
+    });
   }
 
   for (const line of cart.lines) {

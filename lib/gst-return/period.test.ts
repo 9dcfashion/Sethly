@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultPeriod, hasEnded, irpDate, periodFromKey, portalDate, previousPeriod, recentPeriods, resolvePeriod } from "./period";
+import { creditNoteDeadline, defaultPeriod, hasEnded, irpDate, periodFromKey, portalDate, previousPeriod, recentPeriods, resolvePeriod } from "./period";
 
 // 19 Dec 2026, 10:00 IST
 const NOW = new Date("2026-12-19T04:30:00Z");
@@ -43,5 +43,13 @@ describe("return periods", () => {
   it("formats dates for the portal JSON and the e-invoice", () => {
     expect(portalDate("2026-11-05")).toBe("05-11-2026");
     expect(irpDate("2026-11-05")).toBe("05/11/2026");
+  });
+});
+
+describe("creditNoteDeadline", () => {
+  it("is 30 November after the bill's financial year (D26)", () => {
+    expect(creditNoteDeadline("2025-03-15")).toBe("2025-11-30"); // FY 2024-25
+    expect(creditNoteDeadline("2025-04-01")).toBe("2026-11-30"); // FY 2025-26
+    expect(creditNoteDeadline("2026-11-18")).toBe("2027-11-30");
   });
 });

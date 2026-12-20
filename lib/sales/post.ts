@@ -19,6 +19,7 @@ import {
   UNREGISTERED_RECIPIENT_DETAILS_THRESHOLD_PAISE,
   type InvoiceTotals,
 } from "@/lib/gst";
+import { formatINR } from "@/lib/money";
 import { verifyRetailSale } from "@/lib/retail/verify";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { InvoiceSource } from "@/lib/types/db";
@@ -150,6 +151,14 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     overrideStateCode: data.place_of_supply_override?.state_code,
   });
   const interState = isInterStateSupply(sellerState, placeOfSupply.stateCode);
+  // A composition dealer cannot supply to another state (CGST Act s.10(2)(c)); an offline bill is already printed.
+  if (business.gst_scheme === "composition" && interState && !offline) {
+    return {
+      ok: false,
+      code: "invalid",
+      message: "Under the composition scheme you cannot sell to another state. If the goods are handed over at your shop, set the place of supply to your own state.",
+    };
+  }
 
   // ── Recompute with the same engine the client used ────────────────────────
   let totals: InvoiceTotals;
@@ -201,7 +210,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
   // rules count against the cashier's limit: the same figure post_sales_invoice checks.
   // On a line with an offer, clearance is the % of what the offer left.
   const clearancePaise =
-    !offline && totals.discountPaise > 0 && !data.approval_id
+    !offline && totals.discountPaise > 0
       ? clearanceAllowancePaise(
           data.lines.map((l, i) => {
             const offer = Math.min(l.offer_discount_paise ?? 0, l.discount_paise);
@@ -224,6 +233,24 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
         ok: false,
         code: "discount_over_limit",
         message: limit > 0 ? `Discount of ${given}% is above your limit of ${limit}%` : "You are not allowed to give discounts",
+      };
+    }
+  }
+
+  // A manager approved this discount for a rupee amount (POS): a bill that grew past it needs a new approval.
+  if (!offline && data.approval_id && limitedPaise > 0) {
+    const { data: approved } = await createAdminClient()
+      .from("manager_approvals")
+      .select("amount_paise, business_id, document_type")
+      .eq("id", data.approval_id)
+      .maybeSingle<{ amount_paise: number | null; business_id: string; document_type: string | null }>();
+    const cap = approved && approved.business_id === ctx.business.id && approved.document_type === "cart" ? approved.amount_paise : null;
+    const ownLimit = ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) : 0;
+    if (cap !== null && cap !== undefined && limitedPaise > Number(cap) && discountPercent(limitedPaise, totals.subtotalPaise) > ownLimit) {
+      return {
+        ok: false,
+        code: "discount_over_limit",
+        message: `The discount is now ${formatINR(limitedPaise)}, more than the ${formatINR(Number(cap))} the manager approved. Ask again.`,
       };
     }
   }
