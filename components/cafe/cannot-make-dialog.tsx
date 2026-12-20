@@ -5,7 +5,7 @@ import { asksVoidQuantity, VoidQuantity } from "@/components/both/void-quantity"
 import { ReasonDialog } from "@/components/orders/reason-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { sharedLabel } from "@/lib/cafe/kds-parts";
+import { sharedLabel, strikeParts } from "@/lib/cafe/kds-parts";
 import { formatQty } from "@/lib/money";
 
 export const CANNOT_MAKE_REASONS = ["Out of stock", "Ran out of an ingredient", "Machine not working", "Too busy to make it"] as const;
@@ -15,6 +15,7 @@ export interface CannotMakeItem {
   name: string;
   quantity: number;
   part_ids?: string[];
+  part_qty?: number[];
   shared_by?: number | null;
 }
 
@@ -32,7 +33,8 @@ export function CannotMakeDialog({
   item: CannotMakeItem | null;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (args: { itemIds: string[]; quantity: number | null; reason: string; soldOut: boolean }) => void;
+  /** One call per entry (a dish split over bills can need two: whole parts, then part of one). */
+  onConfirm: (args: { strikes: Array<{ itemIds: string[]; quantity: number | null }>; reason: string; soldOut: boolean }) => void;
 }) {
   const [qty, setQty] = useState(1);
   const [soldOut, setSoldOut] = useState(true);
@@ -44,8 +46,9 @@ export function CannotMakeDialog({
     setSoldOut(true);
   }
   const parts = item?.part_ids && item.part_ids.length > 1 ? item.part_ids : null;
-  const asks = !!item && !parts && asksVoidQuantity(item.quantity);
   const shared = item ? sharedLabel(item) : null;
+  // A shared dish is struck whole; a dish split over bills (2 + 1 ice creams) still asks how many (D05).
+  const asks = !!item && !shared && asksVoidQuantity(item.quantity) && (!parts || item.part_qty?.length === parts.length);
   return (
     <ReasonDialog
       open={item !== null}
@@ -58,9 +61,13 @@ export function CannotMakeDialog({
       confirmLabel="Can't make it"
       onConfirm={(reason) => {
         if (!item) return;
+        const some = asks && qty < item.quantity;
         onConfirm({
-          itemIds: parts ?? [item.id],
-          quantity: asks && qty < item.quantity ? qty : null,
+          strikes: !some
+            ? [{ itemIds: parts ?? [item.id], quantity: null }]
+            : parts && item.part_qty
+              ? strikeParts(parts, item.part_qty, qty)
+              : [{ itemIds: [item.id], quantity: qty }],
           reason,
           soldOut,
         });

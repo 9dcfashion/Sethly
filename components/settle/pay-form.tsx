@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AlertCircle, Banknote, BookUser, CreditCard, Loader2, Smartphone, SplitSquareHorizontal, WifiOff } from "lucide-react";
+import { PaymentWaiting } from "@/components/controls/payment-waiting";
 import { UpiQr } from "@/components/pos/payment-dialog";
 import { CompanyBillFields, companyInput, companyProblem, emptyCompany, type CompanyDraft } from "@/components/table-bills/company-bill-fields";
 import { TipFields, emptyTip, tipInput, tipPaise, type TipDraft } from "@/components/table-bills/tip-fields";
@@ -116,6 +117,7 @@ export function PayForm({
   sellerState = null,
   tips = false,
   tipWaiters,
+  outletId = null,
 }: {
   orderId: string;
   billNo: number;
@@ -142,6 +144,8 @@ export function PayForm({
   tips?: boolean;
   /** Café: the waiters of this bill and what each served (the tip is split by it). */
   tipWaiters?: Array<{ name: string; valuePaise: number }>;
+  /** The order's outlet: offers "UPI slow? Mark waiting" (D01 late UPI) when set. */
+  outletId?: string | null;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -181,6 +185,7 @@ export function PayForm({
 
   const amountOf = (mode: SettleMode) => plan.payments.find((p) => p.mode === mode)?.amount_paise ?? 0;
   const upiPaise = method === "split" ? amountOf("upi") : method === "upi" ? total : 0;
+  const cardPaise = method === "split" ? amountOf("card") : method === "card" ? total : 0;
   const upiUri =
     settings.upiId && upiPaise > 0
       ? upiPaymentUri({ upiId: settings.upiId, payeeName: settings.businessName, amountPaise: upiPaise, note: upiNote })
@@ -544,6 +549,17 @@ export function PayForm({
                     className="h-11"
                     value={draft.references.card}
                     onChange={(e) => update({ ...draft, references: { ...draft.references, card: e.target.value } })}
+                  />
+                ) : null}
+
+                {outletId && online && (upiPaise > 0 || cardPaise > 0) ? (
+                  <PaymentWaiting
+                    outletId={outletId}
+                    clientRef={`order:${orderId}:${billNo}`}
+                    tries={[
+                      ...(upiPaise > 0 ? [{ mode: "upi" as const, amountPaise: upiPaise }] : []),
+                      ...(cardPaise > 0 ? [{ mode: "card" as const, amountPaise: cardPaise }] : []),
+                    ]}
                   />
                 ) : null}
 

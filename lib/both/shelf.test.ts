@@ -151,6 +151,18 @@ describe("shelf lines on an order", () => {
     expect(shelfLines(items).map((i) => i.id)).toEqual(["free", "bill2", "plain"]);
     expect(shelfQuantityOnOrder([line({ quantity: 2 }), line({ quantity: 0.5, product_id: "p-cola" }), line({ status: "void", quantity: 9 })], "p-cola")).toBe(2.5);
   });
+
+  it("a Coke served at the table does not take the cans brought to the counter later (D01)", () => {
+    const served = line({ id: "served", restaurant_service: true });
+    // The guest's Coke from the KOT: a later scan starts its own line.
+    expect(shelfLineFor([served], "p-cola")).toBeNull();
+    // The line just added (served by the outlet's default) takes the second scan: 2 cans, 1 tap to "Take away".
+    const fresh = line({ id: "fresh", restaurant_service: true });
+    expect(shelfLineFor([served, fresh], "p-cola", "fresh")?.id).toBe("fresh");
+    // A take-away line always takes more.
+    const away = line({ id: "away", restaurant_service: false });
+    expect(shelfLineFor([served, away], "p-cola")?.id).toBe("away");
+  });
 });
 
 describe("one bill for table food and shelf goods (C17)", () => {

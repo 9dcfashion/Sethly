@@ -202,8 +202,16 @@ export function KitchenBoard({ businessId, outlet, outlets, tickets, serverNow, 
     // Parts of one dish (split bills) move together.
     if (next) change(partIds(item), next);
   };
-  const onCannotMakeConfirm = (args: { itemIds: string[]; quantity: number | null; reason: string; soldOut: boolean }) => {
-    run(() => kitchenCannotMakeAction({ item_ids: args.itemIds, quantity: args.quantity, reason: args.reason, sold_out: args.soldOut }), {
+  const onCannotMakeConfirm = (args: { strikes: Array<{ itemIds: string[]; quantity: number | null }>; reason: string; soldOut: boolean }) => {
+    run(async () => {
+      // Usually one call; a dish split over bills can need a second (part of one line).
+      let result = await kitchenCannotMakeAction({ item_ids: args.strikes[0].itemIds, quantity: args.strikes[0].quantity, reason: args.reason, sold_out: args.soldOut });
+      for (const s of args.strikes.slice(1)) {
+        if (!result.ok) break;
+        result = await kitchenCannotMakeAction({ item_ids: s.itemIds, quantity: s.quantity, reason: args.reason, sold_out: args.soldOut });
+      }
+      return result;
+    }, {
       success: "Taken off the bill. The waiter is told.",
       onSuccess: () => {
         setCannot(null);

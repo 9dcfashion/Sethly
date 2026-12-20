@@ -71,13 +71,21 @@ export function shelfLines<T extends Pick<OrderItemRow, "is_shelf" | "status">>(
 
 /**
  * The shelf line another tap or scan of this product adds to: same product on
- * bill 1, not given free. Null when a new line is needed.
+ * bill 1, not given free. Null when a new line is needed. A line served at the
+ * table only takes more while it is the line just added (`growServed`, scan twice
+ * = 2): goods brought to the counter later get their own line, so the Coke drunk
+ * at the table and the two taken home stay apart (D01).
  */
-export function shelfLineFor<T extends Pick<OrderItemRow, "is_shelf" | "status" | "product_id" | "bill_no" | "is_comp">>(
+export function shelfLineFor<T extends Pick<OrderItemRow, "id" | "is_shelf" | "status" | "product_id" | "bill_no" | "is_comp" | "restaurant_service">>(
   items: readonly T[],
   productId: string,
+  growServed: string | null = null,
 ): T | null {
-  return shelfLines(items).find((i) => i.product_id === productId && i.bill_no === 1 && !i.is_comp) ?? null;
+  return (
+    shelfLines(items).find(
+      (i) => i.product_id === productId && i.bill_no === 1 && !i.is_comp && (!i.restaurant_service || i.id === growServed),
+    ) ?? null
+  );
 }
 
 /** How much of this product the order already holds on shelf lines (for the stock check). */

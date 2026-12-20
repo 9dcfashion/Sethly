@@ -107,10 +107,12 @@ export function useShelf(opts: UseShelfOptions) {
 
   /** Where the next tap of this product goes: its shelf line, or one just added. */
   function lineFor(productId: string, items: OrderItemRow[]): { id: string; quantity: number; seen: string | null } | null {
-    const line = shelfLineFor(items, productId);
-    if (line) return { id: line.id, quantity: latestQuantity(line), seen: line.updated_at };
     const r = recent.current.get(productId);
-    if (r && Date.now() - r.at < RECENT_LINE_MS && !hiddenRef.current.has(r.id) && !items.some((i) => i.id === r.id)) {
+    const fresh = r && Date.now() - r.at < RECENT_LINE_MS && !hiddenRef.current.has(r.id) ? r.id : null;
+    // A line served at the table grows only while it is the one just added (D01).
+    const line = shelfLineFor(items, productId, fresh);
+    if (line) return { id: line.id, quantity: latestQuantity(line), seen: line.updated_at };
+    if (r && fresh && !items.some((i) => i.id === r.id)) {
       const d = draftsRef.current[r.id];
       return { id: r.id, quantity: d ? d.qty : r.quantity, seen: null };
     }

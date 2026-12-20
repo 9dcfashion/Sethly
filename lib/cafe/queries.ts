@@ -54,14 +54,17 @@ export async function loadRuleTargets(ctx: Ctx): Promise<{ dishes: RulePickDish[
       .limit(2000),
     ctx.supabase.from("product_categories").select("id, name").eq("business_id", ctx.business.id).order("name", { ascending: true }).limit(500),
   ]);
+  const list = ((dishes.data ?? []) as Array<{ id: string; name: string; category_id: string | null; sale_price_paise: number }>).map((d) => ({
+    id: d.id,
+    name: d.name,
+    category_id: d.category_id,
+    price_paise: Number(d.sale_price_paise),
+  }));
+  // Only sections with dishes in them: a "Both" shop's "Shelf" or "Ingredients" is not a happy-hour choice.
+  const used = new Set(list.map((d) => d.category_id).filter(Boolean));
   return {
-    dishes: ((dishes.data ?? []) as Array<{ id: string; name: string; category_id: string | null; sale_price_paise: number }>).map((d) => ({
-      id: d.id,
-      name: d.name,
-      category_id: d.category_id,
-      price_paise: Number(d.sale_price_paise),
-    })),
-    categories: (categories.data ?? []) as Array<{ id: string; name: string }>,
+    dishes: list,
+    categories: ((categories.data ?? []) as Array<{ id: string; name: string }>).filter((c) => used.has(c.id)),
   };
 }
 

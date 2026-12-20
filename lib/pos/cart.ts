@@ -712,6 +712,8 @@ export function syncCartWithCatalog(
   lookup: (productId: string) => CatalogProduct | undefined,
   /** Quantity sold from this device since the catalog was loaded, per product. */
   soldSinceLoad: (productId: string) => number = () => 0,
+  /** The outlet's GST on food (PosContext.restaurantGstRate): food lines keep it (D19). */
+  outletRate: number | null = null,
 ): CartState {
   let changed = false;
   const lines = cart.lines.map((line) => {
@@ -738,6 +740,11 @@ export function syncCartWithCatalog(
     };
     // Retail fields; a box line keeps its box price and unit (lib/retail/catalog).
     syncRetailLine(next, line, p, stock);
+    // Food (SAC 996331) stays at this outlet's rate, as addProduct put it (not the dish's own rate).
+    if (outletRate !== null && isRestaurantServiceCode(p.hsn_code)) {
+      next.gstRate = outletRate;
+      next.baseGstRate = outletRate;
+    }
     // Stock extras: the batch (and its price cap) and the hand-over outlet stay on the line.
     const synced = syncBatchLine(next, line, p, istDateString());
     if (line.fulfil) synced.fulfil = line.fulfil;

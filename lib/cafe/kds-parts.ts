@@ -24,6 +24,8 @@ export interface PartLike {
 export type Grouped<T> = T & {
   /** Every order line this ticket line stands for (a tap changes them all). */
   part_ids: string[];
+  /** The quantity of each part, in the order of part_ids. */
+  part_qty: number[];
   /** Guests sharing the dish, or null. */
   shared_by: number | null;
 };
@@ -40,10 +42,11 @@ export function groupKitchenParts<T extends PartLike>(items: readonly T[]): Arra
       found.total = found.total.plus(item.quantity);
       found.row.quantity = found.total.toDecimalPlaces(3).toNumber();
       found.row.part_ids.push(item.id);
+      found.row.part_qty.push(item.quantity);
       if (!found.row.shared_by && item.share_parts) found.row.shared_by = item.share_parts;
       continue;
     }
-    const row: Grouped<T> = { ...item, part_ids: [item.id], shared_by: item.share_parts ?? null };
+    const row: Grouped<T> = { ...item, part_ids: [item.id], part_qty: [item.quantity], shared_by: item.share_parts ?? null };
     byKey.set(key, { row, total: new Decimal(item.quantity) });
     out.push(row);
   }
@@ -53,6 +56,31 @@ export function groupKitchenParts<T extends PartLike>(items: readonly T[]): Arra
 /** The order lines a ticket line stands for. */
 export function partIds(item: { id: string; part_ids?: readonly string[] | null }): string[] {
   return item.part_ids && item.part_ids.length > 0 ? [...item.part_ids] : [item.id];
+}
+
+/**
+ * What to strike when the kitchen cannot make `qty` of a dish whose parts sit on
+ * different bills (D05: 3 ice creams split 2 + 1): from the last part back, so a
+ * split copy goes before the line it was cut from. Whole parts go in one call
+ * (quantity null); a part struck only in part gets its own call.
+ */
+export function strikeParts(ids: readonly string[], qtys: readonly number[], qty: number): Array<{ itemIds: string[]; quantity: number | null }> {
+  const whole: string[] = [];
+  const out: Array<{ itemIds: string[]; quantity: number | null }> = [];
+  let left = new Decimal(qty);
+  for (let i = ids.length - 1; i >= 0 && left.greaterThan(0); i--) {
+    const part = new Decimal(qtys[i] ?? 0);
+    if (part.lessThanOrEqualTo(0)) continue;
+    if (left.greaterThanOrEqualTo(part)) {
+      whole.push(ids[i]);
+      left = left.minus(part);
+    } else {
+      out.push({ itemIds: [ids[i]], quantity: left.toDecimalPlaces(3).toNumber() });
+      left = new Decimal(0);
+    }
+  }
+  if (whole.length > 0) out.unshift({ itemIds: whole, quantity: null });
+  return out;
 }
 
 /** "shared by 3" under the dish name, or null. */
