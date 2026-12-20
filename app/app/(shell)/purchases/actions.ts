@@ -287,7 +287,13 @@ async function withCostAndStock(ctx: AppContext, rows: ProductRow[], outletId: s
   const showStock = !!outlet && ctx.can("inventory.view");
   const costs = new Map<string, number>();
   const stock = new Map<string, number>();
+  const packs = new Map<string, Array<{ unit_code: string; factor: number }>>();
   if (ids.length > 0) {
+    // Box / pack sizes: a line bought "6 BOX" adds 6 × 12 to stock (D08).
+    const { data: packRows } = await ctx.supabase.from("product_units").select("product_id, unit_code, factor").eq("is_active", true).in("product_id", ids);
+    for (const u of (packRows ?? []) as { product_id: string; unit_code: string; factor: number | string }[]) {
+      packs.set(u.product_id, [...(packs.get(u.product_id) ?? []), { unit_code: u.unit_code, factor: Number(u.factor) }]);
+    }
     const [costRows, stockRows] = await Promise.all([
       ctx.can("products.view_cost")
         ? ctx.supabase.from("product_costs").select("product_id, purchase_price_paise").in("product_id", ids)
@@ -309,6 +315,7 @@ async function withCostAndStock(ctx: AppContext, rows: ProductRow[], outletId: s
     cess_rate: Number(r.cess_rate),
     cost_paise: costs.get(r.id) ?? null,
     stock: showStock && track_inventory ? (stock.get(r.id) ?? 0) : null,
+    ...(packs.has(r.id) ? { packs: packs.get(r.id) } : {}),
   }));
 }
 

@@ -22,9 +22,10 @@ type Ctx = Pick<AppContext, "supabase" | "business">;
 
 const TRANSFER_COLUMNS =
   "id, business_id, transfer_no, from_outlet_id, to_outlet_id, from_outlet_name, to_outlet_name, status, note, " +
-  "created_by, created_at, cancelled_at, cancelled_by, cancel_reason";
+  "created_by, created_at, cancelled_at, cancelled_by, cancel_reason, doc_kind, in_transit, dispatched_on, received_at, " +
+  "received_by, receive_note, sales_invoice_id, vehicle_no, from_gstin, to_gstin";
 
-const ITEM_COLUMNS = "id, line_no, product_id, product_name, quantity, unit_code";
+const ITEM_COLUMNS = "id, line_no, product_id, product_name, quantity, unit_code, rate_paise, gst_rate";
 
 export class TransferLoadError extends Error {
   constructor() {
@@ -41,6 +42,8 @@ function toItem(row: Record<string, unknown>): TransferItemRow {
     product_name: String(row.product_name),
     quantity: String(row.quantity),
     unit_code: String(row.unit_code),
+    rate_paise: row.rate_paise === null || row.rate_paise === undefined ? null : Number(row.rate_paise),
+    gst_rate: row.gst_rate === null || row.gst_rate === undefined ? null : Number(row.gst_rate),
   };
 }
 
@@ -77,6 +80,8 @@ export async function loadTransfers(
       created_at: t.created_at,
       cancelled_at: t.cancelled_at,
       cancel_reason: t.cancel_reason,
+      doc_kind: t.doc_kind,
+      in_transit: t.in_transit,
       itemCount: lines.length,
       summary: summariseLines(lines),
     };
@@ -105,8 +110,22 @@ export async function loadTransfer(ctx: Ctx, id: string): Promise<TransferDetail
     .order("line_no");
   if (itemError) throw new TransferLoadError();
 
+  // What arrived at the other outlet, and the tax invoice of a transfer to another GSTIN.
+  const receivedBy = (transfer as unknown as { received_by?: string | null }).received_by ?? null;
+  const [{ data: receiptRows }, { data: invoiceRow }] = await Promise.all([
+    transfer.received_at
+      ? ctx.supabase.from("stock_transfer_receipts").select("item_id, received_qty, damaged_qty, reason").eq("transfer_id", id)
+      : Promise.resolve({ data: [] }),
+    transfer.sales_invoice_id
+      ? ctx.supabase.from("sales_invoices").select("invoice_number").eq("id", transfer.sales_invoice_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  const receipts = new Map(
+    ((receiptRows ?? []) as Array<{ item_id: string; received_qty: string | number; damaged_qty: string | number; reason: string | null }>).map((r) => [r.item_id, r]),
+  );
+
   // created_by / cancelled_by point at auth.users, so names come from profiles.
-  const userIds = [...new Set([transfer.created_by, transfer.cancelled_by].filter((v): v is string => !!v))];
+  const userIds = [...new Set([transfer.created_by, transfer.cancelled_by, receivedBy].filter((v): v is string => !!v))];
   const names = new Map<string, string>();
   if (userIds.length > 0) {
     const { data: profiles } = await ctx.supabase.from("profiles").select("id, full_name, email").in("id", userIds);
@@ -118,9 +137,15 @@ export async function loadTransfer(ctx: Ctx, id: string): Promise<TransferDetail
 
   return {
     transfer,
-    items: ((itemRows ?? []) as Array<Record<string, unknown>>).map(toItem),
+    items: ((itemRows ?? []) as Array<Record<string, unknown>>).map((row) => {
+      const item = toItem(row);
+      const r = receipts.get(item.id);
+      return r ? { ...item, received: String(r.received_qty), damaged: String(r.damaged_qty), damage_reason: r.reason } : item;
+    }),
     createdByName: nameOf(transfer.created_by),
     cancelledByName: nameOf(transfer.cancelled_by),
+    invoiceNumber: (invoiceRow as { invoice_number?: string } | null)?.invoice_number ?? null,
+    receivedByName: nameOf(receivedBy),
   };
 }
 

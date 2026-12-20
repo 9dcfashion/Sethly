@@ -9,7 +9,7 @@ import { PAGE_SIZE, pageRange } from "@/lib/list";
 
 type Ctx = Pick<AppContext, "supabase" | "business">;
 
-export type ReturnKind = "return" | "shortage";
+export type ReturnKind = "return" | "shortage" | "rate";
 
 export interface ReturnRow {
   id: string;
@@ -31,6 +31,8 @@ export interface ReturnRow {
   vendor_credit_note_no: string | null;
   vendor_credit_note_date: string | null;
   matched_at: string | null;
+  /** The amount on the supplier's credit note when it rounded ours (wave 2 stock, D27); null = the same. */
+  vendor_total_paise?: number | null;
   created_by: string | null;
   created_at: string;
   cancelled_at: string | null;
@@ -59,7 +61,7 @@ export interface ReturnItemRow {
 const RETURN_COLUMNS =
   "id, document_number, kind, return_date, purchase_bill_id, vendor_id, outlet_id, is_inter_state, reason, taxable_paise, cgst_paise, " +
   "sgst_paise, igst_paise, cess_paise, total_paise, status, vendor_credit_note_no, vendor_credit_note_date, matched_at, created_by, " +
-  "created_at, cancelled_at, cancel_reason";
+  "created_at, cancelled_at, cancel_reason, vendor_total_paise";
 
 export type ReturnListRow = ReturnRow & { vendor: { name: string } | null; bill: { vendor_invoice_number: string | null } | null };
 

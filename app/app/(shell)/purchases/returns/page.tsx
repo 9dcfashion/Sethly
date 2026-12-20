@@ -62,7 +62,7 @@ export default async function DebitNotesPage({ searchParams }: { searchParams: P
                 title={<span className="tabular">{r.document_number}</span>}
                 subtitle={`${r.vendor?.name ?? ""} · ${formatDate(r.return_date)}`}
                 value={formatINR(r.total_paise)}
-                valueHint={r.kind === "shortage" ? "Short supply" : "Returned"}
+                valueHint={r.kind === "shortage" ? "Short supply" : r.kind === "rate" ? "Rate difference" : "Returned"}
                 badges={state(r)}
               />
             ))}
@@ -91,7 +91,7 @@ export default async function DebitNotesPage({ searchParams }: { searchParams: P
                     <td className="tabular px-3 py-2 whitespace-nowrap">{formatDate(r.return_date)}</td>
                     <td className="px-3 py-2">{r.vendor?.name ?? ""}</td>
                     <td className="tabular px-3 py-2">{r.bill?.vendor_invoice_number ?? ""}</td>
-                    <td className="px-3 py-2">{r.kind === "shortage" ? "Short supply" : "Returned"}</td>
+                    <td className="px-3 py-2">{r.kind === "shortage" ? "Short supply" : r.kind === "rate" ? "Rate difference" : "Returned"}</td>
                     <td className="tabular px-3 py-2 text-right whitespace-nowrap">{formatINR(r.total_paise)}</td>
                     <td className="px-3 py-2">{state(r)}</td>
                   </tr>

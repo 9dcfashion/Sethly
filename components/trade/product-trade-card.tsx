@@ -1,6 +1,7 @@
 import type { AppContext } from "@/lib/auth/context";
 import { loadKit } from "@/lib/trade/queries";
 import { hasTool, tradeToolsOf } from "@/lib/trade/tools";
+import { navModeOf, sellsGoods } from "@/components/app/nav";
 import { KitEditor, ProductSerialsEditor } from "./product-trade-editor";
 
 /**
@@ -16,7 +17,11 @@ export async function ProductTradeCard({
 }) {
   const tools = tradeToolsOf(ctx.business);
   const serials = hasTool(tools, "serials") && !product.is_kit && !product.is_second_hand;
-  const kits = hasTool(tools, "kits") && !product.track_serials && !product.is_second_hand && !product.has_variants && !product.is_menu_item;
+  const kitsOn = hasTool(tools, "kits");
+  // Assorted box / gift pack (wave 2): offered to every shop, folded away unless the kits tool is on or it already is one.
+  const kits =
+    (kitsOn || sellsGoods(navModeOf(ctx.business.business_type, ctx.outlet?.kind))) &&
+    !product.track_serials && !product.is_second_hand && !product.has_variants && !product.is_menu_item;
   if (!serials && !kits) return null;
   const canManage = ctx.can("products.manage");
   const [components, optionsResult] = kits
@@ -40,7 +45,14 @@ export async function ProductTradeCard({
   return (
     <section aria-label="Serials and kits" className="mt-4 grid gap-4 rounded-xl border bg-card p-3 sm:p-4">
       {serials ? <ProductSerialsEditor productId={product.id} trackSerials={!!product.track_serials} warrantyMonths={product.warranty_months ?? null} disabled={!canManage} /> : null}
-      {kits ? <KitEditor kitId={product.id} initial={components} options={options} disabled={!canManage} /> : null}
+      {kits && (kitsOn || product.is_kit) ? <KitEditor kitId={product.id} initial={components} options={options} disabled={!canManage} /> : null}
+      {kits && !kitsOn && !product.is_kit ? (
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">Sold as an assorted box or gift pack? Add the items inside</summary>
+          <p className="mt-1 mb-3 text-sm text-muted-foreground">Each sale of this box then takes the items inside out of stock. GST follows the highest-rate item inside.</p>
+          <KitEditor kitId={product.id} initial={components} options={options} disabled={!canManage} />
+        </details>
+      ) : null}
     </section>
   );
 }

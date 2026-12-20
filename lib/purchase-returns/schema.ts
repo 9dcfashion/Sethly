@@ -46,6 +46,8 @@ export const matchReturnSchema = z.object({
     .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date")
     .refine((v) => v <= istDateString(), "The date cannot be in the future"),
+  /** The amount on the supplier's credit note, when it is our debit note rounded (D27: ₹2,000.04 → ₹2,000.00). */
+  vendor_total_paise: z.number().int().min(0).max(99_99_99_99_999).nullish(),
 });
 
 export type MatchReturnInput = z.input<typeof matchReturnSchema>;

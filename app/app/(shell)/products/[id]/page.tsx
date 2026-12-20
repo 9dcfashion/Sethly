@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ProductTradeCard } from "@/components/trade/product-trade-card";
 import { ProductReturnCard } from "@/components/refunds/product-return-card";
+import { PrescriptionToggle } from "@/components/batches/prescription-toggle";
 import { notFound } from "next/navigation";
 import { Barcode } from "lucide-react";
 import { navModeOf, sellsGoods } from "@/components/app/nav";
@@ -162,6 +163,10 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
           reason={(product as { no_return_reason?: string | null }).no_return_reason ?? null}
           canManage={canManage}
         />
+      ) : null}
+      {/* Pharmacy (D09): batch-tracked medicines, and anything already marked, can ask for the prescription at the till. */}
+      {!product.is_menu_item && (product.track_batches || product.requires_prescription) ? (
+        <PrescriptionToggle productId={product.id} initial={!!product.requires_prescription} disabled={!canManage} />
       ) : null}
       {canManage ? <ProductStatusActions id={product.id} name={product.name} isActive={product.is_active} /> : null}
     </div>

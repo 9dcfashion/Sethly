@@ -174,6 +174,10 @@ export interface Product {
   station_id: string | null;
   /** Shown on the order screen and the QR menu. */
   is_menu_item: boolean;
+  /** Ask for batch / expiry / MRP when bought (stock operations). Optional: older rows. */
+  track_batches?: boolean;
+  /** Schedule H medicine: the till asks for the prescription (wave 2 stock). */
+  requires_prescription?: boolean;
   /** Set on a size row: the parent dish it belongs to. */
   variant_of: string | null;
   /** The size name ("Regular", "Large"). Set exactly when `variant_of` is set. */
@@ -340,6 +344,8 @@ export interface PurchaseBillItem {
   batch_no?: string | null;
   expiry_date?: string | null;
   mrp_paise?: number | null;
+  /** Buy by the box: pieces of the product's own unit in one line unit (null = 1). */
+  unit_factor?: number | string | null;
 }
 
 export interface PurchasePayment {

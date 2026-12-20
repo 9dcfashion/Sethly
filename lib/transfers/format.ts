@@ -66,3 +66,17 @@ export function checkLine(args: {
   }
   return { kind: "short", text: `Only ${qtyWithUnit(args.stock, args.unit)} there` };
 }
+
+/** "Challan #12", "Tax invoice transfer #13", or "Transfer #11" for an old instant transfer. */
+export function docTitle(docKind: string | null | undefined, transferNo: number): string {
+  if (docKind === "challan") return `Challan #${transferNo}`;
+  if (docKind === "tax_invoice") return `Tax invoice transfer #${transferNo}`;
+  return transferTitle(transferNo);
+}
+
+/** Where a transfer stands: on the way, received, done (old instant transfers) or cancelled. */
+export function transferState(t: { status: TransferStatus; in_transit?: boolean | null }): { label: string; tone: "green" | "red" | "amber" } {
+  if (t.status === "cancelled") return { label: "Cancelled", tone: "red" };
+  if (t.in_transit) return { label: "On the way", tone: "amber" };
+  return { label: "Received", tone: "green" };
+}

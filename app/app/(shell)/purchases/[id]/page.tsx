@@ -12,6 +12,7 @@ import {
   PostBillButton,
   RecordPaymentDialog,
 } from "@/components/purchases/bill-actions";
+import { LandedCostDialog, RateCreditDialog, RemoveLandedCostButton } from "@/components/purchases/bill-extras";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -72,7 +73,7 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
   if (!bill) notFound();
 
   const canSeeStock = ctx.can("inventory.view");
-  const [{ data: itemRows }, { data: paymentRows }, attachmentUrls, { data: movementRows }, debitNotes] = await Promise.all([
+  const [{ data: itemRows }, { data: paymentRows }, attachmentUrls, { data: movementRows }, debitNotes, { data: landedRows }] = await Promise.all([
     ctx.supabase.from("purchase_bill_items").select("*").eq("purchase_bill_id", id).order("line_no"),
     ctx.supabase
       .from("purchase_payments")
@@ -92,7 +93,17 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
           .order("id")
       : Promise.resolve({ data: [] }),
     bill.status === "draft" ? Promise.resolve([]) : loadBillReturns(ctx, id),
+    // Courier / freight spread over this bill's goods (D27 landed cost).
+    bill.status === "posted"
+      ? ctx.supabase
+          .from("purchase_landed_costs")
+          .select("id, description, amount_paise, created_at")
+          .eq("purchase_bill_id", id)
+          .eq("status", "posted")
+          .order("created_at")
+      : Promise.resolve({ data: [] }),
   ]);
+  const landedCosts = (landedRows ?? []) as Array<{ id: string; description: string; amount_paise: number; created_at: string }>;
   const items = (itemRows ?? []) as PurchaseBillItem[];
   const payments = (paymentRows ?? []) as PaymentRow[];
   const movements = (movementRows ?? []) as unknown as MovementRow[];
@@ -161,6 +172,27 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
           </Link>
         </Button>
       ) : null}
+      {isPosted && canPost && items.some((i) => i.product_id !== null) ? (
+        <RateCreditDialog
+          billId={bill.id}
+          interState={bill.is_inter_state}
+          today={istDateString()}
+          lines={items
+            .filter((i) => i.product_id !== null)
+            .map((i) => {
+              const kept = Number(i.quantity) - Number(i.short_quantity ?? 0);
+              return {
+                id: i.id,
+                description: i.description,
+                unitCode: i.unit_code,
+                keptQty: kept,
+                ratePaise: Math.round(Number(i.taxable_paise) / Number(i.quantity)),
+                gstRate: Number(i.gst_rate),
+              };
+            })}
+        />
+      ) : null}
+      {isPosted && canPost && items.some((i) => i.product_id !== null) ? <LandedCostDialog billId={bill.id} /> : null}
       {canPrintLabels ? (
         <Button variant="outline" asChild>
           <Link href={`/app/products/labels?purchase=${bill.id}`}>
@@ -287,6 +319,7 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
                         {i.product_id ? null : <span className="block text-xs text-muted-foreground">Expense line, no stock</span>}
                         {(() => {
                           const extras = [
+                            i.unit_factor && Number(i.unit_factor) !== 1 ? `1 ${i.unit_code} = ${formatQty(i.unit_factor)} in stock` : null,
                             Number(i.free_quantity ?? 0) > 0 ? `+${formatQty(i.free_quantity)} free` : null,
                             Number(i.short_quantity ?? 0) > 0 ? `${formatQty(i.short_quantity)} short (claimed)` : null,
                             i.itc_eligible === false ? "No GST credit" : null,
@@ -476,7 +509,9 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
                 <li key={n.id}>
                   <Link href={`/app/purchases/returns/${n.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-card px-3 py-2 text-sm hover:bg-muted/40">
                     <span className="tabular font-medium text-primary">{n.document_number}</span>
-                    <span className="text-muted-foreground">{n.kind === "shortage" ? "Short supply" : n.reason ?? "Goods returned"}</span>
+                    <span className="text-muted-foreground">
+                      {n.kind === "shortage" ? "Short supply" : n.kind === "rate" ? "Rate difference" : n.reason ?? "Goods returned"}
+                    </span>
                     <span className="ml-auto flex items-center gap-2">
                       <span className="tabular">{formatINR(n.total_paise)}</span>
                       {n.status === "cancelled" ? (
@@ -488,6 +523,24 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
                       )}
                     </span>
                   </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {landedCosts.length > 0 ? (
+          <section aria-labelledby="landed-heading">
+            <h2 id="landed-heading" className="mb-2 text-sm font-semibold">
+              Courier and freight in the cost
+            </h2>
+            <ul className="grid gap-2">
+              {landedCosts.map((c) => (
+                <li key={c.id} className="flex items-center gap-3 rounded-xl border bg-card px-3 py-2 text-sm">
+                  <span className="font-medium">{c.description}</span>
+                  <span className="text-muted-foreground">spread over the items kept</span>
+                  <span className="tabular ml-auto">{formatINR(c.amount_paise)}</span>
+                  {canPost ? <RemoveLandedCostButton id={c.id} billId={bill.id} /> : null}
                 </li>
               ))}
             </ul>

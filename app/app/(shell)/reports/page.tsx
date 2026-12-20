@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronRight, Landmark, Lock } from "lucide-react";
+import { ChevronRight, FileText, Landmark, Lock } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { requirePage } from "@/lib/auth/context";
 import { REPORTS } from "@/lib/reports/definitions";
@@ -9,6 +9,12 @@ export const metadata = { title: "Reports" };
 export default async function ReportsPage() {
   const ctx = await requirePage("reports.view");
   const canExport = ctx.can("reports.export");
+  // Pharmacy (wave 2 stock): the Schedule H register, once a medicine needs a prescription.
+  const { count: rxItems } = await ctx.supabase
+    .from("products")
+    .select("id", { count: "exact", head: true })
+    .eq("business_id", ctx.business.id)
+    .eq("requires_prescription", true);
 
   return (
     <>
@@ -31,6 +37,19 @@ export default async function ReportsPage() {
             <span className="mt-0.5 block text-sm text-muted-foreground">
               GSTR-1 tables and the JSON for the GST portal, GSTR-3B summary, HSN summary, one Excel for your accountant, and the month lock.
             </span>
+          </span>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </Link>
+      ) : null}
+      {(rxItems ?? 0) > 0 ? (
+        <Link
+          href="/app/reports/prescriptions"
+          className="mb-3 flex items-center gap-3 rounded-xl border bg-card p-4 outline-none transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <FileText className="size-6 shrink-0 text-primary" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">Prescription register</span>
+            <span className="mt-0.5 block text-sm text-muted-foreground">Schedule H medicines sold: doctor, registration number, patient and batch.</span>
           </span>
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </Link>

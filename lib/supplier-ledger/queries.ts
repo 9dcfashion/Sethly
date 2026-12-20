@@ -72,7 +72,7 @@ export async function loadVendorLedger(ctx: Ctx, vendorId: string, limit = 500):
       .limit(limit * 3),
     ctx.supabase
       .from("purchase_returns")
-      .select("id, document_number, kind, return_date, created_at, total_paise, reason, vendor_credit_note_no")
+      .select("id, document_number, kind, return_date, created_at, total_paise, vendor_total_paise, reason, vendor_credit_note_no")
       .eq("business_id", ctx.business.id)
       .eq("vendor_id", vendorId)
       .eq("status", "posted")
@@ -147,7 +147,7 @@ export async function loadVendorLedger(ctx: Ctx, vendorId: string, limit = 500):
     }
   }
   entries.push(...grouped.values());
-  for (const r of (returns.data ?? []) as Array<{ id: string; document_number: string; kind: "return" | "shortage"; return_date: string; created_at: string; total_paise: number; reason: string | null; vendor_credit_note_no: string | null }>) {
+  for (const r of (returns.data ?? []) as Array<{ id: string; document_number: string; kind: "return" | "shortage" | "rate"; return_date: string; created_at: string; total_paise: number; vendor_total_paise?: number | null; reason: string | null; vendor_credit_note_no: string | null }>) {
     entries.push({
       id: `dn-${r.id}`,
       date: r.return_date,
@@ -155,7 +155,8 @@ export async function loadVendorLedger(ctx: Ctx, vendorId: string, limit = 500):
       kind: r.kind,
       ref: r.document_number,
       debitPaise: 0,
-      creditPaise: Number(r.total_paise),
+      // The supplier's own figure when it rounded its credit note (wave 2 stock, D27).
+      creditPaise: Number(r.vendor_total_paise ?? r.total_paise),
       href: `/app/purchases/returns/${r.id}`,
       note: r.vendor_credit_note_no ? `Credit note ${r.vendor_credit_note_no}` : r.kind === "shortage" ? "Short supply, waiting for credit note" : (r.reason ?? "Goods returned"),
     });

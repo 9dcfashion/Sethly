@@ -2,6 +2,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { TransferForm } from "@/components/transfers/transfer-form";
 import { NeedTwoOutlets } from "@/components/transfers/outlet-route";
 import { requirePage } from "@/lib/auth/context";
+import { istDateString } from "@/lib/dates";
 import { param, type SearchParams } from "@/lib/list";
 import { transferTitle } from "@/lib/transfers/format";
 import { loadCopyLines, loadTransfer } from "@/lib/transfers/queries";
@@ -46,6 +47,13 @@ export default async function NewTransferPage({ searchParams }: { searchParams: 
     (outlets.find((o) => o.id !== fromId) ?? outlets[1]).id;
 
   const initialLines: TransferDraftLine[] = copy ? await loadCopyLines(ctx, copy.items, fromId) : [];
+  // Default transfer price for a tax invoice: cost + this % (Settings → Stock).
+  const { data: settings } = await ctx.supabase
+    .from("stock_settings")
+    .select("transfer_markup_percent")
+    .eq("business_id", ctx.business.id)
+    .maybeSingle<{ transfer_markup_percent: number | string }>();
+  const markupPercent = settings ? Number(settings.transfer_markup_percent) : 10;
   const copyOf = copy ? copy.transfer.transfer_no : null;
 
   return (
@@ -55,7 +63,7 @@ export default async function NewTransferPage({ searchParams }: { searchParams: 
         description={
           copyOf !== null
             ? `Same items as ${transferTitle(copyOf)}. Check the quantities before you move the stock.`
-            : "Stock leaves one outlet and arrives at the other straight away."
+            : "Same GSTIN: a delivery challan, no tax. Another GSTIN: a tax invoice. The other outlet receives it when it arrives."
         }
         backHref="/app/transfers"
       />
@@ -65,6 +73,8 @@ export default async function NewTransferPage({ searchParams }: { searchParams: 
         defaultToId={toId}
         initialLines={initialLines}
         allowNegative={ctx.business.allow_negative_stock}
+        markupPercent={markupPercent}
+        today={istDateString()}
       />
     </>
   );

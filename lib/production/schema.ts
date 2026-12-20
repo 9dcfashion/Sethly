@@ -9,7 +9,19 @@ export const postProductionSchema = z
     outlet_id: z.uuid("Choose the outlet where it was made"),
     note: optionalText(300),
     items: z
-      .array(z.object({ product_id: uuid, quantity: quantityRequired.refine((q) => Number(q) < 1_000_000_000, "That quantity is too large") }))
+      .array(
+        z.object({
+          product_id: uuid,
+          /** Good pieces made. */
+          quantity: quantityRequired.refine((q) => Number(q) < 1_000_000_000, "That quantity is too large"),
+          /** Burnt / wasted while making (D29: 146 good, 4 burnt): ingredients for both, the wasted ones straight to wastage. */
+          wasted: z
+            .string()
+            .trim()
+            .regex(/^\d{1,9}(\.\d{1,3})?$/, "Enter how many were wasted")
+            .optional(),
+        }),
+      )
       .min(1, "Type how many were made for at least one item")
       .max(PRODUCTION_MAX_LINES, `An entry can have at most ${PRODUCTION_MAX_LINES} items`),
   })

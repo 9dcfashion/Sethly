@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Loader2, ScanBarcode, Search, X } from "lucide-react";
+import { Check, Loader2, MoreHorizontal, ScanBarcode, Search, X } from "lucide-react";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { toast } from "sonner";
 import { BarcodeScannerDialog, useBarcodeScanSupport, type ScanOutcome } from "@/components/purchases/barcode-scanner";
 import { NativeSelect } from "@/components/shared/field";
@@ -17,8 +18,13 @@ import {
   COUNT_REASON_LABELS,
   COUNT_REASON_SHORT,
   QUICK_REASONS,
+  countFromPacks,
+  countFromWeight,
   countPayloadItems,
   countVariance,
+  needsRecount,
+  residualVariance,
+  rowLossPaise,
   effectiveReason,
   filterCountRows,
   formatVariance,
@@ -45,6 +51,21 @@ interface Draft {
   reasons: Record<string, CountReason>;
   defaultReason: CountReason;
   savedAt: number;
+  /** Wave 2 (D25): damaged / expired set aside, how each row was counted, the first count of a recount. */
+  extras?: Record<string, RowExtras>;
+}
+
+interface RowExtras {
+  damaged?: string;
+  expired?: string;
+  firstCounted?: string;
+  /** Cartons + pieces, or sealed sacks + scale − tare, as typed. */
+  packs?: string;
+  packUnit?: string;
+  pieces?: string;
+  full?: string;
+  gross?: string;
+  tare?: string;
 }
 
 const PAGE = 120;
@@ -96,6 +117,9 @@ export function CountGrid({
   madeToday,
   showCost,
   truncated,
+  recountPercent = 5,
+  approvalPaise = 100_00,
+  isOwner = false,
 }: {
   outletId: string;
   outletName: string;
@@ -105,6 +129,11 @@ export function CountGrid({
   madeToday: string[];
   showCost: boolean;
   truncated: boolean;
+  /** A row more than this % off asks to be counted again. */
+  recountPercent?: number;
+  /** A row writing off more than this (at cost) needs the owner or a manager's PIN. Null = never. */
+  approvalPaise?: number | null;
+  isOwner?: boolean;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -113,6 +142,11 @@ export function CountGrid({
   const [countedAt, setCountedAt] = useState<Record<string, string>>({});
   const [countedStock, setCountedStock] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, CountReason>>({});
+  const [extras, setExtras] = useState<Record<string, RowExtras>>({});
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  // "Count again" was shown once for these rows: the next Save keeps them as they are.
+  const [recountWarned, setRecountWarned] = useState(false);
+  const approval = useApproval();
   const [defaultReason, setDefaultReason] = useState<CountReason>(madeToday.length > 0 ? "wasted" : "recount");
   // Until a reason chip is tapped, "Wasted" is the default only for items made today; a shop that re-packed rice
   // this morning must not book its missing oil as wasted (D25).
@@ -143,6 +177,7 @@ export function CountGrid({
     setCountedAt(draft.countedAt ?? {});
     setCountedStock(draft.countedStock ?? {});
     setReasons(draft.reasons ?? {});
+    setExtras(draft.extras ?? {});
     setDefaultReason(draft.defaultReason ?? "recount");
     setDefaultPicked(true);
     setDirty(true);
@@ -157,11 +192,11 @@ export function CountGrid({
     if (!dirty) return;
     try {
       if (Object.keys(counted).length === 0) window.localStorage.removeItem(draftKey(outletId));
-      else window.localStorage.setItem(draftKey(outletId), JSON.stringify({ counted, countedAt, countedStock, reasons, defaultReason, savedAt: Date.now() } satisfies Draft));
+      else window.localStorage.setItem(draftKey(outletId), JSON.stringify({ counted, countedAt, countedStock, reasons, defaultReason, extras, savedAt: Date.now() } satisfies Draft));
     } catch {
       // Private mode or a full disk: the count still works, it is just not kept.
     }
-  }, [counted, countedAt, countedStock, reasons, defaultReason, outletId, dirty]);
+  }, [counted, countedAt, countedStock, reasons, defaultReason, extras, outletId, dirty]);
 
   const rowDefault = (productId: string): CountReason => (defaultPicked || made.has(productId) ? defaultReason : "recount");
 
@@ -175,7 +210,37 @@ export function CountGrid({
     counted: counted[p.id] ?? "",
     reason: reasons[p.id] ?? rowDefault(p.id),
     countedAt: countedAt[p.id],
+    damaged: extras[p.id]?.damaged,
+    expired: extras[p.id]?.expired,
+    firstCounted: extras[p.id]?.firstCounted,
+    detail: detailOf(p),
   });
+
+  /** How the row was counted, for the count sheet ("5 BOX of 12 + 3", "150 + 26.150 − 0.150 kg"). */
+  function detailOf(p: CountProduct): Record<string, string | number> | undefined {
+    const x = extras[p.id];
+    if (!x) return undefined;
+    const pack = p.packs?.find((u) => u.unitCode === x.packUnit) ?? p.packs?.[0];
+    if (pack && (x.packs || x.pieces)) return { packs: x.packs || "0", pack_unit: pack.unitCode, factor: pack.factor, pieces: x.pieces || "0" };
+    if (x.gross || x.full) return { full: x.full || "0", gross: x.gross || "0", tare: x.tare || "0" };
+    return undefined;
+  }
+
+  function setExtra(p: CountProduct, patch: RowExtras) {
+    setDirty(true);
+    const next = { ...(extras[p.id] ?? {}), ...patch };
+    setExtras((current) => ({ ...current, [p.id]: next }));
+    // Cartons + pieces or the scale fill the count itself.
+    const pack = p.packs?.find((u) => u.unitCode === next.packUnit) ?? p.packs?.[0];
+    if (("packs" in patch || "pieces" in patch || "packUnit" in patch) && pack) {
+      const total = countFromPacks(next.packs ?? "", pack.factor, next.pieces ?? "");
+      if (total !== null) setCount(p.id, total);
+    }
+    if ("full" in patch || "gross" in patch || "tare" in patch) {
+      const total = countFromWeight(next.full ?? "", next.gross ?? "", next.tare ?? "");
+      if (total !== null) setCount(p.id, total);
+    }
+  }
 
   const typedRows = products.filter((p) => (counted[p.id] ?? "").trim() !== "").map(rowState);
   const summary = summariseCount(typedRows);
@@ -270,6 +335,7 @@ export function CountGrid({
     setCountedAt({});
     setCountedStock({});
     setReasons({});
+    setExtras({});
     requestId.current = null;
   }
 
@@ -284,8 +350,43 @@ export function CountGrid({
       toast.error("Type the counted quantity for at least one item.");
       return;
     }
+    // Big differences: ask once to count them again (the torn noodles were found that way, D25).
+    const flagged = typedRows.filter((r) => needsRecount(r, recountPercent) && !r.firstCounted);
+    if (flagged.length > 0 && !recountWarned) {
+      setRecountWarned(true);
+      setView("differ");
+      toast.warning(
+        `${flagged.length === 1 ? "1 item is" : `${flagged.length} items are`} more than ${recountPercent}% off. Count ${flagged.length === 1 ? "it" : "them"} again, or tap Save count again to keep it as it is.`,
+      );
+      return;
+    }
     requestId.current ??= newClientUuid();
-    run(() => postStockCountAction({ client_uuid: requestId.current, outlet_id: outletId, note, items }), {
+    // Write-offs above the limit: the owner posts them, anyone else asks a manager for a PIN first.
+    const over = approvalPaise === null || isOwner ? [] : typedRows.filter((r) => (rowLossPaise(r) ?? 0) > approvalPaise);
+    if (over.length > 0) void saveWithApproval(items, over);
+    else send(items, null);
+  }
+
+  async function saveWithApproval(items: ReturnType<typeof countPayloadItems>, over: CountRowState[], message?: string) {
+    const names = over.map((r) => byId.get(r.productId)?.name ?? "").filter(Boolean);
+    const total = over.reduce((a, r) => a + (rowLossPaise(r) ?? 0), 0);
+    const ok = await approval.request("other", {
+      outletId,
+      amountPaise: total > 0 ? total : null,
+      reason: "Stock count write-off",
+      documentLabel: `Stock count: ${names.join(", ")}`.slice(0, 200),
+      summary: message ?? `Write off ${total > 0 ? formatINR(total) : "stock"} on ${names.join(", ") || "these items"} in this count.`,
+    });
+    if (ok) send(items, ok.id);
+  }
+
+  function send(items: ReturnType<typeof countPayloadItems>, approvalId: string | null) {
+    run(() => postStockCountAction({ client_uuid: requestId.current, outlet_id: outletId, note, items, approval_id: approvalId }), {
+      onError: (error, fieldErrors) => {
+        // The server knows costs the screen may not show: it asks for the PIN itself.
+        if (fieldErrors?.approval && !approvalId) void saveWithApproval(items, [], error);
+      },
+      silentError: false,
       onSuccess: (r) => {
         requestId.current = null;
         setDirty(false);
@@ -295,6 +396,8 @@ export function CountGrid({
         setCountedAt({});
         setCountedStock({});
         setReasons({});
+        setExtras({});
+        setRecountWarned(false);
         toast.success(r.changed === 0 ? `Count #${r.count_no} saved: everything matched` : `Count #${r.count_no} saved: ${r.changed} items corrected`);
         router.push(`/app/inventory/count/${r.id}`);
       },
@@ -456,6 +559,12 @@ export function CountGrid({
               const valuePaise = varianceValuePaise(variance, p.costPaise);
               const unit = unitShort(p.unitCode);
               const inputId = `count-${p.id}`;
+              const x = extras[p.id] ?? {};
+              const state = rowState(p);
+              const residual = residualVariance(state);
+              const recount = value !== "" && !x.firstCounted && needsRecount(state, recountPercent);
+              const binsSet = !!(x.damaged || x.expired);
+              const open = openRow === p.id;
               return (
                 <li
                   key={p.id}
@@ -511,6 +620,17 @@ export function CountGrid({
                         <Check className="size-4" aria-hidden /> Same
                       </Button>
                     ) : null}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className={cn("size-11 shrink-0 md:size-9", (open || binsSet) && "text-primary")}
+                      aria-label={`${p.name}: cartons, scale, damaged or expired`}
+                      aria-expanded={open}
+                      onClick={() => setOpenRow(open ? null : p.id)}
+                    >
+                      <MoreHorizontal className="size-4" aria-hidden />
+                    </Button>
                   </div>
                   <span
                     className={cn(
@@ -547,6 +667,92 @@ export function CountGrid({
                   <span className={cn("tabular hidden text-right text-sm md:block", valuePaise !== null && valuePaise < 0 && "text-red-700")}>
                     {showCost && valuePaise !== null && valuePaise !== 0 ? formatINR(valuePaise) : ""}
                   </span>
+                  {binsSet || recount ? (
+                    <p className="col-span-2 text-xs md:col-span-6">
+                      {binsSet ? (
+                        <span className="text-[#b85f00]">
+                          {[x.damaged ? `${formatQty(x.damaged)} to Damaged` : null, x.expired ? `${formatQty(x.expired)} to Expired` : null].filter(Boolean).join(", ")}
+                          {residual !== null ? ` · ${residual.isZero() ? "nothing missing" : `still ${formatVariance(residual)} ${unit}`}` : ""}
+                        </span>
+                      ) : null}
+                      {recount ? (
+                        <span className="ml-2 inline-flex items-center gap-2 font-medium text-[#b85f00]">
+                          More than {recountPercent}% off: count again.
+                          <button
+                            type="button"
+                            className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1"
+                            onClick={() => setExtra(p, { firstCounted: value })}
+                          >
+                            Counted again
+                          </button>
+                        </span>
+                      ) : null}
+                    </p>
+                  ) : null}
+                  {open ? (
+                    <div className="col-span-2 grid gap-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-2 md:col-span-6 lg:grid-cols-4">
+                      {p.packs?.length ? (
+                        <div className="grid gap-1 sm:col-span-2">
+                          <span className="text-xs font-medium">Cartons + pieces</span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Input
+                              inputMode="numeric"
+                              className="tabular h-11 w-20 text-right"
+                              aria-label={`${p.name}: full cartons`}
+                              value={x.packs ?? ""}
+                              onChange={(e) => setExtra(p, { packs: e.target.value.replace(/[^\d]/g, "") })}
+                            />
+                            {p.packs.length > 1 ? (
+                              <NativeSelect
+                                className="h-11 w-auto"
+                                aria-label="Carton size"
+                                value={x.packUnit ?? p.packs[0].unitCode}
+                                onChange={(e) => setExtra(p, { packUnit: e.target.value })}
+                              >
+                                {p.packs.map((u) => (
+                                  <option key={u.unitCode} value={u.unitCode}>
+                                    {u.unitCode} of {formatQty(u.factor)}
+                                  </option>
+                                ))}
+                              </NativeSelect>
+                            ) : (
+                              <span className="text-sm text-muted-foreground">
+                                {p.packs[0].unitCode} of {formatQty(p.packs[0].factor)} +
+                              </span>
+                            )}
+                            <Input
+                              inputMode="decimal"
+                              className="tabular h-11 w-20 text-right"
+                              aria-label={`${p.name}: loose pieces`}
+                              value={x.pieces ?? ""}
+                              onChange={(e) => setExtra(p, { pieces: e.target.value.replace(/[^\d.]/g, "") })}
+                            />
+                            <span className="text-sm text-muted-foreground">{unit}</span>
+                          </div>
+                        </div>
+                      ) : isMeasuredUnit(p.unitCode) ? (
+                        <div className="grid gap-1 sm:col-span-2">
+                          <span className="text-xs font-medium">Sealed + on the scale − sack / tin</span>
+                          <div className="flex flex-wrap items-center gap-2 text-sm">
+                            <Input inputMode="decimal" className="tabular h-11 w-20 text-right" aria-label={`${p.name}: sealed`} placeholder="0" value={x.full ?? ""} onChange={(e) => setExtra(p, { full: e.target.value.replace(/[^\d.]/g, "") })} />
+                            +
+                            <Input inputMode="decimal" className="tabular h-11 w-20 text-right" aria-label={`${p.name}: on the scale`} placeholder="scale" value={x.gross ?? ""} onChange={(e) => setExtra(p, { gross: e.target.value.replace(/[^\d.]/g, "") })} />
+                            −
+                            <Input inputMode="decimal" className="tabular h-11 w-20 text-right" aria-label={`${p.name}: sack or tin weight`} placeholder="sack" value={x.tare ?? ""} onChange={(e) => setExtra(p, { tare: e.target.value.replace(/[^\d.]/g, "") })} />
+                            <span className="text-muted-foreground">{unit}</span>
+                          </div>
+                        </div>
+                      ) : null}
+                      <label className="grid gap-1 text-xs font-medium">
+                        Damaged (kept apart)
+                        <Input inputMode="decimal" className="tabular h-11 text-right" value={x.damaged ?? ""} onChange={(e) => setExtra(p, { damaged: e.target.value.replace(/[^\d.]/g, "") })} />
+                      </label>
+                      <label className="grid gap-1 text-xs font-medium">
+                        Expired (kept apart)
+                        <Input inputMode="decimal" className="tabular h-11 text-right" value={x.expired ?? ""} onChange={(e) => setExtra(p, { expired: e.target.value.replace(/[^\d.]/g, "") })} />
+                      </label>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}
@@ -595,6 +801,7 @@ export function CountGrid({
       </div>
 
       <BarcodeScannerDialog open={scanOpen} onClose={() => setScanOpen(false)} onCode={onCameraCode} />
+      {approval.dialog}
     </div>
   );
 }

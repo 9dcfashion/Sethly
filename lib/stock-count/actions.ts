@@ -17,11 +17,14 @@ export async function postStockCountAction(
     if (!ctx.outlets.some((o) => o.id === data.outlet_id)) {
       throw new ActionError("Choose an outlet you have access to", { outlet_id: ["Choose an outlet you have access to"] });
     }
-    const result = unwrap(
-      await ctx.supabase.rpc("post_stock_count", {
-        p: { client_uuid: data.client_uuid, outlet_id: data.outlet_id, note: data.note, items: data.items },
-      }),
-    ) as { id: string; count_no: number; lines: number; changed: number };
+    const response = await ctx.supabase.rpc("post_stock_count", {
+      p: { client_uuid: data.client_uuid, outlet_id: data.outlet_id, note: data.note, items: data.items, approval_id: data.approval_id ?? null },
+    });
+    // Big write-offs need the owner or a manager's PIN: the screen asks for it and saves again.
+    if (response.error?.hint === "count_needs_approval") {
+      throw new ActionError(response.error.message, { approval: [response.error.message] });
+    }
+    const result = unwrap(response) as { id: string; count_no: number; lines: number; changed: number };
     revalidatePath("/app/inventory", "layout");
     revalidatePath("/app/wastage");
     return { id: result.id, count_no: Number(result.count_no), lines: Number(result.lines), changed: Number(result.changed) };

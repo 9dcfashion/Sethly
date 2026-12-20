@@ -27,3 +27,26 @@ describe("C21 day sheet", () => {
     expect(daySheetColumn("production_use")).toBe("other");
   });
 });
+
+describe("D29 day sheet: transfers, used to make and the missing croissant", () => {
+  it("146 made = 70 sold + 3 staff + 60 sent + 1 short at count + 12 left (A)", () => {
+    const day = [
+      { product_id: "c", movement_type: "production", quantity_delta: "150" },
+      { product_id: "c", movement_type: "wastage", quantity_delta: "-4" },
+      { product_id: "c", movement_type: "transfer_out", quantity_delta: "-60" },
+      { product_id: "c", movement_type: "sale", quantity_delta: "-70" },
+      { product_id: "c", movement_type: "staff_meal", quantity_delta: "-3" },
+      { product_id: "c", movement_type: "adjustment", quantity_delta: "-1", reason: "recount", source_table: "stock_counts" },
+    ];
+    const [r] = buildDaySheet({ productIds: ["c"], day, after: [], closingNow: new Map([["c", 12]]) });
+    expect([r.made, r.wasted, r.sold, r.staff, r.moved, r.used, r.short, r.rest, r.closing].map(String)).toEqual(["150", "4", "70", "3", "-60", "0", "1", "0", "12"]);
+    expect(String(r.other)).toBe("-61");
+  });
+
+  it("19 day-old croissants used in almond croissants are 'used to make'", () => {
+    const day = [{ product_id: "c", movement_type: "production_use", quantity_delta: "-19" }];
+    const [r] = buildDaySheet({ productIds: ["c"], day, after: [], closingNow: new Map([["c", 0]]) });
+    expect(String(r.used)).toBe("19");
+    expect(String(r.opening)).toBe("19");
+  });
+});

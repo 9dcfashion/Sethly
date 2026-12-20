@@ -91,6 +91,19 @@ export const purchaseLineSchema = z
     hsn_code: hsnOptional,
     quantity: quantityRequired,
     unit_code: z.string().trim().toUpperCase().regex(/^[A-Z]{2,4}$/, "Select a unit"),
+    /** Buy by the box: how many of the product's own unit one line unit holds ("1 BOX = 12 PCS"). Blank = from the product's pack sizes. */
+    unit_factor: z
+      .union([z.string(), z.number()])
+      .nullish()
+      .transform((v, ctx) => {
+        const s = v === null || v === undefined ? "" : String(v).trim();
+        if (s === "") return null;
+        if (!/^\d{1,6}(\.\d{1,3})?$/.test(s) || Number(s) <= 0) {
+          ctx.addIssue({ code: "custom", message: "Enter how many are in one (up to 3 decimals)" });
+          return z.NEVER;
+        }
+        return s;
+      }),
     /** Rate per unit, typed in rupees. */
     rate: rupeesRequired("Rate").refine((v) => v <= MAX_PAISE, "Rate is too large"),
     price_includes_tax: z.boolean(),

@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { requirePage } from "@/lib/auth/context";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { PAGE_SIZE, pageParam, param, type SearchParams } from "@/lib/list";
-import { itemsLabel, TRANSFER_STATUS } from "@/lib/transfers/format";
+import { docTitle, itemsLabel, transferState } from "@/lib/transfers/format";
+import { WaitingPanel } from "@/components/transfers/waiting-panel";
 import { loadTransfers } from "@/lib/transfers/queries";
 import type { TransferStatus } from "@/lib/transfers/types";
 
@@ -68,7 +69,8 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <PageHeader title="Transfers" description="Stock moved between your outlets." actions={newButton} />
+      <PageHeader title="Transfers" description="Stock moved between your outlets: delivery challans and tax invoices." actions={newButton} />
+      <WaitingPanel ctx={ctx} />
 
       {total > 0 || hasFilters ? (
         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -92,11 +94,11 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
                 href={`/app/transfers/${t.id}`}
                 title={<OutletRoute from={t.from_outlet_name} to={t.to_outlet_name} />}
                 subtitle={t.summary || itemsLabel(t.itemCount)}
-                value={<span className="text-sm">#{t.transfer_no}</span>}
+                value={<span className="text-sm">{docTitle(t.doc_kind, t.transfer_no).replace(/ transfer/, "")}</span>}
                 valueHint={formatDate(t.created_at)}
                 badges={
                   <>
-                    <StatusBadge label={TRANSFER_STATUS[t.status].label} tone={TRANSFER_STATUS[t.status].tone} />
+                    <StatusBadge label={transferState(t).label} tone={transferState(t).tone} />
                     <span className="text-xs text-muted-foreground">{itemsLabel(t.itemCount)}</span>
                   </>
                 }
@@ -134,7 +136,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
                     </td>
                     <td className="tabular px-3 py-2.5 whitespace-nowrap">{formatDateTime(t.created_at)}</td>
                     <td className="px-3 py-2.5">
-                      <StatusBadge label={TRANSFER_STATUS[t.status].label} tone={TRANSFER_STATUS[t.status].tone} />
+                      <StatusBadge label={transferState(t).label} tone={transferState(t).tone} />
                     </td>
                   </tr>
                 ))}

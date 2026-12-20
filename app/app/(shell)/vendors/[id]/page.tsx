@@ -170,7 +170,7 @@ export default async function VendorPage({
                     <TableCell className="tabular whitespace-nowrap">{formatDate(e.date)}</TableCell>
                     <TableCell>
                       <span className="font-medium">
-                        {e.kind === "bill" ? "Bill " : e.kind === "payment" ? "Paid · " : e.kind === "shortage" ? "Short supply " : "Returned "}
+                        {e.kind === "bill" ? "Bill " : e.kind === "payment" ? "Paid · " : e.kind === "shortage" ? "Short supply " : e.kind === "rate" ? "Rate difference " : "Returned "}
                       </span>
                       {e.href ? (
                         <Link href={e.href} className="tabular text-primary hover:underline">

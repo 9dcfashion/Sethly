@@ -12,6 +12,7 @@ import { discountNote, exceedsStock, isDiscountSet, lineDiscountPaise, lineGross
 import type { CartIssue, CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { cn } from "@/lib/utils";
 import { OfferStrip, RetailLineInfo } from "@/components/retail/line-retail-info";
+import { StockLineInfo, type StockLineExtras } from "@/components/batches/stock-line-info";
 import { DiscountKindToggle, discountInputValue, parseDiscountInput } from "./cart-lines";
 import { CommitInput } from "./commit-input";
 import { useKeyboardInset } from "./use-quick-bill";
@@ -24,6 +25,8 @@ export interface BillSheetHandlers {
   /** Removes at once; the screen shows an "Undo" toast. */
   onRemove: (key: string) => void;
   onInvalid: (message: string) => void;
+  /** Batch, other outlets' stock, prescription (components/batches/use-pos-stock). */
+  stock?: StockLineExtras;
 }
 
 const bigInput = "h-12 rounded-xl text-lg md:text-lg";
@@ -65,6 +68,7 @@ function LineCard({ line, ctx, handlers }: { line: CartLine; ctx: PosContext; ha
           ) : null}
           {/* Retail: offer, clothing-slab rate, container weight. */}
           <RetailLineInfo line={line} canDiscount={ctx.canDiscount} onSetDiscount={(d) => handlers.onSetDiscount(key, d)} className="text-sm" />
+          <StockLineInfo line={line} extras={handlers.stock} short={overStock} />
         </div>
         <button
           type="button"

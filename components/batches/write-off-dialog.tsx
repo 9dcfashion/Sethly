@@ -17,6 +17,7 @@ export function WriteOffDialog({
   productId,
   productName,
   batchNo,
+  batchId,
   left,
   unit,
 }: {
@@ -24,6 +25,8 @@ export function WriteOffDialog({
   productId: string;
   productName: string;
   batchNo: string | null;
+  /** The batch itself (wave 2): its stock drops exactly. */
+  batchId?: string | null;
   left: string;
   unit: string;
 }) {
@@ -59,7 +62,7 @@ export function WriteOffDialog({
           className="grid gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            run(() => writeOffBatchAction({ outlet_id: outletId, product_id: productId, quantity: qty, batch_no: batchNo }), {
+            run(() => writeOffBatchAction({ outlet_id: outletId, product_id: productId, quantity: qty, batch_no: batchNo, batch_id: batchId ?? null }), {
               success: `${productName} written off`,
               onSuccess: () => {
                 setOpen(false);

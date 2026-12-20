@@ -131,6 +131,7 @@ export interface SavePurchaseBillPayload {
     hsn_code: string | null;
     quantity: string;
     unit_code: string;
+    unit_factor?: string | null;
     rate_paise: number;
     price_includes_tax: boolean;
     discount_paise: number;
@@ -191,6 +192,8 @@ export function buildPurchasePayload(args: {
         hsn_code: line.hsn_code,
         quantity: line.quantity,
         unit_code: line.unit_code,
+        // Buy by the box (D08): the server keeps it only when the unit is not the product's own.
+        ...(line.product_id && line.unit_factor ? { unit_factor: line.unit_factor } : {}),
         rate_paise: line.rate_paise,
         price_includes_tax: line.price_includes_tax,
         discount_paise: r.lineDiscountPaise,

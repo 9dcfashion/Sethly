@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChefHat, Trash2 } from "lucide-react";
 import { DishWastageList } from "@/components/cafe/dish-wastage-list";
 import { WastageDialog } from "@/components/recipes/wastage-dialog";
+import { StaffMealDialog } from "@/components/stock-count/staff-meal-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterSelect, Pagination } from "@/components/shared/list-controls";
 import { MobileList, MobileListItem } from "@/components/shared/mobile-list";
@@ -59,12 +60,20 @@ export default async function WastagePage({ searchParams }: { searchParams: Prom
         description="Stock thrown away: expired, spilled, burnt or made too much. Logging it keeps stock and food cost honest."
         actions={
           <>
+            {ctx.can("reports.view") ? (
+              <Button variant="outline" asChild>
+                <Link href="/app/inventory/write-offs">GST credit on write-offs</Link>
+              </Button>
+            ) : null}
             {ctx.can("reports.view") && showCost ? (
               <Button variant="outline" asChild>
                 <Link href="/app/menu/food-cost">
                   <ChefHat aria-hidden /> Food cost
                 </Link>
               </Button>
+            ) : null}
+            {canLog ? (
+              <StaffMealDialog outlets={ctx.outlets.map((o) => ({ id: o.id, name: o.name }))} defaultOutletId={outletId ?? defaultOutletId} items={items} />
             ) : null}
             {logButton}
           </>
