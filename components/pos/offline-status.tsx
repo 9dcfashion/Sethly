@@ -147,8 +147,8 @@ export function PosStatus({
     void sync(true);
   });
   useEffect(() => {
-    if (isOwner && online) void onOwnerConflicts();
-  }, [rows, isOwner, online]);
+    if (canAcceptOwn && online) void onOwnerConflicts();
+  }, [rows, canAcceptOwn, online]);
 
   // Every minute while anything is waiting.
   const waiting = counts.pending > 0;

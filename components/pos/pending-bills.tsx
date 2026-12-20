@@ -19,7 +19,7 @@ import { compareNumbers, peekNumber } from "@/lib/offline/numbering";
 import { getOfflineRepo } from "@/lib/offline/db";
 import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { istDateString } from "@/lib/dates";
-import { approveBackdatedBill, discardBill, ownerAcceptBackdatedBill, reissueBill, retryBill } from "@/lib/offline/queue";
+import { approveBackdatedBill, discardBill, reissueBill, retryBill } from "@/lib/offline/queue";
 import type { DeviceRecord, QueueRow, QueueStatus } from "@/lib/offline/types";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
