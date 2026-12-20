@@ -274,7 +274,12 @@ export function ExchangeScreen({
   /** Over the cashier's limit: the manager approves the % and the rupees it comes to now, like the POS. */
   async function askDiscount(key: string, discount: Discount) {
     const trial: CartState = { ...cart, lines: cart.lines.map((l) => (l.key === key ? { ...l, discount } : l)) };
-    const s = computeCart(trial, context);
+    let s: ReturnType<typeof computeCart>;
+    try {
+      s = computeCart(trial, context);
+    } catch (e) {
+      return void toast.error(e instanceof Error ? e.message : "Enter a valid discount");
+    }
     const line = cart.lines.find((l) => l.key === key);
     const ok = await approval.request("discount", {
       outletId: context.outletId,
@@ -643,7 +648,13 @@ export function ExchangeScreen({
       {confirmLabel}
     </Button>
   );
-  const cartSummary = cart.lines.length > 0 ? computeCart(cart, context) : null;
+  // For the payment and discount dialogs (a line the tax engine refuses already shows as the screen's error).
+  let cartSummary: ReturnType<typeof computeCart> | null = null;
+  try {
+    cartSummary = cart.lines.length > 0 ? computeCart(cart, context) : null;
+  } catch {
+    cartSummary = null;
+  }
 
   return (
     <div className="h-full overflow-y-auto lg:overflow-hidden">
