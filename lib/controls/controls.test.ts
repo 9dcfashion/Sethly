@@ -161,9 +161,9 @@ describe("control events in words", () => {
   it("says what happened to a back-dated bill, a bill after close, an alert and a borrowed PIN", () => {
     expect(
       eventLine({ kind: "backdated", action: "offline_bill", by_name: "Priya", document_label: "T1/2627/00002", detail: { accepted: "approved", approved_by: "Sahil", flags: ["dated_before_last_bill"], invoice_date: "2026-12-19" } }, inr),
-    ).toBe("Offline bill T1/2627/00002 dated 2026-12-19: accepted with Sahil's OK (dated before a bill this tablet made earlier)");
+    ).toBe("Offline bill T1/2627/00002 dated 19/12/2026: accepted with Sahil's OK (dated before a bill this tablet made earlier)");
     expect(eventLine({ kind: "after_close", action: "bill", by_name: "Gurleen", document_label: "A/2627/00005", detail: { closed_date: "2026-12-31", business_date: "2027-01-01", total_paise: 260_00 } }, inr)).toBe(
-      "Bill A/2627/00005 ₹260.00 made after 2026-12-31 was closed: counted on 2027-01-01",
+      "Bill A/2627/00005 ₹260.00 made after 31/12/2026 was closed: counted on 01/01/2027",
     );
     expect(eventLine({ kind: "alert", action: "page", by_name: "Pinky", document_label: "Credit note page", detail: { count: 2, name: "Pinky" } }, inr)).toBe(
       "Pinky was refused 2 times in 10 minutes (last: Credit note page)",

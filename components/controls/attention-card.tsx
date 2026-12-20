@@ -170,7 +170,10 @@ export function AttentionCard({ outletId, attention: a, canApprove }: { outletId
             </span>
             <span className="flex gap-1.5">
               <Button asChild size="sm" variant="outline" className="h-9">
-                <Link href="/app/inventory">Fix stock</Link>
+                <Link href="/app/inventory/production">Made today</Link>
+              </Button>
+              <Button asChild size="sm" variant="outline" className="h-9">
+                <Link href={`/app/inventory/${p.product_id}`}>Fix stock</Link>
               </Button>
             </span>
           </Item>

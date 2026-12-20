@@ -20,6 +20,7 @@ import { hasEnded, recentPeriods, resolvePeriod, type ReturnPeriod } from "@/lib
 import { GST_TABLES, headline, tableView } from "@/lib/gst-return/tables";
 import type { GstReturnData, PeriodSnapshot } from "@/lib/gst-return/types";
 import { param, type SearchParams } from "@/lib/list";
+import { stateTaxName } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -175,7 +176,7 @@ export default async function GstReturnsPage({ searchParams }: { searchParams: P
         ) : (
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             <Stat label="Taxable sales (after returns)" value={formatINR(h.taxablePaise)} />
-            <Stat label="GST on sales" value={formatINR(h.taxPaise)} hint={`IGST ${formatINR(b.outward[0].igstPaise)} · CGST+SGST ${formatINR(b.outward[0].cgstPaise + b.outward[0].sgstPaise)}`} />
+            <Stat label="GST on sales" value={formatINR(h.taxPaise)} hint={`IGST ${formatINR(b.outward[0].igstPaise)} · CGST+${stateTaxName((gstin ?? business.gstin ?? "").slice(0, 2) || business.state_code)} ${formatINR(b.outward[0].cgstPaise + b.outward[0].sgstPaise)}`} />
             <Stat label="Nil-rated sales" value={formatINR(h.nilPaise)} />
             <Stat
               label="ITC on purchases (net)"
