@@ -2,6 +2,7 @@
 
 import { AlertCircle, MapPin, Percent, UserRound } from "lucide-react";
 import { DOCUMENT_TITLES, formatRate, formatMobile } from "@/lib/gst";
+import { stateLabel } from "@/lib/gst/states";
 import { mrpSavingsPaise } from "@/lib/invoices/savings";
 import { formatINR } from "@/lib/money";
 import { isDiscountSet, type CartSummary } from "@/lib/pos/cart";
@@ -70,6 +71,19 @@ export function BillSummary({
   const customerIssue = issues.find((i) => i.code === "b2b_customer" || i.code === "override_reason");
   const discountIssue = issues.find((i) => i.code === "discount_over_limit" || i.code === "discount_not_allowed");
   const taxKind = summary.interState ? "IGST" : "CGST + SGST";
+  // A company GSTIN from another state with goods "handed over at the shop" is taxed locally. That is right only when
+  // they take the goods here; when the goods are sent to them, the cashier has to set the state, so say so.
+  const buyerState = customer?.gstin && /^\d{2}/.test(customer.gstin) ? customer.gstin.slice(0, 2) : null;
+  const shipHint =
+    !customerIssue &&
+    summary.chargeTax &&
+    buyerState &&
+    buyerState !== summary.placeOfSupply.stateCode &&
+    !cart.deliveryStateCode &&
+    !cart.placeOfSupplyOverride &&
+    cart.lines.some((l) => !(l.hsnCode ?? "").startsWith("99"))
+      ? `Buyer in ${stateLabel(buyerState)}: goods sent there? Tap to set "Ship to another state" (IGST)`
+      : null;
   // "You saved ₹40": below the printed MRP, after discounts (the bill prints the same figure).
   const savedPaise = mrpSavingsPaise(
     cart.lines.map((l, i) => ({ mrpPaise: l.mrpPaise, quantity: l.quantity, totalPaise: totals.lines[i]?.totalPaise ?? 0 })),
@@ -112,10 +126,17 @@ export function BillSummary({
             {summary.chargeTax ? ` · ${taxKind}` : ""}
           </span>
         </p>
-        <p className={cn("flex h-5 items-center gap-1.5 truncate text-xs text-destructive", !customerIssue && "invisible")} role={customerIssue ? "alert" : undefined}>
-          <AlertCircle className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate">{customerIssue?.message ?? "No issues"}</span>
-        </p>
+        {shipHint ? (
+          <button type="button" onClick={onOpenCustomer} className="flex h-5 w-full items-center gap-1.5 truncate text-left text-xs text-amber-700 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50" title={shipHint}>
+            <AlertCircle className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{shipHint}</span>
+          </button>
+        ) : (
+          <p className={cn("flex h-5 items-center gap-1.5 truncate text-xs text-destructive", !customerIssue && "invisible")} role={customerIssue ? "alert" : undefined}>
+            <AlertCircle className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{customerIssue?.message ?? "No issues"}</span>
+          </p>
+        )}
       </section>
 
       {/* Totals */}
