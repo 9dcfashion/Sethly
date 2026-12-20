@@ -4,7 +4,7 @@
  * saving, exactly which bills a payment will settle.
  */
 import { addDays } from "@/lib/dates";
-import type { DuesRow, OpenItem, OpenItemKind } from "./types";
+import type { DuesRow, OpenItem, OpenItemKind, Statement, StatementRow } from "./types";
 
 // ── Which bills a payment settles ───────────────────────────────────────────
 
@@ -30,12 +30,28 @@ export interface SettlePreview {
   dueAfterPaise: number;
 }
 
+export interface SettleOptions {
+  /** Unpaid items of the other members of the payer's group (oldest first). */
+  groupItems?: readonly OpenItem[];
+  /** After the payer's own oldest, settle the group's oldest too. */
+  group?: boolean;
+}
+
 /**
- * Picked items first (in the order picked), then the oldest. `items` must be in
- * settling order, as khata_customer_summary returns them. Mirrors khata_allocate_receipt().
+ * Picked items first (in the order picked), then the oldest, then (with
+ * `group`) the group's oldest. Items with a disputed part are left for the shop
+ * to pick. `items` must be in settling order, as khata_customer_summary returns
+ * them. Mirrors khata_allocate_receipt().
  */
-export function previewSettlement(items: readonly OpenItem[], amountPaise: number, picks: readonly SettlePick[] = []): SettlePreview {
-  const due = new Map(items.map((i) => [i.id, i.due_paise]));
+export function previewSettlement(
+  items: readonly OpenItem[],
+  amountPaise: number,
+  picks: readonly SettlePick[] = [],
+  options: SettleOptions = {},
+): SettlePreview {
+  const groupItems = options.groupItems ?? [];
+  const all = [...items, ...groupItems];
+  const due = new Map(all.map((i) => [i.id, i.due_paise]));
   const paid = new Map<string, number>();
   const order: string[] = [];
   let left = Math.max(0, Math.round(amountPaise));
@@ -54,16 +70,18 @@ export function previewSettlement(items: readonly OpenItem[], amountPaise: numbe
     if (left <= 0) break;
     take(pick.id, pick.amountPaise !== undefined && pick.amountPaise > 0 ? pick.amountPaise : left);
   }
-  for (const item of items) {
+  const auto = options.group ? all : items;
+  for (const item of auto) {
     if (left <= 0) break;
+    if ((item.disputed_paise ?? 0) > 0) continue;
     take(item.id, left);
   }
 
-  const byId = new Map(items.map((i) => [i.id, i]));
+  const byId = new Map(all.map((i) => [i.id, i]));
   return {
     lines: order.map((id) => ({ item: byId.get(id)!, amountPaise: paid.get(id)!, dueAfterPaise: due.get(id)! })),
     advancePaise: left,
-    dueAfterPaise: [...due.values()].reduce((a, b) => a + b, 0),
+    dueAfterPaise: items.reduce((a, i) => a + (due.get(i.id) ?? 0), 0),
   };
 }
 
@@ -197,4 +215,64 @@ export function resolvePeriod(
     default:
       return { key: "this_month", from: monthStart, to: today };
   }
+}
+
+// ── Group statement ─────────────────────────────────────────────────────────
+
+export interface GroupStatementRow extends StatementRow {
+  /** Which member's khata the row is on. */
+  member_id: string;
+  member_name: string;
+}
+
+export interface GroupStatement {
+  from: string;
+  to: string;
+  opening_paise: number;
+  debit_paise: number;
+  credit_paise: number;
+  closing_paise: number;
+  rows: GroupStatementRow[];
+}
+
+/**
+ * One statement for a head office and its branches: every member's rows by
+ * date, with a running balance for the group. A payment one member made for
+ * another member's bill shows once (the payment itself); the "paid for / paid
+ * by" rows between members cancel out and are left out.
+ */
+export function mergeGroupStatements(members: ReadonlyArray<{ id: string; name: string; statement: Statement }>): GroupStatement {
+  const ids = new Set(members.map((m) => m.id));
+  const tagged = members.flatMap((m, memberIndex) =>
+    m.statement.rows
+      .filter((r) => !((r.kind === "paid_for_member" || r.kind === "paid_by_member") && r.member_id && ids.has(r.member_id)))
+      .map((r, rowIndex) => ({ row: r, memberIndex, rowIndex, member: m })),
+  );
+  tagged.sort((a, b) => a.row.date.localeCompare(b.row.date) || a.memberIndex - b.memberIndex || a.rowIndex - b.rowIndex);
+  const opening = members.reduce((s, m) => s + Number(m.statement.opening_paise), 0);
+  let running = opening;
+  let debit = 0;
+  let credit = 0;
+  const rows: GroupStatementRow[] = tagged.map(({ row, member }) => {
+    const d = Number(row.debit_paise);
+    const c = Number(row.credit_paise);
+    debit += d;
+    credit += c;
+    running += d - c;
+    return { ...row, debit_paise: d, credit_paise: c, balance_paise: running, member_id: member.id, member_name: member.name };
+  });
+  return {
+    from: members[0]?.statement.from ?? "",
+    to: members[0]?.statement.to ?? "",
+    opening_paise: opening,
+    debit_paise: debit,
+    credit_paise: credit,
+    closing_paise: opening + debit - credit,
+    rows,
+  };
+}
+
+/** What a reminder asks for: the balance less anything under dispute (never below zero). */
+export function remindablePaise(balancePaise: number, disputedPaise: number | null | undefined): number {
+  return Math.max(0, balancePaise - Math.max(0, disputedPaise ?? 0));
 }

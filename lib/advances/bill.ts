@@ -26,6 +26,8 @@ export interface BillLine {
   unit_price_paise: number;
   price_includes_tax: boolean;
   gst_rate: number;
+  /** Wave-2 seam: the order and line this bill line delivers (meta.sales_order_id / sales_order_line_id), or a cancellation charge. */
+  meta?: Record<string, unknown> | null;
 }
 
 export interface BillPayment {
@@ -85,6 +87,12 @@ export function planBill(
   order: Pick<AdvanceOrderRow, "supply_kind" | "customer_gstin">,
   lines: readonly BillLine[],
   availablePaise: number,
+  options: {
+    /** Goods sent to another state (a branch's delivery): the place of supply. */
+    deliveryStateCode?: string | null;
+    /** Old item taken in exchange: paid before the advance, does not lower the taxable value. */
+    exchangePaise?: number;
+  } = {},
 ): BillPlan {
   if (lines.length === 0) throw new GstEngineError("Add at least one item to bill");
   const taxed = chargesTax(ctx.business.gst_scheme);
@@ -93,7 +101,12 @@ export function planBill(
     state_code: ctx.outlet.state_code,
   });
   const supplyType = order.customer_gstin ? "b2b" : "b2c";
-  const natural = resolvePlaceOfSupply({ sellerState, supplyType, customerGstin: order.customer_gstin });
+  const natural = resolvePlaceOfSupply({
+    sellerState,
+    supplyType,
+    customerGstin: order.customer_gstin,
+    deliveryStateCode: order.supply_kind === "goods" ? options.deliveryStateCode : null,
+  });
   // Place of supply of restaurant / catering service = where it is performed (IGST Act s.12(4)).
   const keepLocal = order.supply_kind === "service" && natural.stateCode !== sellerState;
   const placeOfSupply = keepLocal ? sellerState : natural.stateCode;
@@ -109,7 +122,8 @@ export function planBill(
     isInterState: interState,
     roundOff: ctx.business.round_off_enabled,
   });
-  const s = settlement(totals.totalPaise, availablePaise);
+  const exchangePaise = Math.min(Math.max(options.exchangePaise ?? 0, 0), totals.totalPaise);
+  const s = settlement(totals.totalPaise - exchangePaise, availablePaise);
   return {
     totals,
     placeOfSupply,
@@ -131,9 +145,23 @@ export function buildBillSale(args: {
   advanceReference: string | null;
   balancePayments: readonly BillPayment[];
   notifyWhatsapp: boolean;
+  /** Bill at another outlet of the same GSTIN (stock leaves that outlet). */
+  outletId?: string;
+  /** Goods sent to another state. */
+  deliveryStateCode?: string | null;
+  /** Old item taken in exchange (a trade tender). */
+  exchange?: { amountPaise: number; description: string; hsnCode?: string | null } | null;
 }): SaleInput {
   const { plan, order } = args;
   const payments: SaleInput["payments"] = [];
+  if (args.exchange && args.exchange.amountPaise > 0) {
+    payments.push({
+      mode: "exchange",
+      amount_paise: args.exchange.amountPaise,
+      reference: null,
+      details: { description: args.exchange.description, kind: "item", hsn_code: args.exchange.hsnCode ?? null, seller_name: order.customer_name },
+    });
+  }
   if (plan.advancePaise > 0) {
     payments.push({ mode: "advance", amount_paise: plan.advancePaise, reference: args.advanceReference });
   }
@@ -144,7 +172,7 @@ export function buildBillSale(args: {
   void _lines;
   return {
     client_uuid: args.clientUuid,
-    outlet_id: order.outlet_id,
+    outlet_id: args.outletId ?? order.outlet_id,
     supply_type: plan.supplyType,
     customer_id: order.customer_id,
     customer: {
@@ -156,7 +184,7 @@ export function buildBillSale(args: {
       pincode: null,
       state_code: order.customer_gstin ? order.customer_gstin.slice(0, 2) : null,
     },
-    delivery_state_code: null,
+    delivery_state_code: args.deliveryStateCode ?? null,
     place_of_supply_override: plan.overrideReason ? { state_code: plan.placeOfSupply, reason: plan.overrideReason } : null,
     lines: args.lines.map((l) => ({
       product_id: l.product_id,
@@ -169,6 +197,7 @@ export function buildBillSale(args: {
       discount_paise: 0,
       gst_rate: l.gst_rate,
       cess_rate: 0,
+      ...(l.meta ? { meta: l.meta } : {}),
     })),
     bill_discount_paise: 0,
     payments,

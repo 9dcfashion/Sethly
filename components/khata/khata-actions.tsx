@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BellRing, BookUser, Copy, Download, FileSpreadsheet, IndianRupee, Link2Off, Loader2, MessageCircle, MoreHorizontal, Pencil, Phone, ShieldCheck } from "lucide-react";
+import { BellRing, BookUser, Copy, Download, FileSpreadsheet, IndianRupee, Link2Off, Loader2, MessageCircle, MoreHorizontal, Pencil, Phone, Scale, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -9,10 +9,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { formatDate } from "@/lib/dates";
 import { khataShareTokenAction, revokeKhataShareAction } from "@/lib/khata/actions";
-import { MESSAGE_LANGUAGES, isMessageLanguage, khataLink, reminderMessage, statementMessage } from "@/lib/khata/messages";
-import type { KhataSummary, LinkedPayer } from "@/lib/khata/types";
+import { remindablePaise } from "@/lib/khata/logic";
+import { MESSAGE_LANGUAGES, isMessageLanguage, khataLink, reminderMessage, statementHighlights, statementMessage } from "@/lib/khata/messages";
+import type { KhataSummary, LinkedPayer, StatementRow } from "@/lib/khata/types";
 import { useAction } from "@/lib/use-action";
 import { AdjustmentDialog, CreditLimitDialog, LinkedPayersDialog, OpeningBalanceDialog } from "./khata-dialogs";
+import { DisputeDialog, GroupDialog } from "./khata-wave2";
 import { ReceivePaymentDialog } from "./receive-payment-dialog";
 import { sendKhataWhatsApp, useMessageLanguage } from "./use-khata-share";
 
@@ -24,16 +26,20 @@ export interface KhataActionsProps {
   outletId: string | null;
   shop: { name: string; upiId: string | null };
   can: { receive: boolean; manageKhata: boolean; manageCustomer: boolean };
+  /** Statement rows worth saying in the WhatsApp text itself (returned cheques, charges, who bought what). */
+  highlightRows?: StatementRow[];
 }
 
-type DialogName = "receive" | "statement" | "opening" | "adjust" | "limit" | "payers" | null;
+type DialogName = "receive" | "statement" | "opening" | "adjust" | "limit" | "payers" | "dispute" | "group" | null;
 
 /** The khata buttons on the customer page: Receive, Send statement, Remind, and the rarely used ones in a menu. */
-export function KhataActions({ customer, summary, payers, period, outletId, shop, can }: KhataActionsProps) {
+export function KhataActions({ customer, summary, payers, period, outletId, shop, can, highlightRows = [] }: KhataActionsProps) {
   const [dialog, setDialog] = useState<DialogName>(null);
   const [lang] = useMessageLanguage();
   const balance = Number(summary.balance_paise);
-  const oldest = summary.open_items[0]?.date ?? null;
+  // A reminder never asks for the part the customer disputes.
+  const remindable = remindablePaise(balance, Number(summary.disputed_paise ?? 0));
+  const oldest = summary.open_items.find((i) => !(i.disputed_paise ?? 0))?.date ?? summary.open_items[0]?.date ?? null;
   const close = (name: DialogName) => (open: boolean) => setDialog(open ? name : null);
 
   return (
@@ -47,7 +53,7 @@ export function KhataActions({ customer, summary, payers, period, outletId, shop
         <Button variant="outline" onClick={() => setDialog("statement")}>
           <MessageCircle aria-hidden /> Send statement
         </Button>
-        {balance > 0 ? (
+        {remindable > 0 ? (
           <Button
             variant="outline"
             onClick={() =>
@@ -55,7 +61,7 @@ export function KhataActions({ customer, summary, payers, period, outletId, shop
                 customerId: customer.id,
                 phone: customer.phone,
                 text: (link) =>
-                  reminderMessage({ shop: shop.name, customerName: customer.name, balancePaise: balance, sinceDate: oldest, upiId: shop.upiId, link }, lang),
+                  reminderMessage({ shop: shop.name, customerName: customer.name, balancePaise: remindable, sinceDate: oldest, upiId: shop.upiId, link }, lang),
               })
             }
           >
@@ -82,6 +88,16 @@ export function KhataActions({ customer, summary, payers, period, outletId, shop
             {can.manageKhata ? (
               <DropdownMenuItem onSelect={() => setDialog("limit")}>
                 <ShieldCheck aria-hidden /> Credit limit
+              </DropdownMenuItem>
+            ) : null}
+            {can.manageKhata && summary.open_items.length > 0 ? (
+              <DropdownMenuItem onSelect={() => setDialog("dispute")}>
+                <Scale aria-hidden /> Mark an amount disputed
+              </DropdownMenuItem>
+            ) : null}
+            {can.manageCustomer ? (
+              <DropdownMenuItem onSelect={() => setDialog("group")}>
+                <Users aria-hidden /> {summary.group ? `Group: ${summary.group.name}` : "Head office + branches (group)"}
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuItem onSelect={() => setDialog("payers")}>
@@ -114,8 +130,18 @@ export function KhataActions({ customer, summary, payers, period, outletId, shop
         />
       ) : null}
       {dialog === "statement" ? (
-        <StatementDialog open onOpenChange={close("statement")} customer={customer} period={period} shopName={shop.name} canTurnOff={can.manageCustomer} />
+        <StatementDialog
+          open
+          onOpenChange={close("statement")}
+          customer={customer}
+          period={period}
+          shopName={shop.name}
+          canTurnOff={can.manageCustomer}
+          highlightRows={highlightRows}
+        />
       ) : null}
+      {dialog === "dispute" ? <DisputeDialog open onOpenChange={close("dispute")} customerId={customer.id} summary={summary} /> : null}
+      {dialog === "group" ? <GroupDialog open onOpenChange={close("group")} customer={customer} group={summary.group ?? null} /> : null}
       {dialog === "opening" ? <OpeningBalanceDialog open onOpenChange={close("opening")} customerId={customer.id} customerName={customer.name} /> : null}
       {dialog === "adjust" ? <AdjustmentDialog open onOpenChange={close("adjust")} customerId={customer.id} customerName={customer.name} /> : null}
       {dialog === "limit" ? (
@@ -150,6 +176,7 @@ function StatementDialog({
   period,
   shopName,
   canTurnOff,
+  highlightRows,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -157,6 +184,7 @@ function StatementDialog({
   period: { from: string; to: string; openingPaise: number; closingPaise: number };
   shopName: string;
   canTurnOff: boolean;
+  highlightRows: StatementRow[];
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -164,7 +192,16 @@ function StatementDialog({
   const [busy, setBusy] = useState(false);
   const text = (link: string | null) =>
     statementMessage(
-      { shop: shopName, customerName: customer.name, from: period.from, to: period.to, openingPaise: period.openingPaise, closingPaise: period.closingPaise, link },
+      {
+        shop: shopName,
+        customerName: customer.name,
+        from: period.from,
+        to: period.to,
+        openingPaise: period.openingPaise,
+        closingPaise: period.closingPaise,
+        link,
+        highlights: statementHighlights(highlightRows, lang),
+      },
       lang,
     );
   const pdfHref = `/api/khata/statement/${customer.id}?from=${period.from}&to=${period.to}`;

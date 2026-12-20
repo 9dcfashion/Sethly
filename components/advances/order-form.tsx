@@ -33,6 +33,17 @@ export interface OrderFormItem {
   price_includes_tax: boolean;
   gst_rate: number;
   note: string | null;
+  /** Goes to another member of the customer's group (a branch with its own GSTIN). */
+  ship_to_customer_id?: string | null;
+  ship_to_state?: string | null;
+}
+
+/** A customer an order line can go to (the order's customer and its group's branches). */
+export interface ShipToOption {
+  id: string;
+  name: string;
+  gstin: string | null;
+  state_code: string | null;
 }
 
 export interface OrderFormDefaults {
@@ -97,6 +108,7 @@ export function AdvanceOrderForm({
   canTakeMoney,
   chargeTax,
   roundOff,
+  shipToOptions = [],
 }: {
   businessId: string;
   outletId: string;
@@ -108,6 +120,8 @@ export function AdvanceOrderForm({
   /** Regular GST scheme (composition / unregistered shops show no tax). */
   chargeTax: boolean;
   roundOff: boolean;
+  /** The customer's group (head office + branches): each line can go to one of them. */
+  shipToOptions?: ShipToOption[];
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -138,6 +152,7 @@ export function AdvanceOrderForm({
   const [reference, setReference] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  const [shipTo, setShipTo] = useState<ShipToOption[]>(shipToOptions);
   // One request id for the advance, made on the first save: a retry after a lost reply never takes it twice.
   const advanceRequest = useRef<string | null>(null);
 
@@ -195,6 +210,7 @@ export function AdvanceOrderForm({
         if (!r.ok || !r.data) return;
         const found = r.data;
         setName((n) => (n.trim() ? n : found.name));
+        if (found.group && found.group.length > 1) setShipTo(found.group);
         if (found.gstin) {
           setGstin((g) => g || (found.gstin ?? ""));
           setAddress((a) => a || (found.address ?? ""));
@@ -448,6 +464,27 @@ export function AdvanceOrderForm({
                   ) : null}
                   <span className="tabular ml-auto pb-3 text-sm font-semibold">{amount > 0 ? formatINR(amount) : ""}</span>
                 </div>
+                {!booking && shipTo.length > 1 ? (
+                  <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    Goes to
+                    <NativeSelect
+                      className="h-10 min-w-48"
+                      value={line.ship_to_customer_id ?? ""}
+                      onChange={(e) => {
+                        const c = shipTo.find((x) => x.id === e.target.value) ?? null;
+                        patch(line.key, { ship_to_customer_id: c?.id ?? null, ship_to_state: c ? (c.gstin?.slice(0, 2) ?? c.state_code) : null });
+                      }}
+                    >
+                      <option value="">{shipTo[0]?.name ?? "This customer"} (the order&apos;s customer)</option>
+                      {shipTo.slice(1).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                          {c.gstin ? ` · ${c.gstin}` : ""}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                ) : null}
                 <Input
                   aria-label="Message or instructions"
                   placeholder={booking ? "Note for the kitchen" : "Message on the cake, flavour, eggless…"}

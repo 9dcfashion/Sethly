@@ -91,4 +91,6 @@ export interface SettleAdvance {
   voucherNumber: string;
   availablePaise: number;
   bookingNo: number;
+  /** The booking (lib/advances): what the bill does not use is settled there (keep part, give back). */
+  bookingId?: string;
 }

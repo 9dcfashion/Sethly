@@ -45,6 +45,15 @@ export const advanceItemSchema = z.object({
   price_includes_tax: z.boolean().default(true),
   gst_rate: z.coerce.number().min(0).max(100),
   note: optionalText(300),
+  /** Goes to another customer of the group (a branch with its own GSTIN). */
+  ship_to_customer_id: uuidOptional,
+  /** Goes to another state (2-digit code): that state is the place of supply. */
+  ship_to_state: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((v) => (v ? v : null))
+    .refine((v) => v === null || /^[0-9]{2}$/.test(v), "Pick the state"),
 });
 
 export const advanceMoneySchema = z.object({
@@ -164,8 +173,62 @@ export const billAdvanceOrderSchema = z.object({
   /** When the advance is more than the bill: give the rest back this way (manager). */
   refund_extra_mode: moneyMode.nullish().transform((v) => v ?? null),
   notify_whatsapp: z.boolean().default(false),
+  // ── wave 2 ──
+  /** Bill at another outlet of the same GSTIN (the stock leaves that outlet). */
+  outlet_id: uuidOptional,
+  /** Lines not delivered now (they stay open on the order). */
+  skip_lines: z.array(z.number().int().min(1).max(ADVANCE_MAX_ITEMS)).max(ADVANCE_MAX_ITEMS).default([]),
+  /** Where this delivery goes when the order has several places (null fields = the order's own customer). */
+  ship_to: z.object({ customer_id: uuidOptional, state: z.string().trim().regex(/^[0-9]{2}$/).nullish() }).nullish(),
+  /** Keep part of the advance as a cancellation charge (taxed like the supply). A cashier needs a manager's approval. */
+  charge: z.object({ amount_paise: positivePaise, approval_id: uuidOptional }).nullish(),
+  /** Old item taken in exchange. */
+  exchange: z
+    .object({ description: z.string().trim().min(1, "Describe the old item").max(200), amount_paise: positivePaise, hsn_code: optionalText(8) })
+    .nullish(),
+  /** The refund of the extra was tried this way and failed: record it, give it back by refund_extra_mode. */
+  refund_failed: z.object({ mode: moneyMode, reason: z.string().trim().min(3, "Say why the refund failed").max(300) }).nullish(),
+  /** A manager's approval for giving it back another way (cashier). */
+  refund_approval_id: uuidOptional,
+  /** Do not give the extra back now (it stays on the order). */
+  refund_later: z.boolean().default(false),
+  /** Nothing more will be delivered on this order. */
+  close_rest: z.boolean().default(false),
 });
 export type BillAdvanceOrderInput = z.input<typeof billAdvanceOrderSchema>;
 export type BillAdvanceOrderData = z.output<typeof billAdvanceOrderSchema>;
 
 export const productSearchSchema = z.object({ q: z.string().trim().max(60).default("") });
+
+// ── wave 2: settle what is left of an advance; failed refunds; close the rest ─
+
+export const settleLeftSchema = z
+  .object({
+    order_id: uuid,
+    client_uuid: uuid,
+    /** Kept as a cancellation charge (a tax invoice paid by the advance). */
+    charge_paise: paise.default(0),
+    approval_id: uuidOptional,
+    /** Given back (refund voucher). */
+    refund_paise: paise.default(0),
+    refund_mode: moneyMode.nullish().transform((v) => v ?? null),
+    refund_failed: z.object({ mode: moneyMode, reason: z.string().trim().min(3, "Say why the refund failed").max(300) }).nullish(),
+    refund_approval_id: uuidOptional,
+    reason: optionalText(300),
+  })
+  .superRefine((v, ctx) => {
+    if (v.charge_paise <= 0 && v.refund_paise <= 0) ctx.addIssue({ code: "custom", path: ["refund_paise"], message: "Enter what to keep or give back" });
+    if (v.refund_paise > 0 && !v.refund_mode) ctx.addIssue({ code: "custom", path: ["refund_mode"], message: "Pick how the money goes back" });
+  });
+export type SettleLeftInput = z.input<typeof settleLeftSchema>;
+
+export const refundAfterFailureSchema = z.object({
+  attempt_id: uuid,
+  order_id: uuid,
+  mode: moneyMode,
+  reference: optionalText(100),
+  approval_id: uuidOptional,
+  client_uuid: uuid,
+});
+
+export const closeRestSchema = z.object({ order_id: uuid, reason: z.string().trim().min(3, "Give a reason (at least 3 letters)").max(300) });

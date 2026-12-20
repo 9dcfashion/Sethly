@@ -25,6 +25,7 @@ import { whatsappUrl } from "@/lib/pos/share";
 import { useAction } from "@/lib/use-action";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { Chips } from "./mode-chips";
+import { SettleLeftDialog } from "./order-progress";
 
 const POPUP = "noopener,width=480,height=720";
 const rupees = (paise: number) => (paise > 0 ? paiseToRupees(paise).replace(/\.00$/, "") : "");
@@ -39,6 +40,7 @@ export interface OrderActionProps {
     restaurant_order_id: string | null;
     supply_kind: "goods" | "service";
     service_gst_rate: number;
+    outlet_id?: string;
   };
   /** The table order is still running (pay there, not here). */
   seatedOrder: { id: string; order_no: number } | null;
@@ -47,7 +49,7 @@ export interface OrderActionProps {
   chargeTax: boolean;
   shareText: string;
   receiptVoucherId: string | null;
-  can: { bill: boolean; takeMoney: boolean; refund: boolean; seat: boolean; status: boolean; edit: boolean; cancel: boolean };
+  can: { bill: boolean; takeMoney: boolean; refund: boolean; seat: boolean; status: boolean; edit: boolean; cancel: boolean; approve?: boolean };
 }
 
 /** Everything that can be done with an order, biggest step first. */
@@ -55,7 +57,7 @@ export function AdvanceOrderActions(props: OrderActionProps) {
   const { order, can, availablePaise, estimatePaise } = props;
   const router = useRouter();
   const { run, pending } = useAction();
-  const [dialog, setDialog] = useState<"advance" | "cancel" | "refund" | null>(null);
+  const [dialog, setDialog] = useState<"advance" | "cancel" | "refund" | "settle" | null>(null);
   const seatRequest = useRef<string | null>(null);
   const open = order.status !== "delivered" && order.status !== "cancelled";
   const booking = order.kind === "booking";
@@ -113,9 +115,9 @@ export function AdvanceOrderActions(props: OrderActionProps) {
             <HandCoins aria-hidden /> {availablePaise > 0 ? "Take more advance" : "Take advance"}
           </Button>
         ) : null}
-        {!open && order.status === "delivered" && availablePaise > 0 && can.refund ? (
-          <Button size="lg" variant="brand" className="h-12" onClick={() => setDialog("refund")}>
-            <Undo2 aria-hidden /> Refund {formatINR(availablePaise)} left
+        {!open && order.status === "delivered" && availablePaise > 0 && (can.refund || can.bill) ? (
+          <Button size="lg" variant="brand" className="h-12" onClick={() => setDialog("settle")}>
+            <Undo2 aria-hidden /> Settle {formatINR(availablePaise)} left
           </Button>
         ) : null}
       </div>
@@ -141,6 +143,11 @@ export function AdvanceOrderActions(props: OrderActionProps) {
         {open && can.refund && availablePaise > 0 ? (
           <Button type="button" variant="ghost" className="h-11" onClick={() => setDialog("refund")}>
             <Undo2 aria-hidden /> Refund part
+          </Button>
+        ) : null}
+        {open && can.bill && availablePaise > 0 && !props.seatedOrder ? (
+          <Button type="button" variant="ghost" className="h-11" onClick={() => setDialog("settle")}>
+            <Undo2 aria-hidden /> Called off: keep part, give back the rest
           </Button>
         ) : null}
         {open && can.cancel ? (
@@ -176,7 +183,20 @@ export function AdvanceOrderActions(props: OrderActionProps) {
         orderLabel={`${booking ? "booking" : "order"} #${order.order_no}`}
         availablePaise={availablePaise}
         canRefund={can.refund}
+        onKeepPart={can.bill ? () => setDialog("settle") : undefined}
       />
+      {dialog === "settle" ? (
+        <SettleLeftDialog
+          open
+          onClose={() => setDialog(null)}
+          orderId={order.id}
+          orderLabel={`${booking ? "Booking" : "Order"} #${order.order_no}`}
+          outletId={order.outlet_id ?? ""}
+          availablePaise={availablePaise}
+          canRefund={can.refund}
+          canApprove={!!can.approve}
+        />
+      ) : null}
     </div>
   );
 }
@@ -267,6 +287,7 @@ function MoneyBackDialog({
   orderLabel,
   availablePaise,
   canRefund,
+  onKeepPart,
 }: {
   kind: "refund" | "cancel";
   open: boolean;
@@ -275,6 +296,8 @@ function MoneyBackDialog({
   orderLabel: string;
   availablePaise: number;
   canRefund: boolean;
+  /** Keeping part of the advance goes through "Settle": the kept part is billed with GST. */
+  onKeepPart?: () => void;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -293,6 +316,9 @@ function MoneyBackDialog({
     if (cancel && reason.trim().length < 3) return setError("Give a reason (at least 3 letters)");
     if (!cancel && refundPaise <= 0) return setError("Enter the amount to give back");
     if (refundPaise > availablePaise) return setError(`You can give back at most ${formatINR(availablePaise)}`);
+    if (cancel && split.keptPaise > 0 && onKeepPart) {
+      return setError(`To keep ${formatINR(split.keptPaise)}, use "Keep part" below: the kept part is billed as a cancellation charge with GST.`);
+    }
     setError(null);
     request.current ??= newClientUuid();
     const key = request.current;
@@ -366,6 +392,11 @@ function MoneyBackDialog({
               {cancel ? (
                 <p className="tabular text-sm">
                   Give back <strong>{formatINR(split.refundPaise)}</strong> · keep <strong>{formatINR(split.keptPaise)}</strong>
+                  {split.keptPaise > 0 && onKeepPart ? (
+                    <Button type="button" variant="link" className="h-auto px-1" onClick={onKeepPart}>
+                      Keep part (GST bill)
+                    </Button>
+                  ) : null}
                 </p>
               ) : null}
             </>

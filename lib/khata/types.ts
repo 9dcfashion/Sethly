@@ -25,6 +25,48 @@ export interface OpenItem {
   label: string;
   amount_paise: number;
   due_paise: number;
+  /** Part of it the customer disputes: "oldest first" skips the item (wave 2). */
+  disputed_paise?: number;
+}
+
+/** Another group member's unpaid item (a branch's bill a head office may pay). */
+export interface GroupOpenItem extends OpenItem {
+  customer_id: string;
+  customer_name: string;
+}
+
+export interface PendingCheque {
+  id: string;
+  number: string;
+  date: string;
+  amount_paise: number;
+  reference: string | null;
+}
+
+export interface BouncedCheque {
+  id: string;
+  number: string;
+  bounced_on: string;
+  amount_paise: number;
+  reference: string | null;
+}
+
+export interface KhataDispute {
+  id: string;
+  kind: OpenItemKind;
+  item_id: string;
+  label: string;
+  date: string;
+  amount_paise: number;
+  reason: string;
+  opened_at: string;
+}
+
+export interface KhataGroup {
+  id: string;
+  name: string;
+  head_customer_id: string;
+  members: Array<{ id: string; name: string; gstin: string | null; balance_paise: number }>;
 }
 
 export interface KhataSummary {
@@ -40,6 +82,18 @@ export interface KhataSummary {
   last_receipt: { id: string; number: string; date: string; amount_paise: number; mode: ReceiptMode } | null;
   /** Oldest first: the order a payment settles them. */
   open_items: OpenItem[];
+  // ── wave 2 (absent before 20261221060000) ──
+  /** Cheques received but not cleared: shown, not counted. */
+  pending_cheques?: PendingCheque[];
+  pending_cheque_paise?: number;
+  /** Cheques returned unpaid in the last 180 days. */
+  bounced_cheques?: BouncedCheque[];
+  disputes?: KhataDispute[];
+  disputed_paise?: number;
+  group?: KhataGroup | null;
+  group_open_items?: GroupOpenItem[];
+  /** Last bounce charge used (pre-fills the bounce screen). */
+  cheque_bounce_charge_paise?: number | null;
 }
 
 export type StatementKind =
@@ -53,7 +107,27 @@ export type StatementKind =
   /** Store credit made from the customer's return (exchange): used on the new bill or kept. */
   | "store_credit"
   /** A bill paid with store credit. */
-  | "store_credit_used";
+  | "store_credit_used"
+  /** A cheque that has not cleared (or came back before clearing): shown, no money. */
+  | "cheque_pending"
+  /** A cheque returned unpaid (debit when it had been counted). */
+  | "cheque_bounced"
+  /** This customer's payment settled another group member's bill. */
+  | "paid_for_member"
+  /** Another group member's payment settled this customer's bill. */
+  | "paid_by_member"
+  /** A bill moved to another customer (posted by mistake), on the day it moved. */
+  | "bill_moved";
+
+export interface ChequeInfo {
+  status: "pending" | "cleared" | "bounced" | "counted";
+  reference?: string | null;
+  received_on?: string;
+  cleared_on?: string;
+  bounced_on?: string;
+  amount_paise?: number;
+  was_counted?: boolean;
+}
 
 export interface StatementRow {
   date: string;
@@ -75,6 +149,24 @@ export interface StatementRow {
   tax_paise: number | null;
   /** Receipt: what it settled. */
   settles: Array<{ label: string; amount_paise: number }> | null;
+  // ── wave 2 extras (present only where they apply) ──
+  /** cheque_pending: the amount waiting to clear (0 once it came back). */
+  pending_paise?: number;
+  cheque?: ChequeInfo;
+  /** An open dispute on this bill or entry. */
+  dispute?: { amount_paise: number; reason: string };
+  /** Who on the family/office khata bought it. */
+  bought_by?: string;
+  /** This bill replaced one posted to another customer by mistake. */
+  moved_from?: string;
+  /** This (cancelled) bill moved to another customer. */
+  moved?: boolean;
+  /** bill_moved: the new bill's number. */
+  moved_to?: string;
+  /** paid_for_member / paid_by_member: the other member. */
+  member_id?: string;
+  /** paid_for_member: the payer's receipt number. */
+  receipt?: string;
 }
 
 export interface Statement {
@@ -86,6 +178,8 @@ export interface Statement {
   credit_paise: number;
   closing_paise: number;
   balance_now_paise: number;
+  /** Cheques received and not cleared yet (not in the balance). */
+  pending_cheque_paise?: number;
   rows: StatementRow[];
 }
 
@@ -152,6 +246,53 @@ export interface ReceivePaymentResult {
   duplicate: boolean;
   advancePaise: number;
   balanceAfterPaise: number;
+  /** A cheque kept "not cleared": nothing settled yet. */
+  chequePending?: boolean;
+}
+
+/** khata_dues_flags: what "Who owes me" marks next to a customer. */
+export interface DuesFlags {
+  customer_id: string;
+  pending_cheque_paise: number;
+  bounced_cheques: number;
+  last_bounced_on: string | null;
+  disputed_paise: number;
+  group_id: string | null;
+  group_name: string | null;
+}
+
+/** Money that came in with no name, waiting to be matched to a customer. */
+export interface UnmatchedReceipt {
+  id: string;
+  outlet_id: string;
+  received_on: string;
+  mode: ReceiptMode;
+  amount_paise: number;
+  payer_name: string | null;
+  reference: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+/** A cheque not cleared yet, across the business (for depositing / clearing). */
+export interface PendingChequeRow extends PendingCheque {
+  customer_id: string;
+  customer_name: string;
+}
+
+/** khata_bill_move_notice: facts for "your entry was posted by mistake" (corrections seam). */
+export interface BillMoveNotice {
+  moved: boolean;
+  cancelled: boolean;
+  customer: { id: string; name: string; phone: string | null } | null;
+  invoice_number: string;
+  invoice_date: string;
+  /** What the bill had put on this khata. */
+  khata_paise: number;
+  moved_on: string | null;
+  to_invoice_number: string | null;
+  reason: string | null;
+  balance_now_paise: number | null;
 }
 
 /** What billing (POS, table settle) shows when khata/credit is chosen. */

@@ -197,7 +197,7 @@ describe("D17 Sharma family: opening balance, unknown UPI, bounced cheque, limit
 });
 
 describe("D12 Sai Constructions: the cheque counts only when it clears, then settles the oldest bills", () => {
-  let sai: string, nov12: string, nov28: { id: string };
+  let sai: string, nov12: string, nov28: { id: string; number: string };
 
   beforeAll(async () => {
     sai = await customer("Sai Constructions", "+919822000012");

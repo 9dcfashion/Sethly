@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 import { AdvanceOrderActions } from "@/components/advances/order-actions";
+import { OrderProgress } from "@/components/advances/order-progress";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { requirePage } from "@/lib/auth/context";
@@ -16,9 +17,9 @@ import {
   orderShareText,
   statusLabel,
 } from "@/lib/advances/format";
-import { loadAdvanceOrder } from "@/lib/advances/queries";
+import { loadAdvanceOrder, loadOrderProgress } from "@/lib/advances/queries";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import { chargesTax, formatMobile } from "@/lib/gst";
+import { chargesTax, formatMobile, stateName } from "@/lib/gst";
 import { param, type SearchParams } from "@/lib/list";
 import { formatINR } from "@/lib/money";
 import { uuid } from "@/lib/validation/common";
@@ -52,6 +53,13 @@ export default async function AdvanceOrderPage({ params, searchParams }: { param
   const detail = await loadAdvanceOrder(ctx, id);
   if (!detail) notFound();
   const { order, items, tables, vouchers, adjustments, changes, money } = detail;
+  const progress = await loadOrderProgress(ctx, order.id);
+  const shipNames = new Map<string, string>();
+  const shipIds = [...new Set(items.map((i) => i.ship_to_customer_id).filter((x): x is string => !!x))];
+  if (shipIds.length) {
+    const { data } = await ctx.supabase.from("customers").select("id, name").eq("business_id", ctx.business.id).in("id", shipIds);
+    for (const c of (data ?? []) as Array<{ id: string; name: string }>) shipNames.set(c.id, c.name);
+  }
 
   const booking = order.kind === "booking";
   const status = statusLabel(order.status, order.kind, order.fulfilment);
@@ -118,6 +126,7 @@ export default async function AdvanceOrderPage({ params, searchParams }: { param
                 restaurant_order_id: order.restaurant_order_id,
                 supply_kind: order.supply_kind,
                 service_gst_rate: Number(order.service_gst_rate),
+                outlet_id: order.outlet_id,
               }}
               seatedOrder={seated}
               estimatePaise={Number(order.estimate_paise)}
@@ -133,9 +142,36 @@ export default async function AdvanceOrderPage({ params, searchParams }: { param
                 status: ctx.can(["sales.create", "orders.take", "kitchen.use"]),
                 edit: ctx.can("sales.create") || (booking && ctx.can("orders.take")),
                 cancel: ctx.can("sales.create") || (booking && ctx.can("orders.take")),
+                approve: ctx.can("approvals.grant"),
               }}
             />
           </section>
+
+          {progress ? (
+            <OrderProgress
+              orderId={order.id}
+              outletId={order.outlet_id}
+              open={open}
+              restClosedReason={progress.rest_closed_reason}
+              lines={progress.lines.map((l) => {
+                const item = items.find((i) => i.line_no === l.line_no);
+                return {
+                  line_no: l.line_no,
+                  description: item?.description ?? `Line ${l.line_no}`,
+                  unit: item?.unit_code ?? "",
+                  ordered: l.ordered,
+                  delivered: l.delivered,
+                  remaining: l.remaining,
+                  shipTo: [l.ship_to_customer_id ? (shipNames.get(l.ship_to_customer_id) ?? null) : null, l.ship_to_state ? stateName(l.ship_to_state) : null]
+                    .filter(Boolean)
+                    .join(", ") || null,
+                };
+              })}
+              bills={progress.bills}
+              attempts={progress.refund_attempts}
+              can={{ close: ctx.can("sales.create"), refund: ctx.can("sales.credit_note"), approve: ctx.can("approvals.grant") }}
+            />
+          ) : null}
 
           <section className="rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="what-heading">
             <h2 id="what-heading" className="mb-3 text-sm font-semibold">

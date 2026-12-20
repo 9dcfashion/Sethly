@@ -56,6 +56,9 @@ export interface AdvanceItemRow {
   price_includes_tax: boolean;
   gst_rate: number | string;
   note: string | null;
+  /** Wave 2: where this line goes (a branch's GSTIN, another state). */
+  ship_to_customer_id?: string | null;
+  ship_to_state?: string | null;
 }
 
 export interface VoucherRow {

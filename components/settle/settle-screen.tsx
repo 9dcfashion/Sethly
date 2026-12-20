@@ -430,6 +430,19 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
                 <span className="shrink-0 font-semibold">−{formatINR(advanceUse)}</span>
               </p>
             ) : null}
+            {advance && advance.availablePaise > advanceUse && advanceUse > 0 ? (
+              <p className="tabular rounded-xl border px-3 py-2.5 text-sm">
+                {formatINR(advance.availablePaise - advanceUse)} of the advance is left after this bill.{" "}
+                {advance.bookingId ? (
+                  <Link href={`/app/preorders/${advance.bookingId}`} className="font-medium text-primary underline-offset-2 hover:underline">
+                    Settle it on booking #{advance.bookingNo}
+                  </Link>
+                ) : (
+                  `Settle it on booking #${advance.bookingNo}`
+                )}
+                : keep part as a cancellation charge (manager PIN) and give the rest back.
+              </p>
+            ) : null}
             <PayForm
               key={`${active.billNo}:${round}`}
               orderId={order.id}

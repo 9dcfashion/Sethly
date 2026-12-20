@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ReceiptText } from "lucide-react";
 import { KhataActions } from "@/components/khata/khata-actions";
 import { KhataCards, PeriodFilter, StatementView } from "@/components/khata/khata-panel";
+import { KhataExtras } from "@/components/khata/khata-wave2";
 import { CustomerForm } from "@/components/parties/customer-form";
 import { PartyTabs } from "@/components/parties/party-tabs";
 import { StatCard } from "@/components/parties/stat-card";
@@ -118,6 +119,11 @@ export default async function CustomerPage({
         summary && statement ? (
           <>
             <KhataCards summary={summary} today={today} />
+            <KhataExtras
+              customer={{ id: customer.id, name: customer.name }}
+              summary={summary}
+              can={{ manageKhata: ctx.can("khata.manage"), receive: ctx.can("sales.create"), manageCustomer: ctx.can("customers.manage") }}
+            />
             <div className="mb-4">
               <KhataActions
                 customer={{ id: customer.id, name: customer.name, phone: customer.phone }}
@@ -127,6 +133,9 @@ export default async function CustomerPage({
                 outletId={ctx.outlet?.id ?? null}
                 shop={{ name: ctx.business.trade_name || ctx.business.legal_name, upiId: ctx.business.upi_id }}
                 can={{ receive: ctx.can("sales.create"), manageKhata: ctx.can("khata.manage"), manageCustomer: ctx.can("customers.manage") }}
+                highlightRows={statement.rows.filter(
+                  (r) => ["cheque_bounced", "cheque_pending", "bill_moved", "debit"].includes(r.kind) || (r.kind === "bill" && !!r.bought_by),
+                )}
               />
             </div>
             <PeriodFilter base={base} active={period.key} from={period.from} to={period.to} />

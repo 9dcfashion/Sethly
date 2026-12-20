@@ -1,4 +1,5 @@
 import "server-only";
+import type { LineLeft } from "./sales-order";
 import type { AppContext } from "@/lib/auth/context";
 import { BUCKETS } from "@/lib/storage";
 import { bookingEnd, istClock, istDay, reservationVisible } from "./format";
@@ -10,6 +11,7 @@ import type {
   AdvanceMoney,
   AdvanceOrderRow,
   ChangeRow,
+  MoneyMode,
   TableOption,
   VoucherRow,
 } from "./types";
@@ -23,7 +25,8 @@ type Ctx = Pick<AppContext, "supabase" | "business">;
 
 const ORDER_COLUMNS =
   "id, business_id, outlet_id, order_no, kind, supply_kind, status, customer_id, customer_name, customer_phone, customer_gstin, customer_address, due_at, ends_at, party_size, fulfilment, delivery_address, note, photo_path, service_gst_rate, estimate_paise, restaurant_order_id, invoice_id, delivered_at, cancelled_at, cancel_reason, client_uuid, created_by, created_at, updated_at";
-const ITEM_COLUMNS = "id, order_id, line_no, product_id, description, hsn_code, quantity, unit_code, unit_price_paise, price_includes_tax, gst_rate, note";
+const ITEM_COLUMNS =
+  "id, order_id, line_no, product_id, description, hsn_code, quantity, unit_code, unit_price_paise, price_includes_tax, gst_rate, note, ship_to_customer_id, ship_to_state";
 const VOUCHER_COLUMNS =
   "id, business_id, outlet_id, order_id, kind, voucher_number, financial_year, voucher_date, seller_gstin, seller_state_code, place_of_supply_state, is_inter_state, supply_kind, customer_name, customer_phone, customer_gstin, customer_address, description, mode, reference, amount_paise, gst_rate, taxable_paise, cgst_paise, sgst_paise, igst_paise, against_voucher_id, note, created_by, created_at";
 const ADJUSTMENT_COLUMNS = "id, order_id, voucher_id, kind, invoice_id, amount_paise, taxable_paise, cgst_paise, sgst_paise, igst_paise, adjusted_on, reversed_at";
@@ -381,4 +384,68 @@ export async function loadOrderAdvance(ctx: Ctx, restaurantOrderId: string): Pro
   const available = money[data.id]?.availablePaise ?? 0;
   if (available <= 0 || !receipt.data) return null;
   return { bookingId: data.id, bookingNo: data.order_no, voucherNumber: receipt.data.voucher_number, availablePaise: available };
+}
+
+// ── wave 2: deliveries in parts, bills of an order, failed refunds ──────────
+
+export interface OrderProgress {
+  lines: LineLeft[];
+  bills: Array<{
+    invoice_id: string;
+    invoice_number: string;
+    invoice_date: string;
+    status: "posted" | "cancelled";
+    total_paise: number;
+    customer_name: string | null;
+    place_of_supply_state: string;
+  }>;
+  refund_attempts: Array<{
+    id: string;
+    amount_paise: number;
+    mode: MoneyMode;
+    reason: string;
+    created_at: string;
+    resolved_at: string | null;
+    resolved_mode: MoneyMode | null;
+  }>;
+  rest_closed_at: string | null;
+  rest_closed_reason: string | null;
+}
+
+/** What is left to deliver on each line, the bills made from the order, failed refunds. */
+export async function loadOrderProgress(ctx: Ctx, orderId: string): Promise<OrderProgress | null> {
+  const { data, error } = await ctx.supabase.rpc("advance_order_lines_left", { p_order_id: orderId });
+  if (error || !data) return null;
+  const r = data as OrderProgress;
+  return {
+    ...r,
+    lines: (r.lines ?? []).map((l) => ({ ...l, ordered: Number(l.ordered), delivered: Number(l.delivered), remaining: Number(l.remaining) })),
+    bills: (r.bills ?? []).map((b) => ({ ...b, total_paise: Number(b.total_paise) })),
+    refund_attempts: (r.refund_attempts ?? []).map((a) => ({ ...a, amount_paise: Number(a.amount_paise) })),
+  };
+}
+
+/** Outlets this user can bill at under the same GSTIN as the order's outlet (the advance is per GSTIN). */
+export function sameGstinOutlets(
+  ctx: Pick<AppContext, "outlets" | "business">,
+  orderOutletId: string,
+): Array<{ id: string; name: string; gstin: string | null; state_code: string }> {
+  const home = ctx.outlets.find((o) => o.id === orderOutletId);
+  const gstinOf = (o: { gstin: string | null }) => o.gstin ?? ctx.business.gstin ?? null;
+  const key = home ? gstinOf(home) : (ctx.business.gstin ?? null);
+  return ctx.outlets.filter((o) => gstinOf(o) === key).map((o) => ({ id: o.id, name: o.name, gstin: o.gstin, state_code: o.state_code }));
+}
+
+/** Customers an order line can go to: the order's customer and the other members of their group. */
+export async function loadShipToOptions(ctx: Ctx, customerId: string | null): Promise<Array<{ id: string; name: string; gstin: string | null; state_code: string | null }>> {
+  if (!customerId) return [];
+  const { data: member } = await ctx.supabase.from("customer_group_members").select("group_id").eq("customer_id", customerId).maybeSingle<{ group_id: string }>();
+  if (!member) return [];
+  const { data } = await ctx.supabase
+    .from("customer_group_members")
+    .select("customer:customers(id, name, gstin, state_code)")
+    .eq("group_id", member.group_id);
+  return ((data ?? []) as unknown as Array<{ customer: { id: string; name: string; gstin: string | null; state_code: string | null } | null }>)
+    .flatMap((m) => (m.customer ? [m.customer] : []))
+    .sort((a, b) => Number(b.id === customerId) - Number(a.id === customerId) || a.name.localeCompare(b.name));
 }

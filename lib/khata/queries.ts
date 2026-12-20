@@ -1,7 +1,7 @@
 import "server-only";
 import type { AppContext } from "@/lib/auth/context";
 import { normaliseMobile } from "@/lib/gst";
-import type { DuesRow, KhataSummary, LinkedPayer, ReceiptDetail, Statement } from "./types";
+import type { DuesFlags, DuesRow, KhataSummary, LinkedPayer, PendingChequeRow, ReceiptDetail, Statement, UnmatchedReceipt } from "./types";
 
 type Ctx = Pick<AppContext, "supabase" | "business">;
 
@@ -83,4 +83,78 @@ export async function linkedPayersByDigits(ctx: Ctx, digits: string): Promise<Ar
     .ilike("phone", `%${digits.slice(-10)}%`)
     .limit(8);
   return (data ?? []) as Array<{ customer_id: string; phone: string }>;
+}
+
+// ── Wave 2 ──────────────────────────────────────────────────────────────────
+
+/** Cheques not cleared, returned cheques, disputes and groups, per customer (for "Who owes me"). */
+export async function loadDuesFlags(ctx: Ctx): Promise<Map<string, DuesFlags>> {
+  const { data, error } = await ctx.supabase.rpc("khata_dues_flags", { p_business_id: ctx.business.id });
+  if (error || !data) return new Map();
+  return new Map(
+    (data as DuesFlags[]).map((f) => [
+      f.customer_id,
+      { ...f, pending_cheque_paise: Number(f.pending_cheque_paise), disputed_paise: Number(f.disputed_paise), bounced_cheques: Number(f.bounced_cheques) },
+    ]),
+  );
+}
+
+/** Money waiting to be matched to a customer, oldest first. */
+export async function loadUnmatched(ctx: Ctx): Promise<UnmatchedReceipt[]> {
+  const { data } = await ctx.supabase
+    .from("unmatched_receipts")
+    .select("id, outlet_id, received_on, mode, amount_paise, payer_name, reference, note, created_at")
+    .eq("business_id", ctx.business.id)
+    .eq("status", "open")
+    .order("received_on")
+    .order("created_at")
+    .limit(100);
+  return ((data ?? []) as UnmatchedReceipt[]).map((r) => ({ ...r, amount_paise: Number(r.amount_paise) }));
+}
+
+/** Every cheque not cleared yet, oldest first (to deposit and mark cleared or returned). */
+export async function loadPendingCheques(ctx: Ctx): Promise<PendingChequeRow[]> {
+  const { data } = await ctx.supabase
+    .from("customer_receipts")
+    .select("id, receipt_number, receipt_date, amount_paise, reference, customer_id, customer:customers(name)")
+    .eq("business_id", ctx.business.id)
+    .eq("cheque_status", "pending")
+    .order("receipt_date")
+    .limit(200);
+  return ((data ?? []) as unknown as Array<{
+    id: string;
+    receipt_number: string;
+    receipt_date: string;
+    amount_paise: number;
+    reference: string | null;
+    customer_id: string;
+    customer: { name: string } | null;
+  }>).map((r) => ({
+    id: r.id,
+    number: r.receipt_number,
+    date: r.receipt_date,
+    amount_paise: Number(r.amount_paise),
+    reference: r.reference,
+    customer_id: r.customer_id,
+    customer_name: r.customer?.name ?? "Customer",
+  }));
+}
+
+/** A group with its members (head first). Null when not found. */
+export async function loadGroup(ctx: Ctx, groupId: string): Promise<{ id: string; name: string; head_customer_id: string; members: Array<{ id: string; name: string }> } | null> {
+  const { data: group } = await ctx.supabase
+    .from("customer_groups")
+    .select("id, name, head_customer_id")
+    .eq("business_id", ctx.business.id)
+    .eq("id", groupId)
+    .maybeSingle<{ id: string; name: string; head_customer_id: string }>();
+  if (!group) return null;
+  const { data: members } = await ctx.supabase
+    .from("customer_group_members")
+    .select("customer:customers(id, name)")
+    .eq("group_id", groupId);
+  const list = ((members ?? []) as unknown as Array<{ customer: { id: string; name: string } | null }>)
+    .flatMap((m) => (m.customer ? [m.customer] : []))
+    .sort((a, b) => Number(b.id === group.head_customer_id) - Number(a.id === group.head_customer_id) || a.name.localeCompare(b.name));
+  return { ...group, members: list };
 }

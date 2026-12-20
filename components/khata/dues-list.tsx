@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate } from "@/lib/dates";
 import { formatMobile } from "@/lib/gst";
-import { ageTone, daysBetween, sortDues, type DuesSort } from "@/lib/khata/logic";
+import { ageTone, daysBetween, remindablePaise, sortDues, type DuesSort } from "@/lib/khata/logic";
 import { MESSAGE_LANGUAGES, isMessageLanguage, reminderMessage } from "@/lib/khata/messages";
-import type { DuesRow } from "@/lib/khata/types";
+import type { DuesFlags, DuesRow } from "@/lib/khata/types";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { ReceivePaymentDialog } from "./receive-payment-dialog";
@@ -49,12 +49,15 @@ export function DuesList({
   shop,
   outletId,
   canReceive,
+  flags = {},
 }: {
   rows: DuesRow[];
   today: string;
   shop: { name: string; upiId: string | null };
   outletId: string | null;
   canReceive: boolean;
+  /** Cheques returned / waiting, disputes and group per customer (khata_dues_flags). */
+  flags?: Record<string, DuesFlags>;
 }) {
   const [sort, setSort] = useState<DuesSort>("amount");
   const [query, setQuery] = useState("");
@@ -72,14 +75,13 @@ export function DuesList({
   }, [rows, sort, query]);
 
   function remind(row: DuesRow) {
+    // The disputed part is left out of the reminder.
+    const amount = remindablePaise(row.balance_paise, flags[row.customer_id]?.disputed_paise);
     void sendKhataWhatsApp({
       customerId: row.customer_id,
       phone: row.phone,
       text: (link) =>
-        reminderMessage(
-          { shop: shop.name, customerName: row.name, balancePaise: row.balance_paise, sinceDate: row.oldest_due_date, upiId: shop.upiId, link },
-          lang,
-        ),
+        reminderMessage({ shop: shop.name, customerName: row.name, balancePaise: amount, sinceDate: row.oldest_due_date, upiId: shop.upiId, link }, lang),
     });
   }
 
@@ -129,6 +131,8 @@ export function DuesList({
             const tone = ageTone(row);
             const days = row.oldest_due_date ? Math.max(0, daysBetween(row.oldest_due_date, today)) : null;
             const overLimit = row.credit_limit_paise !== null && row.balance_paise > row.credit_limit_paise;
+            const flag = flags[row.customer_id];
+            const remindable = remindablePaise(row.balance_paise, flag?.disputed_paise);
             return (
               <li key={row.customer_id} className="rounded-xl border bg-card px-3 py-2.5 sm:px-4">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -145,8 +149,20 @@ export function DuesList({
                       <span className={cn("tabular block text-base font-semibold", TONE_CLASS[tone])}>{formatINR(row.balance_paise)}</span>
                       <span className="tabular block text-xs text-muted-foreground">
                         {days === null ? "" : `oldest ${days} ${days === 1 ? "day" : "days"}`}
-                        {overLimit ? <span className="ml-1 font-medium text-destructive">over limit</span> : null}
+                        {overLimit ? (
+                          <span className="ml-1 font-medium text-destructive">over limit by {formatINR(row.balance_paise - (row.credit_limit_paise ?? 0))}</span>
+                        ) : null}
                       </span>
+                      {flag && (flag.bounced_cheques > 0 || flag.disputed_paise > 0 || flag.pending_cheque_paise > 0 || flag.group_name) ? (
+                        <span className="mt-0.5 flex flex-wrap justify-end gap-1 text-[11px] font-medium">
+                          {flag.bounced_cheques > 0 ? <span className="rounded bg-red-50 px-1.5 py-0.5 text-red-800">cheque bounced</span> : null}
+                          {flag.pending_cheque_paise > 0 ? (
+                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800">cheque {formatINR(flag.pending_cheque_paise)} not cleared</span>
+                          ) : null}
+                          {flag.disputed_paise > 0 ? <span className="rounded bg-muted px-1.5 py-0.5">{formatINR(flag.disputed_paise)} disputed</span> : null}
+                          {flag.group_name ? <span className="rounded bg-muted px-1.5 py-0.5">{flag.group_name}</span> : null}
+                        </span>
+                      ) : null}
                     </span>
                     <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden />
                   </Link>
@@ -154,7 +170,14 @@ export function DuesList({
                     <div className="min-w-0 flex-1 sm:hidden">
                       <AgeChips row={row} />
                     </div>
-                    <Button type="button" variant="outline" size="sm" onClick={() => remind(row)} aria-label={`Send ${row.name} a WhatsApp reminder`}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={remindable <= 0}
+                      onClick={() => remind(row)}
+                      aria-label={`Send ${row.name} a WhatsApp reminder`}
+                    >
                       <BellRing aria-hidden /> Remind
                     </Button>
                     {canReceive && outletId ? (

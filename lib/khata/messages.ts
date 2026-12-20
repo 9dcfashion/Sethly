@@ -30,24 +30,39 @@ export interface RowWords {
   detail: string | null;
 }
 
+function withDispute(text: string | null, row: StatementRow): string | null {
+  if (!row.dispute) return text;
+  return [text, `${rupees(row.dispute.amount_paise)} disputed: ${row.dispute.reason}`].filter(Boolean).join(" · ");
+}
+
 /** What a statement row says, in plain words. */
 export function describeRow(row: StatementRow): RowWords {
   switch (row.kind) {
     case "opening":
-      return { title: "Opening balance", detail: row.note || "From the old khata" };
+      return { title: "Opening balance", detail: withDispute(row.note || "From the old khata", row) };
     case "debit":
-      return { title: "Added to khata", detail: row.note };
+      return { title: "Added to khata", detail: withDispute(row.note, row) };
     case "credit":
       return { title: "Taken off khata", detail: row.note };
-    case "bill":
+    case "bill": {
+      const paidWords = row.credit_paise > 0
+        ? row.credit_paise >= row.debit_paise
+          ? `Paid at the counter${row.modes ? ` (${modeWords(row.modes)})` : ""}`
+          : `${rupees(row.credit_paise)} paid at the counter${row.modes ? ` (${modeWords(row.modes)})` : ""}, ${rupees(row.debit_paise - row.credit_paise)} on khata`
+        : "On khata";
       return {
         title: `Bill ${row.ref ?? ""}`.trim(),
-        detail: row.credit_paise > 0
-          ? row.credit_paise >= row.debit_paise
-            ? `Paid at the counter${row.modes ? ` (${modeWords(row.modes)})` : ""}`
-            : `${rupees(row.credit_paise)} paid at the counter${row.modes ? ` (${modeWords(row.modes)})` : ""}, ${rupees(row.debit_paise - row.credit_paise)} on khata`
-          : "On khata",
+        detail: [
+          paidWords,
+          row.bought_by ? `bought by ${row.bought_by}` : null,
+          row.moved ? "posted here by mistake, taken off below" : null,
+          row.moved_from ? `replaces bill ${row.moved_from}` : null,
+          row.dispute ? `${rupees(row.dispute.amount_paise)} disputed: ${row.dispute.reason}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
       };
+    }
     case "return":
       return {
         title: `Return ${row.ref ?? ""}`.trim(),
@@ -76,11 +91,16 @@ export function describeRow(row: StatementRow): RowWords {
       };
     case "receipt": {
       const settled = (row.settles ?? []).map((s) => `${s.label} ${rupees(s.amount_paise)}`).join(", ");
+      const cheque = row.cheque;
       return {
         title: `Payment ${row.ref ?? ""}`.trim(),
         detail:
           [
             modeWords(row.modes),
+            cheque?.reference ? `cheque ${cheque.reference}` : null,
+            cheque?.cleared_on && cheque.received_on && cheque.cleared_on !== cheque.received_on
+              ? `received ${formatDate(cheque.received_on)}, cleared ${formatDate(cheque.cleared_on)}`
+              : null,
             row.against ? `paid by ${row.against}` : null,
             settled ? `settled ${settled}` : null,
             row.note,
@@ -89,6 +109,51 @@ export function describeRow(row: StatementRow): RowWords {
             .join(" · ") || null,
       };
     }
+    case "cheque_pending": {
+      const amount = row.cheque?.amount_paise ?? row.pending_paise ?? 0;
+      const back = row.cheque?.status === "bounced";
+      return {
+        title: back ? `Cheque ${rupees(amount)} returned unpaid` : `Cheque ${rupees(amount)} received, not cleared yet`,
+        detail:
+          [
+            row.cheque?.reference ? `cheque ${row.cheque.reference}` : null,
+            row.ref,
+            back ? "it was never counted" : "taken off the khata when it clears",
+            row.against ? `given by ${row.against}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || null,
+      };
+    }
+    case "cheque_bounced": {
+      const amount = row.cheque?.amount_paise ?? row.debit_paise;
+      return {
+        title: `Cheque ${rupees(amount)} returned unpaid`,
+        detail:
+          [
+            row.cheque?.reference ? `cheque ${row.cheque.reference}` : null,
+            row.cheque?.received_on ? `received ${formatDate(row.cheque.received_on)}` : null,
+            row.debit_paise > 0 ? "the bills it had paid are due again" : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || null,
+      };
+    }
+    case "paid_for_member":
+      return {
+        title: `Paid for ${row.against ?? "a group member"}`,
+        detail: [row.ref ? `bill ${row.ref}` : null, row.receipt ? `from payment ${row.receipt}` : null].filter(Boolean).join(" · ") || null,
+      };
+    case "paid_by_member":
+      return {
+        title: `Paid by ${row.against ?? "a group member"}`,
+        detail: [row.note ? `for ${row.note}` : null, modeWords(row.modes), row.ref].filter(Boolean).join(" · ") || null,
+      };
+    case "bill_moved":
+      return {
+        title: `Bill ${row.ref ?? ""} taken off`.replace("  ", " "),
+        detail: "It was posted to this khata by mistake",
+      };
     default:
       return { title: "Entry", detail: null };
   }
@@ -119,6 +184,8 @@ export interface ReceiptMessageInput {
   settled: Array<{ label: string; amountPaise: number }>;
   balanceAfterPaise: number;
   link?: string | null;
+  /** A cheque kept "not cleared": thanks for it, nothing settled yet. */
+  chequePending?: boolean;
 }
 
 function balanceLine(paise: number, lang: MessageLanguage): string {
@@ -129,6 +196,7 @@ function balanceLine(paise: number, lang: MessageLanguage): string {
 
 /** Sent after "Receive payment". */
 export function receiptMessage(input: ReceiptMessageInput, lang: MessageLanguage = "en"): string {
+  if (input.chequePending) return chequeReceivedMessage(input, lang);
   const settled = input.settled.map((s) => `${s.label} ${rupees(s.amountPaise)}`).join(", ");
   const mode = RECEIPT_MODE_LABELS[input.mode];
   const lines =
@@ -169,6 +237,8 @@ export interface StatementMessageInput {
   openingPaise: number;
   closingPaise: number;
   link?: string | null;
+  /** Lines worth saying in the message itself (statementHighlights): a returned cheque, a charge, who bought what. */
+  highlights?: string[];
 }
 
 /** Sent with "Share statement". */
@@ -180,6 +250,7 @@ export function statementMessage(input: StatementMessageInput, lang: MessageLang
           `नमस्ते ${input.customerName} जी,`,
           `${input.shop} का खाता विवरण (${period})`,
           `पिछला बकाया: ${rupees(input.openingPaise)}`,
+          ...(input.highlights ?? []),
           balanceLine(input.closingPaise, lang),
           input.link ? `पूरा विवरण: ${input.link}` : null,
         ]
@@ -188,6 +259,7 @@ export function statementMessage(input: StatementMessageInput, lang: MessageLang
             `नमस्कार ${input.customerName},`,
             `${input.shop} चा खाते उतारा (${period})`,
             `मागील बाकी: ${rupees(input.openingPaise)}`,
+            ...(input.highlights ?? []),
             balanceLine(input.closingPaise, lang),
             input.link ? `पूर्ण तपशील: ${input.link}` : null,
           ]
@@ -195,6 +267,7 @@ export function statementMessage(input: StatementMessageInput, lang: MessageLang
             `Hello ${input.customerName},`,
             `Your khata statement from ${input.shop} (${period})`,
             `Opening balance: ${rupees(input.openingPaise)}`,
+            ...(input.highlights ?? []),
             balanceLine(input.closingPaise, lang),
             input.link ? `Full statement: ${input.link}` : null,
           ];
@@ -204,6 +277,7 @@ export function statementMessage(input: StatementMessageInput, lang: MessageLang
 export interface ReminderMessageInput {
   shop: string;
   customerName: string;
+  /** What to ask for (the balance less anything disputed: remindablePaise). */
   balancePaise: number;
   /** Date of the oldest unpaid bill, to say "since". */
   sinceDate?: string | null;
@@ -275,4 +349,124 @@ export function statementCsvRows(statement: {
       [statement.to, "Closing balance", null, null, null, r(statement.closing_paise), null, null],
     ],
   };
+}
+
+// ── Wave 2: cheques, statement highlights, an entry posted by mistake ───────
+
+/** After a cheque is taken: thanks, and it counts when it clears. */
+export function chequeReceivedMessage(input: ReceiptMessageInput, lang: MessageLanguage = "en"): string {
+  const lines =
+    lang === "hi"
+      ? [
+          `नमस्ते ${input.customerName} जी,`,
+          `${input.shop} में आपका ${rupees(input.amountPaise)} का चेक मिल गया। धन्यवाद!`,
+          `रसीद ${input.receiptNumber}, ${formatDate(input.date)}`,
+          "चेक क्लियर होने पर यह आपके खाते में जमा होगा।",
+          input.link ? `पूरा खाता: ${input.link}` : null,
+        ]
+      : lang === "mr"
+        ? [
+            `नमस्कार ${input.customerName},`,
+            `${input.shop} येथे तुमचा ${rupees(input.amountPaise)} चा चेक मिळाला. धन्यवाद!`,
+            `पावती ${input.receiptNumber}, ${formatDate(input.date)}`,
+            "चेक क्लिअर झाल्यावर खात्यात जमा होईल.",
+            input.link ? `पूर्ण खाते: ${input.link}` : null,
+          ]
+        : [
+            `Hello ${input.customerName},`,
+            `${input.shop} received your cheque of ${rupees(input.amountPaise)}. Thank you!`,
+            `Receipt ${input.receiptNumber}, ${formatDate(input.date)}`,
+            "It is taken off your khata when it clears.",
+            input.link ? `Your khata: ${input.link}` : null,
+          ];
+  return lines.filter(Boolean).join("\n");
+}
+
+/**
+ * The few things a customer must see in the WhatsApp text itself, not only
+ * behind the link: a cheque returned or waiting, charges, bills taken off as
+ * posted by mistake, and who on the account bought how much.
+ */
+export function statementHighlights(rows: readonly StatementRow[], lang: MessageLanguage = "en"): string[] {
+  const out: string[] = [];
+  for (const row of rows) {
+    if (row.kind === "cheque_bounced") {
+      const amount = rupees(row.cheque?.amount_paise ?? row.debit_paise);
+      out.push(
+        lang === "hi"
+          ? `चेक ${amount} बिना भुगतान लौटा (${formatDate(row.date)})`
+          : lang === "mr"
+            ? `चेक ${amount} न वटता परत आला (${formatDate(row.date)})`
+            : `Cheque ${amount} returned unpaid on ${formatDate(row.date)}`,
+      );
+    } else if (row.kind === "cheque_pending" && (row.pending_paise ?? 0) > 0) {
+      const amount = rupees(row.pending_paise ?? 0);
+      out.push(
+        lang === "hi"
+          ? `चेक ${amount} अभी क्लियर नहीं हुआ (बकाया में नहीं घटाया)`
+          : lang === "mr"
+            ? `चेक ${amount} अजून क्लिअर नाही (बाकीतून वजा नाही)`
+            : `Cheque ${amount} not cleared yet (not taken off the balance)`,
+      );
+    } else if (row.kind === "debit" && row.note && /bounce charge/i.test(row.note)) {
+      out.push(lang === "hi" ? `चेक बाउंस शुल्क ${rupees(row.debit_paise)}` : lang === "mr" ? `चेक बाउन्स शुल्क ${rupees(row.debit_paise)}` : `Cheque bounce charge ${rupees(row.debit_paise)}`);
+    } else if (row.kind === "bill_moved") {
+      const amount = rupees(row.credit_paise);
+      out.push(
+        lang === "hi"
+          ? `बिल ${row.ref ?? ""} (${amount}) गलती से आपके खाते में लिखा गया था, हटा दिया गया`
+          : lang === "mr"
+            ? `बिल ${row.ref ?? ""} (${amount}) चुकून तुमच्या खात्यात लिहिले होते, काढले`
+            : `Bill ${row.ref ?? ""} (${amount}) was posted to your khata by mistake and has been removed`,
+      );
+    }
+  }
+  const buyers = new Map<string, number>();
+  for (const row of rows) {
+    if (row.kind === "bill" && row.bought_by && !row.moved) buyers.set(row.bought_by, (buyers.get(row.bought_by) ?? 0) + row.debit_paise - row.credit_paise);
+  }
+  if (buyers.size > 1 || (buyers.size === 1 && rows.some((r) => r.kind === "bill" && !r.bought_by))) {
+    const list = [...buyers.entries()].map(([name, paise]) => `${name} ${rupees(paise)}`).join(", ");
+    out.push(lang === "hi" ? `किसने लिया: ${list}` : lang === "mr" ? `कोणी घेतले: ${list}` : `Bought by: ${list}`);
+  }
+  return out;
+}
+
+export interface BillMovedMessageInput {
+  shop: string;
+  customerName: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  /** What the bill had put on the khata. */
+  amountPaise: number;
+  balancePaise: number;
+  link?: string | null;
+}
+
+/** "Corrected statement" for the customer a bill was posted to by mistake. */
+export function billMovedMessage(input: BillMovedMessageInput, lang: MessageLanguage = "en"): string {
+  const amount = rupees(input.amountPaise);
+  const date = formatDate(input.invoiceDate);
+  const lines =
+    lang === "hi"
+      ? [
+          `नमस्ते ${input.customerName} जी,`,
+          `${input.shop}: ${date} की ${amount} की एंट्री (बिल ${input.invoiceNumber}) गलती से आपके खाते में लिखी गई थी। इसे हटा दिया गया है। असुविधा के लिए खेद है।`,
+          balanceLine(input.balancePaise, lang),
+          input.link ? `सही खाता: ${input.link}` : null,
+        ]
+      : lang === "mr"
+        ? [
+            `नमस्कार ${input.customerName},`,
+            `${input.shop}: ${date} ची ${amount} ची नोंद (बिल ${input.invoiceNumber}) चुकून तुमच्या खात्यात लिहिली होती. ती काढली आहे. गैरसोयीबद्दल क्षमस्व.`,
+            balanceLine(input.balancePaise, lang),
+            input.link ? `बरोबर खाते: ${input.link}` : null,
+          ]
+        : [
+            `Hello ${input.customerName},`,
+            `${input.shop}: the ${amount} entry of ${date} (bill ${input.invoiceNumber}) was posted to your khata by mistake and has been removed. Sorry for the trouble.`,
+            balanceLine(input.balancePaise, lang),
+            input.link ? `Corrected khata: ${input.link}` : null,
+          ];
+  return lines.filter(Boolean).join("\n");
 }
