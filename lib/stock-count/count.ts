@@ -78,6 +78,8 @@ export interface CountRowState {
   costPaise: number | null;
   counted: string;
   reason: CountReason;
+  /** When the row was last typed (ISO): the server works out the difference against the stock at that moment. */
+  countedAt?: string;
 }
 
 export interface CountSummary {
@@ -121,12 +123,15 @@ export function summariseCount(rows: readonly CountRowState[]): CountSummary {
 }
 
 /** The lines to send: only rows with a valid count typed. */
-export function countPayloadItems(rows: readonly CountRowState[]): Array<{ product_id: string; counted: string; reason: CountReason }> {
+export function countPayloadItems(
+  rows: readonly CountRowState[],
+): Array<{ product_id: string; counted: string; reason: CountReason; counted_at?: string }> {
   return rows.flatMap((row) => {
     const counted = parseCounted(row.counted);
     if (counted === null) return [];
     const variance = counted.minus(new Decimal(row.stock || 0));
-    return [{ product_id: row.productId, counted: counted.toString(), reason: effectiveReason(variance, row.reason) }];
+    const item = { product_id: row.productId, counted: counted.toString(), reason: effectiveReason(variance, row.reason) };
+    return [row.countedAt ? { ...item, counted_at: row.countedAt } : item];
   });
 }
 

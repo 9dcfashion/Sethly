@@ -38,6 +38,10 @@ type View = "all" | "made" | "typed" | "differ";
 
 interface Draft {
   counted: Record<string, string>;
+  /** When each row was typed (ISO), so sales during the count are not taken as missing. */
+  countedAt?: Record<string, string>;
+  /** The stock shown when each row was typed: the difference is against it, not today's later stock. */
+  countedStock?: Record<string, string>;
   reasons: Record<string, CountReason>;
   defaultReason: CountReason;
   savedAt: number;
@@ -106,8 +110,13 @@ export function CountGrid({
   const { run, pending } = useAction();
   const canScan = useBarcodeScanSupport();
   const [counted, setCounted] = useState<Record<string, string>>({});
+  const [countedAt, setCountedAt] = useState<Record<string, string>>({});
+  const [countedStock, setCountedStock] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, CountReason>>({});
   const [defaultReason, setDefaultReason] = useState<CountReason>(madeToday.length > 0 ? "wasted" : "recount");
+  // Until a reason chip is tapped, "Wasted" is the default only for items made today; a shop that re-packed rice
+  // this morning must not book its missing oil as wasted (D25).
+  const [defaultPicked, setDefaultPicked] = useState(false);
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [view, setView] = useState<View>(madeToday.length > 0 ? "made" : "all");
@@ -131,8 +140,11 @@ export function CountGrid({
   function restoreDraft() {
     if (!draft) return;
     setCounted(Object.fromEntries(Object.entries(draft.counted).filter(([id]) => byId.has(id))));
+    setCountedAt(draft.countedAt ?? {});
+    setCountedStock(draft.countedStock ?? {});
     setReasons(draft.reasons ?? {});
     setDefaultReason(draft.defaultReason ?? "recount");
+    setDefaultPicked(true);
     setDirty(true);
   }
 
@@ -145,18 +157,24 @@ export function CountGrid({
     if (!dirty) return;
     try {
       if (Object.keys(counted).length === 0) window.localStorage.removeItem(draftKey(outletId));
-      else window.localStorage.setItem(draftKey(outletId), JSON.stringify({ counted, reasons, defaultReason, savedAt: Date.now() } satisfies Draft));
+      else window.localStorage.setItem(draftKey(outletId), JSON.stringify({ counted, countedAt, countedStock, reasons, defaultReason, savedAt: Date.now() } satisfies Draft));
     } catch {
       // Private mode or a full disk: the count still works, it is just not kept.
     }
-  }, [counted, reasons, defaultReason, outletId, dirty]);
+  }, [counted, countedAt, countedStock, reasons, defaultReason, outletId, dirty]);
+
+  const rowDefault = (productId: string): CountReason => (defaultPicked || made.has(productId) ? defaultReason : "recount");
+
+  // A row typed earlier keeps the stock it was counted against, even after sales reload the page.
+  const stockAt = (p: CountProduct): string => countedStock[p.id] ?? p.stock;
 
   const rowState = (p: CountProduct): CountRowState => ({
     productId: p.id,
-    stock: p.stock,
+    stock: stockAt(p),
     costPaise: p.costPaise,
     counted: counted[p.id] ?? "",
-    reason: reasons[p.id] ?? defaultReason,
+    reason: reasons[p.id] ?? rowDefault(p.id),
+    countedAt: countedAt[p.id],
   });
 
   const typedRows = products.filter((p) => (counted[p.id] ?? "").trim() !== "").map(rowState);
@@ -164,16 +182,18 @@ export function CountGrid({
 
   const filtered = useMemo(() => {
     let list = filterCountRows(products, { query, categoryId });
-    if (view === "made") list = list.filter((p) => made.has(p.id));
+    // Searching from "Made today" looks through every item: a shop that re-packed rice this morning
+    // still counts its oil from here (D25), and an empty list would look like "no such item".
+    if (view === "made" && !query.trim()) list = list.filter((p) => made.has(p.id));
     if (view === "typed") list = list.filter((p) => (counted[p.id] ?? "").trim() !== "");
     if (view === "differ") {
       list = list.filter((p) => {
-        const v = countVariance(counted[p.id], p.stock);
+        const v = countVariance(counted[p.id], countedStock[p.id] ?? p.stock);
         return v !== null && !v.isZero();
       });
     }
     return list;
-  }, [products, query, categoryId, view, made, counted]);
+  }, [products, query, categoryId, view, made, counted, countedStock]);
   const visible = filtered.slice(0, limit);
 
   function setCount(productId: string, value: string) {
@@ -182,6 +202,21 @@ export function CountGrid({
       const next = { ...current };
       if (value === "") delete next[productId];
       else next[productId] = value;
+      return next;
+    });
+    // The moment this shelf was counted: sales and deliveries after it are not part of the difference.
+    const at = new Date().toISOString();
+    setCountedAt((current) => {
+      const next = { ...current };
+      if (value === "") delete next[productId];
+      else next[productId] = at;
+      return next;
+    });
+    const shown = byId.get(productId)?.stock;
+    setCountedStock((current) => {
+      const next = { ...current };
+      if (value === "" || shown === undefined) delete next[productId];
+      else next[productId] = shown;
       return next;
     });
   }
@@ -232,6 +267,8 @@ export function CountGrid({
 
   function clearAll() {
     setCounted({});
+    setCountedAt({});
+    setCountedStock({});
     setReasons({});
     requestId.current = null;
   }
@@ -255,6 +292,8 @@ export function CountGrid({
         setDraftDismissed(true);
         forgetDraft(outletId);
         setCounted({});
+        setCountedAt({});
+        setCountedStock({});
         setReasons({});
         toast.success(r.changed === 0 ? `Count #${r.count_no} saved: everything matched` : `Count #${r.count_no} saved: ${r.changed} items corrected`);
         router.push(`/app/inventory/count/${r.id}`);
@@ -298,7 +337,10 @@ export function CountGrid({
               type="button"
               role="radio"
               aria-checked={defaultReason === r}
-              onClick={() => setDefaultReason(r)}
+              onClick={() => {
+                setDefaultReason(r);
+                setDefaultPicked(true);
+              }}
               className={cn(
                 "min-h-11 rounded-lg border px-3 text-sm transition-colors",
                 defaultReason === r ? "border-primary bg-primary/10 font-medium text-primary" : "bg-background text-muted-foreground hover:bg-muted",
@@ -405,8 +447,10 @@ export function CountGrid({
             {visible.map((p, index) => {
               const value = counted[p.id] ?? "";
               const invalid = isInvalidCount(value);
-              const variance = invalid ? null : countVariance(value, p.stock);
-              const picked = reasons[p.id] ?? defaultReason;
+              const variance = invalid ? null : countVariance(value, stockAt(p));
+              const then = countedStock[p.id];
+              const moved = then !== undefined && new Decimal(then).comparedTo(new Decimal(p.stock)) !== 0;
+              const picked = reasons[p.id] ?? rowDefault(p.id);
               const reason = effectiveReason(variance, picked);
               const short = variance !== null && variance.isNegative();
               const valuePaise = varianceValuePaise(variance, p.costPaise);
@@ -430,6 +474,7 @@ export function CountGrid({
                   </label>
                   <span className={cn("tabular hidden text-right md:block", Number(p.stock) < 0 && "text-red-700")}>
                     {formatQty(p.stock)} <span className="text-xs text-muted-foreground">{unit}</span>
+                    {moved ? <span className="block text-xs text-muted-foreground">{formatQty(then)} when counted</span> : null}
                   </span>
                   <div className="flex items-center justify-end gap-1.5 md:col-auto">
                     <Input
