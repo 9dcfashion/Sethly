@@ -18,6 +18,7 @@ import {
   TOTAL_MISMATCH_TOLERANCE_PAISE,
   UNREGISTERED_RECIPIENT_DETAILS_THRESHOLD_PAISE,
   RESTAURANT_SERVICE_SAC,
+  crossesCompositionLimit,
   expectedLineRate,
   isServedLine,
   outletRestaurantRate,
@@ -42,6 +43,7 @@ export type PostErrorCode =
   | "price_override_denied"
   | "series_missing"
   | "serial_unavailable"
+  | "composition_limit"
   | "server_error";
 
 export interface PostWarning {
@@ -265,6 +267,20 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
         ok: false,
         code: "discount_over_limit",
         message: `The discount is now ${formatINR(limitedPaise)}, more than the ${formatINR(Number(cap))} the manager approved. Ask again.`,
+      };
+    }
+  }
+
+  // D28: under composition, a bill that takes the year's turnover past the limit must be the first
+  // tax invoice. Refused (online only) with the way out: the owner switches to regular in 2 taps.
+  if (business.gst_scheme === "composition" && !offline) {
+    const { data: meter } = await createAdminClient().rpc("composition_turnover_for", { p_business_id: business.id });
+    const m = meter as { turnover_paise: number; limit_paise: number } | null;
+    if (m && crossesCompositionLimit(Number(m.turnover_paise), Number(m.limit_paise), totals.taxablePaise)) {
+      return {
+        ok: false,
+        code: "composition_limit",
+        message: `This bill takes this year's sales past ${formatINR(Number(m.limit_paise))}, the composition limit. From this bill on you must charge GST: ask the owner to tap "Switch to regular GST" on the home screen, then make the bill again.`,
       };
     }
   }

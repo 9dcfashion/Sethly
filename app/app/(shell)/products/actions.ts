@@ -18,6 +18,7 @@ import {
 } from "@/lib/products/import";
 import { LABEL_PRODUCT_COLUMNS, type LabelProduct } from "@/lib/products/labels";
 import { ilikeTerm } from "@/lib/list";
+import { fractionalPaise, rupeesToExactPaise } from "@/lib/money";
 import { fetchAll, loadCategories, loadGstRates, loadUnits } from "@/lib/products/queries";
 import { BUCKETS, isOwnProductImagePath } from "@/lib/storage";
 import {
@@ -114,6 +115,8 @@ export async function saveProductAction(input: unknown) {
       gst_rate: data.gst_rate,
       cess_rate: data.cess_rate,
       sale_price_paise: data.sale_price,
+      // D09: a price typed with up to 4 decimals (₹2.0627 a tablet) is kept exactly; null for whole paise.
+      sale_price_exact_paise: fractionalPaise(rupeesToExactPaise((input as { sale_price?: string | number } | null)?.sale_price ?? null)),
       price_includes_tax: data.price_includes_tax,
       mrp_paise: data.mrp,
       track_inventory: data.track_inventory,

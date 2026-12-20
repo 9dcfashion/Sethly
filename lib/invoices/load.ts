@@ -22,7 +22,7 @@ const OUTLET_COLUMNS = "id, name, address_line1, address_line2, city, pincode, s
 
 const ITEM_COLUMNS =
   "id, line_no, description, hsn_code, quantity, unit_code, unit_price_paise, price_includes_tax, discount_paise, " +
-  "taxable_paise, gst_rate, cess_rate, cgst_paise, sgst_paise, igst_paise, cess_paise, total_paise, mrp_paise";
+  "taxable_paise, gst_rate, cess_rate, cgst_paise, sgst_paise, igst_paise, cess_paise, total_paise, mrp_paise, unit_price_exact_paise";
 
 const PAYMENT_COLUMNS = "id, mode, amount_paise, reference, is_collection, received_on";
 

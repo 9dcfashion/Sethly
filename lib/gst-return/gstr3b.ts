@@ -1,4 +1,5 @@
 import { addTax, isRestaurantService, sumTax, taxTotal, zeroTax, type Gstr1, type Tax } from "./gstr1";
+import { summariseItcSplit, shareLabel } from "./itc-split";
 import type { GstReturnData, PurchaseSummary, TaxAmounts } from "./types";
 
 /**
@@ -47,6 +48,12 @@ export interface Gstr3b {
   inwardNoTax: { interPaise: number; intraPaise: number; hidden: boolean };
   /** Turnover split for apportioning common ITC (Rule 42): restaurant service vs goods. */
   turnover: { restaurantPaise: number; goodsAndOtherPaise: number };
+  /**
+   * Tax on outward supplies (3.1(a)) less net ITC (4(C)), head by head: roughly the cash to
+   * pay (D30). Null when purchases are hidden. The portal's set-off order can move amounts
+   * between heads; the total is the same.
+   */
+  payable: Tax | null;
 }
 
 function row(key: string, label: string, tax: Tax = zeroTax(), note?: string): Row3b {
@@ -79,8 +86,21 @@ export function buildGstr3b(data: GstReturnData, gstr1: Gstr1): Gstr3b {
   const nilPaise = gstr1.nil.reduce((s, r) => s + r.nilPaise + r.exemptPaise, 0);
   const nonGstPaise = gstr1.nil.reduce((s, r) => s + r.nonGstPaise, 0);
 
+  // CGST = SGST: the portal fills State tax equal to Central tax. Bills made before the equal split
+  // may carry an odd paisa on SGST; 3B shows the halves of their total (half-up), with a note.
+  const intraTax = taxable.cgstPaise + taxable.sgstPaise;
+  const uneven = taxable.cgstPaise !== taxable.sgstPaise;
+  const half = Math.round(intraTax / 2);
+  const documentSplit = { cgst: taxable.cgstPaise, sgst: taxable.sgstPaise };
+  if (uneven) {
+    taxable.cgstPaise = half;
+    taxable.sgstPaise = half;
+  }
   const outward: Row3b[] = [
-    row("3.1a", "(a) Outward taxable supplies (other than zero rated, nil rated and exempted)", taxable),
+    row("3.1a", "(a) Outward taxable supplies (other than zero rated, nil rated and exempted)", taxable,
+      uneven
+        ? `Your bills show CGST ${(documentSplit.cgst / 100).toFixed(2)} and SGST ${(documentSplit.sgst / 100).toFixed(2)}: bills made before CGST and SGST were always equal put an odd paisa on SGST. The portal fills State tax equal to Central tax, so both are shown as ${(half / 100).toFixed(2)}.`
+        : undefined),
     row("3.1b", "(b) Outward taxable supplies (zero rated)", zeroTax(), "No exports or SEZ supplies are recorded in the app."),
     row("3.1c", "(c) Other outward supplies (nil rated, exempted)", { ...zeroTax(), taxablePaise: nilPaise }),
     row("3.1d", "(d) Inward supplies (liable to reverse charge)", zeroTax(), "Reverse-charge purchases are not recorded in the app. Add them if you have any."),
@@ -132,12 +152,25 @@ export function buildGstr3b(data: GstReturnData, gstr1: Gstr1): Gstr3b {
     row("4A5", "(5) All other ITC", all,
       p ? `From purchase bills dated in this month.${returnNote} Claim only what also shows in your GSTR-2B.${waitingNote}` : undefined),
   ];
+  // Month-end ITC split (lib/gst-return/itc-split.ts): inputs used for 5 % restaurant service or
+  // exempt sales, write-offs and staff meals, and the no-ITC share of common credit (Rule 42).
+  const split = data.itc_split ? summariseItcSplit(data.itc_split) : null;
+  const splitTax: Tax = split
+    ? { taxablePaise: 0, igstPaise: split.reverse.igst_paise, cgstPaise: split.reverse.cgst_paise, sgstPaise: split.reverse.sgst_paise, cessPaise: split.reverse.cess_paise }
+    : zeroTax();
+  const reversal = addTax({ ...ineligible }, splitTax);
+  const splitNote = split && taxTotal(splitTax) > 0
+    ? `Includes the month-end ITC split: ${split.itemsReversed} ${split.itemsReversed === 1 ? "item" : "items"} used at tables, sold exempt, written off or eaten by staff, and ${shareLabel(split.reverseShare)} of common credit (turnover with no ITC). See "ITC split".`
+    : undefined;
   const reversed: Row3b[] = [
-    row("4B1", "(1) As per Rules 38, 42 & 43 of CGST Rules and section 17(5)", ineligible,
-      p && !p.itc_flag_present ? "Purchase lines have no ITC-eligible flag yet, so all ITC is treated as eligible. Your accountant must reverse ineligible and common credit here." : undefined),
+    row("4B1", "(1) As per Rules 38, 42 & 43 of CGST Rules and section 17(5)", reversal,
+      splitNote ??
+        (p && !p.itc_flag_present
+          ? "Purchase lines have no ITC-eligible flag yet, so all ITC is treated as eligible. Your accountant must reverse ineligible and common credit here."
+          : undefined)),
     row("4B2", "(2) Others"),
   ];
-  const net = minus(all, ineligible);
+  const net = minus(all, reversal);
   const ineligibleRows: Row3b[] = [
     row("4D1", "(1) ITC reclaimed which was reversed under 4(B)(2) in an earlier period"),
     row("4D2", "(2) Ineligible ITC under section 16(4) and ITC restricted due to place of supply rules"),
@@ -167,6 +200,7 @@ export function buildGstr3b(data: GstReturnData, gstr1: Gstr1): Gstr3b {
     },
     inwardNoTax: { interPaise: p?.zero_tax_inter_paise ?? 0, intraPaise: p?.zero_tax_intra_paise ?? 0, hidden: p === null },
     turnover: { restaurantPaise, goodsAndOtherPaise },
+    payable: p === null ? null : { ...minus(taxable, net), taxablePaise: 0 },
   };
 }
 

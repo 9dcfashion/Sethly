@@ -155,6 +155,10 @@ export interface Product {
   gst_rate: number;
   cess_rate: number;
   sale_price_paise: number;
+  /** Sale price with fractions of a paisa (206.27 = ₹2.0627), when it has them. 20261221010100. */
+  sale_price_exact_paise?: number | string | null;
+  /** Menu price when this shelf item is served at a table (restaurant service). 20261221010100. */
+  served_price_paise?: number | null;
   price_includes_tax: boolean;
   mrp_paise: number | null;
   track_inventory: boolean;
@@ -461,6 +465,8 @@ export interface SalesInvoiceItem {
   total_paise: number;
   /** Printed MRP per unit when the bill was made (null: no MRP). Optional: older loaders do not select it. */
   mrp_paise?: number | null;
+  /** Unit price with fractions of a paisa (206.27 = ₹2.0627), when it had them. 20261221010100. */
+  unit_price_exact_paise?: number | string | null;
 }
 
 export interface SalesPayment {

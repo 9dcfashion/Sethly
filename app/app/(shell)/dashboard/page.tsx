@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ReceiptText } from "lucide-react";
 import { BarRow, DashCard, MiniStat, Muted, SalesHero } from "@/components/dashboard/cards";
 import { GettingStarted, type ChecklistItem } from "@/components/dashboard/getting-started";
+import { CompositionMeterSlot } from "@/components/gst/composition-meter-slot";
 import { RangeFilters } from "@/components/dashboard/range-filters";
 import { SalesTrendChart } from "@/components/dashboard/sales-trend-chart";
 import { TopProducts } from "@/components/dashboard/top-products";
@@ -99,6 +100,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           {outletName ?? (ctx.outlets.length > 1 ? "All outlets" : ctx.business.trade_name || ctx.business.legal_name)}
         </p>
       </div>
+
+      {/* D28: composition turnover meter with the 2-tap switch to regular GST. */}
+      <CompositionMeterSlot ctx={ctx} />
 
       <RangeFilters
         outlets={ctx.outlets.map((o) => ({ id: o.id, name: o.name }))}

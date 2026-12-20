@@ -114,6 +114,30 @@ begin
       check (unit_price_exact_paise is null or round(unit_price_exact_paise) = unit_price_paise);
   end if;
 end $$;
+-- A price changed anywhere that does not know the exact price (bulk price edit, import, quick
+-- purchase, style sizes) drops the old exact price instead of failing the check above or
+-- billing the old fraction.
+create or replace function public.products_exact_price_sync()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'UPDATE' and new.sale_price_paise is distinct from old.sale_price_paise
+     and new.sale_price_exact_paise is not distinct from old.sale_price_exact_paise then
+    new.sale_price_exact_paise := null;
+  end if;
+  if new.sale_price_exact_paise is not null and round(new.sale_price_exact_paise) <> new.sale_price_paise then
+    new.sale_price_exact_paise := null;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.products_exact_price_sync() from public, anon, authenticated;
+drop trigger if exists products_exact_price_sync on public.products;
+create trigger products_exact_price_sync before insert or update of sale_price_paise, sale_price_exact_paise on public.products
+  for each row execute function public.products_exact_price_sync();
+
 comment on column public.products.served_price_paise is 'Menu price when this shelf item is served at a table (restaurant service). Null = not sold that way.';
 comment on column public.products.sale_price_exact_paise is 'Sale price with 2 decimals of a paisa (Rs 2.0627 = 206.27); sale_price_paise is it rounded.';
 comment on column public.sales_invoice_items.unit_price_exact_paise is 'Unit price with 2 decimals of a paisa when it has them; unit_price_paise is it rounded.';
@@ -413,8 +437,9 @@ begin
     -- (restaurant service, the outlet's rate, checked by the app server); it may be billed at
     -- the product's served price. A unit price may carry 2 decimals of a paisa
     -- (unit_price_exact_paise, e.g. 206.27 for Rs 2.0627 a tablet); unit_price_paise is it rounded.
-    v_served := jsonb_typeof(v_item -> 'meta') = 'object' and jsonb_typeof(v_item -> 'meta' -> 'restaurant_service') = 'boolean'
-                and (v_item -> 'meta' ->> 'restaurant_service')::boolean;
+    v_served := coalesce(jsonb_typeof(v_item -> 'meta') = 'object'
+                         and jsonb_typeof(v_item -> 'meta' -> 'restaurant_service') = 'boolean'
+                         and (v_item -> 'meta' ->> 'restaurant_service')::boolean, false);
     v_exact := coalesce(nullif(v_item ->> 'unit_price_exact_paise', '')::numeric, (v_item ->> 'unit_price_paise')::numeric);
     if v_exact < 0 or v_exact <> round(v_exact, 2) or round(v_exact) <> (v_item ->> 'unit_price_paise')::bigint then
       raise exception 'Line %: the unit price is not valid', v_line;

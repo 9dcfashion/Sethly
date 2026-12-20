@@ -378,7 +378,8 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
       hsn: showGstFields ? displayHsn(item.hsn_code, hsnDigits) : "",
       quantity: formatQty(item.quantity),
       unit: item.unit_code,
-      unitPricePaise: item.unit_price_paise,
+      // D09: a unit price with fractions of a paisa (₹2.0627 a tablet) prints exactly.
+      unitPricePaise: item.unit_price_exact_paise != null ? Number(item.unit_price_exact_paise) : item.unit_price_paise,
       priceIncludesTax: item.price_includes_tax,
       discountPaise: item.discount_paise,
       ratePaise: pricing.ratePaise,

@@ -31,6 +31,31 @@ export function rupeesToPaise(input: string | number | null | undefined): Paise 
   return roundPaise(new Decimal(cleaned).times(100));
 }
 
+/**
+ * A unit price typed with up to 4 decimals of a rupee ("2.0627", a tablet cut from a ₹30.94
+ * strip) → paise with up to 2 decimals (206.27). Every line amount is still whole paise.
+ */
+export function rupeesToExactPaise(input: string | number | null | undefined): number | null {
+  if (input === null || input === undefined) return null;
+  const cleaned = typeof input === "number" ? String(input) : input.replace(/[₹,\s]/g, "");
+  if (cleaned === "" || !/^\d*(\.\d*)?$/.test(cleaned) || cleaned === ".") return null;
+  return new Decimal(cleaned).times(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber();
+}
+
+/** The exact price when it has fractions of a paisa (206.27), else null (a whole-paise price). */
+export function fractionalPaise(exactPaise: number | null | undefined): number | null {
+  if (exactPaise === null || exactPaise === undefined || !Number.isFinite(exactPaise)) return null;
+  return Number.isInteger(exactPaise) ? null : exactPaise;
+}
+
+/** 206.27 → "₹2.0627"; 20600 → "₹206.00". A unit price with fractions of a paisa keeps them. */
+export function formatUnitPrice(paise: number | null | undefined, opts: { symbol?: boolean } = {}): string {
+  const p = Number(paise ?? 0);
+  if (Number.isInteger(p)) return formatINR(p, opts);
+  const text = new Decimal(p).dividedBy(100).toFixed(4).replace(/0$/, "");
+  return opts.symbol === false ? text : `₹${text}`;
+}
+
 /** 123450 → "1234.50" (plain, no grouping; safe for inputs and CSV). */
 export function paiseToRupees(paise: Paise): string {
   return new Decimal(paise).dividedBy(100).toFixed(2);

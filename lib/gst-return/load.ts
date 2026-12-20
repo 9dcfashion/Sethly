@@ -1,6 +1,7 @@
 import "server-only";
 import type { ServerClient } from "@/lib/supabase/server";
 import type { ReturnPeriod } from "./period";
+import type { ItcSplitData } from "./itc-split";
 import type { GstReturnData, SupplierCreditNotes } from "./types";
 
 export type GstLoadResult = { ok: true; data: GstReturnData } | { ok: false; forbidden: boolean; message: string };
@@ -16,15 +17,18 @@ export async function loadGstReturn(
   gstin: string | null,
 ): Promise<GstLoadResult> {
   const args = { p_business_id: businessId, p_period: period.from, p_gstin: gstin };
-  const [{ data, error }, returns] = await Promise.all([
+  const [{ data, error }, returns, split] = await Promise.all([
     supabase.rpc("gst_return_data", args),
     supabase.rpc("gst_supplier_credit_notes", args),
+    // Month-end ITC split (D30): refused (42501) for a role that cannot see purchases.
+    supabase.rpc("itc_split", args),
   ]);
   if (error) return { ok: false, forbidden: error.code === "42501", message: error.message };
   const pack = data as GstReturnData;
   if (pack.purchases && !returns.error && returns.data) {
     pack.purchases = { ...pack.purchases, supplier_credit_notes: returns.data as SupplierCreditNotes };
   }
+  pack.itc_split = pack.purchases && !split.error && split.data ? (split.data as ItcSplitData) : null;
   return { ok: true, data: pack };
 }
 
