@@ -5,6 +5,7 @@
  * the small pure rules the screens share. No server or browser code here.
  */
 import type { ApprovalKind, ApprovalLine, GrantedApproval } from "@/lib/approvals/types";
+import { formatDate } from "@/lib/dates";
 import { percentOf } from "@/lib/gst/engine";
 
 export type { ApprovalLine };
@@ -176,11 +177,11 @@ export function eventLine(e: Pick<Attention["events"][number], "kind" | "action"
             : d.closed_day
             ? "dated a closed day (sent by an old till)"
             : "accepted from an old till";
-      const when = d.redated_from ? `, first dated ${String(d.redated_from)}` : d.invoice_date ? ` dated ${String(d.invoice_date)}` : "";
+      const when = d.redated_from ? `, first dated ${formatDate(String(d.redated_from))}` : d.invoice_date ? ` dated ${formatDate(String(d.invoice_date))}` : "";
       return `Offline bill ${doc}${when}: ${how}${flags.length ? ` (${flags.join("; ")})` : ""}`;
     }
     case "after_close":
-      return `Bill ${doc}${typeof d.total_paise === "number" ? ` ${inr(d.total_paise)}` : ""} made after ${String(d.closed_date ?? "the day")} was closed: counted on ${String(d.business_date ?? "the next day")}`;
+      return `Bill ${doc}${typeof d.total_paise === "number" ? ` ${inr(d.total_paise)}` : ""} made after ${d.closed_date ? formatDate(String(d.closed_date)) : "the day"} was closed: counted on ${d.business_date ? formatDate(String(d.business_date)) : "the next day"}`;
     case "alert":
       return `${String(d.name ?? e.by_name ?? "Someone")} was refused ${String(d.count ?? 2)} times in 10 minutes (last: ${e.document_label ?? e.action ?? "an action"})`;
     case "pin_borrowed":
