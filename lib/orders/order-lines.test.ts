@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KotRow, OrderItemRow } from "@/lib/restaurant/types";
 import {
+  openBillNo,
   canEditItems,
   groupOrderItems,
   isOrderLevelVoid,
@@ -169,5 +170,25 @@ describe("totals", () => {
 
   it("lists ready lines", () => {
     expect(readyItemIds([item({ id: "r", status: "ready" }), item({ status: "served" })])).toEqual(["r"]);
+  });
+});
+
+describe("openBillNo: the bill new lines go on", () => {
+  const item = (bill_no: number, status: OrderItemRow["status"] = "sent") => ({ bill_no, status });
+  const bill = (bill_no: number, paid: boolean) => ({ bill_no, invoice_id: paid ? "inv-" + bill_no : null });
+
+  it("is bill 1 until bill 1 is paid", () => {
+    expect(openBillNo([item(1)], [])).toBe(1);
+    expect(openBillNo([item(1), item(2)], [bill(2, true)])).toBe(1);
+  });
+
+  it("after bill 1 is paid: the lowest open bill with lines (case D05: family A paid, family B still eating)", () => {
+    expect(openBillNo([item(1), item(2), item(3)], [bill(1, true)])).toBe(2);
+    expect(openBillNo([item(1), item(2, "void"), item(3)], [bill(1, true)])).toBe(3);
+  });
+
+  it("else the next free bill number, never past 20", () => {
+    expect(openBillNo([item(1), item(2)], [bill(1, true), bill(2, true)])).toBe(3);
+    expect(openBillNo([item(20)], [bill(1, true), bill(20, true)])).toBe(20);
   });
 });

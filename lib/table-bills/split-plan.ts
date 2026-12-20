@@ -16,7 +16,9 @@
  * (1 dal for 3 guests → 0.333, 0.333 and 0.334), so stock, food cost and the
  * menu report stay right and no price-change permission is needed. The shares
  * are as even as 3 decimals allow and always add up to the dish's value to the
- * paisa (the extra thousandth goes to the last guests).
+ * paisa (the extra thousandth goes to the last guests). When the bills, each
+ * rounded to the rupee, would then collect a rupee more or less than the one
+ * bill, `balanceShares` picks other near-even shares so they add up (D02).
  */
 import { lineGross } from "@/lib/gst";
 import { Decimal } from "@/lib/money";
@@ -119,15 +121,23 @@ export function dishLines(items: readonly SplitRow[], paidBills: ReadonlySet<num
 
 // ── Draft: where each dish line goes ────────────────────────────────────────
 
-/** Thousandths per bill, or an even share between bills (`offset` turns who gets the odd thousandth). */
-export type LineAlloc = { mode: "units"; byBill: Record<number, number> } | { mode: "share"; bills: number[]; offset?: number };
+/**
+ * Thousandths per bill, or an even share between bills (`offset` turns who gets the odd thousandth).
+ * A share may carry its own thousandths per bill (`parts`): the shares saved on the order, or the
+ * near-even ones `balanceShares` picked. They are used only while they match the bills and add up.
+ */
+export type LineAlloc =
+  | { mode: "units"; byBill: Record<number, number> }
+  | { mode: "share"; bills: number[]; offset?: number; parts?: Record<number, number> };
 
 /** Allocation per dish line key. Lines not in the draft stay as they are. */
 export type SplitDraft = Record<string, LineAlloc>;
 
 /** Where a line is now. */
 export function allocOf(line: DishLine): LineAlloc {
-  if (line.shared && line.shareBills.length >= 2) return { mode: "share", bills: [...line.shareBills] };
+  if (line.shared && line.shareBills.length >= 2) {
+    return { mode: "share", bills: [...line.shareBills], parts: Object.fromEntries(line.shareBills.map((b) => [b, line.byBill[b]])) };
+  }
   return { mode: "units", byBill: { ...line.byBill } };
 }
 
@@ -151,6 +161,19 @@ const SHARE_DELTAS: readonly number[] = [-2, -1, 0, 1, 2];
  * Null when there is too little to share.
  */
 export function shareMilli(totalMilli: number, count: number, prices: readonly number[], offset = 0): number[] | null {
+  const options = shareOptions(totalMilli, count, prices);
+  if (!options) return null;
+  const sorted = options[0];
+  const turn = ((offset % count) + count) % count;
+  return sorted.map((_, i) => sorted[(i + turn) % count]);
+}
+
+/**
+ * Every near-even split of the dish (each share at most 2 thousandths from even, smallest
+ * first) that adds up to its value to the paisa: the most even first (the one `shareMilli`
+ * uses). When none adds up, only the plain even split. Null when there is too little to share.
+ */
+export function shareOptions(totalMilli: number, count: number, prices: readonly number[]): number[][] | null {
   if (!Number.isInteger(count) || count < 2 || count > MAX_BILL_NO || totalMilli < count) return null;
   const base = Math.floor(totalMilli / count);
   const extra = totalMilli - base * count;
@@ -158,7 +181,7 @@ export function shareMilli(totalMilli: number, count: number, prices: readonly n
   const values = SHARE_DELTAS.map((d) => (base + d >= 1 ? prices.map((p) => grossOf(base + d, p)) : null));
 
   // Counts of shares at each distance from even: the even split is (count - extra) at 0 and extra at +1.
-  let best: { counts: number[]; spread: number; cost: number } | null = null;
+  const found: Array<{ counts: number[]; spread: number; cost: number }> = [];
   const counts = SHARE_DELTAS.map(() => 0);
   const consider = () => {
     for (let p = 0; p < prices.length; p++) {
@@ -169,7 +192,7 @@ export function shareMilli(totalMilli: number, count: number, prices: readonly n
     const used = SHARE_DELTAS.filter((_, b) => counts[b] > 0);
     const spread = Math.max(...used) - Math.min(...used);
     const cost = SHARE_DELTAS.reduce((sum, d, b) => sum + counts[b] * Math.abs(d), 0);
-    if (!best || spread < best.spread || (spread === best.spread && cost < best.cost)) best = { counts: [...counts], spread, cost };
+    found.push({ counts: [...counts], spread, cost });
   };
   const walk = (b: number, left: number, deltaSum: number) => {
     if (b === SHARE_DELTAS.length - 1) {
@@ -189,19 +212,34 @@ export function shareMilli(totalMilli: number, count: number, prices: readonly n
   };
   walk(0, count, 0);
 
-  // Smallest shares first, so the larger ones fall on the last guests; then turn by `offset`.
-  const sorted: number[] = [];
-  const chosen = (best as { counts: number[] } | null)?.counts ?? SHARE_DELTAS.map((d) => (d === 0 ? count - extra : d === 1 ? extra : 0));
-  SHARE_DELTAS.forEach((d, b) => {
-    for (let k = 0; k < chosen[b]; k++) sorted.push(base + d);
+  // Most even first (fewest thousandths moved on a tie, then the order found). Smallest shares
+  // first in each, so the larger ones fall on the last guests.
+  const ranked = found.map((f, i) => ({ ...f, i })).sort((a, b) => a.spread - b.spread || a.cost - b.cost || a.i - b.i);
+  const chosen = ranked.length > 0 ? ranked.map((r) => r.counts) : [SHARE_DELTAS.map((d) => (d === 0 ? count - extra : d === 1 ? extra : 0))];
+  return chosen.map((c) => {
+    const sorted: number[] = [];
+    SHARE_DELTAS.forEach((d, b) => {
+      for (let k = 0; k < c[b]; k++) sorted.push(base + d);
+    });
+    return sorted;
   });
-  const turn = ((offset % count) + count) % count;
-  return sorted.map((_, i) => sorted[(i + turn) % count]);
+}
+
+/** The share's own thousandths per bill, when they still match its bills and add up to the line. */
+function ownParts(line: DishLine, alloc: Extract<LineAlloc, { mode: "share" }>): Record<number, number> | null {
+  const parts = alloc.parts;
+  if (!parts) return null;
+  const bills = [...new Set(alloc.bills)];
+  if (Object.keys(parts).length !== bills.length) return null;
+  if (!bills.every((b) => Number.isInteger(parts[b]) && parts[b] >= 1)) return null;
+  return bills.reduce((sum, b) => sum + parts[b], 0) === line.totalMilli ? parts : null;
 }
 
 /** Thousandths of the line on `bill` under `alloc`. */
 export function milliOnBill(line: DishLine, alloc: LineAlloc, bill: number): number {
   if (alloc.mode === "units") return alloc.byBill[bill] ?? 0;
+  const own = ownParts(line, alloc);
+  if (own) return own[bill] ?? 0;
   const index = alloc.bills.indexOf(bill);
   if (index < 0) return 0;
   return shareMilli(line.totalMilli, alloc.bills.length, line.prices, alloc.offset ?? 0)?.[index] ?? 0;
@@ -352,7 +390,8 @@ export function targetParts(line: DishLine, alloc: LineAlloc): TargetResult {
     return { ok: false, error: "Pick different guests between 1 and 20 to share a dish." };
   }
   if (line.comp) return { ok: false, error: "A free dish moves as a whole. It cannot be shared." };
-  const milli = shareMilli(line.totalMilli, bills.length, line.prices, alloc.offset ?? 0);
+  const own = ownParts(line, alloc);
+  const milli = own ? bills.map((b) => own[b]) : shareMilli(line.totalMilli, bills.length, line.prices, alloc.offset ?? 0);
   if (!milli) return { ok: false, error: `There is too little of ${line.head.name} to share between ${bills.length} guests.` };
   return { ok: true, parts: bills.map((bill, i) => ({ bill_no: bill, quantity: fromMilli(milli[i]) })), shareParts: bills.length };
 }
@@ -362,7 +401,12 @@ function sameAsNow(line: DishLine, target: { parts: PlanPart[]; shareParts: numb
   if (line.rows.length !== target.parts.length) return false;
   const bills = new Set(line.rows.map((r) => r.bill_no));
   if (bills.size !== line.rows.length || target.parts.some((p) => !bills.has(p.bill_no))) return false;
-  if (target.shareParts) return line.rows.every((r) => r.share_parts === target.shareParts);
+  if (target.shareParts) {
+    return target.parts.every((p) => {
+      const row = line.rows.find((r) => r.bill_no === p.bill_no);
+      return !!row && row.share_parts === target.shareParts && toMilli(row.quantity) === toMilli(p.quantity);
+    });
+  }
   return target.parts.every((p) => {
     const row = line.rows.find((r) => r.bill_no === p.bill_no);
     return !!row && !row.share_parts && toMilli(row.quantity) === toMilli(p.quantity);
@@ -438,6 +482,53 @@ export function applyDraft<T extends SplitRow>(items: readonly T[], draft: Split
     out.push(...parts);
   }
   return out;
+}
+
+/** The next arrangement of `values` (ascending order of arrangements), or false after the last. */
+function nextArrangement(values: number[]): boolean {
+  let i = values.length - 2;
+  while (i >= 0 && values[i] >= values[i + 1]) i--;
+  if (i < 0) return false;
+  let j = values.length - 1;
+  while (values[j] <= values[i]) j--;
+  [values[i], values[j]] = [values[j], values[i]];
+  for (let a = i + 1, b = values.length - 1; a < b; a++, b--) [values[a], values[b]] = [values[b], values[a]];
+  return true;
+}
+
+/** The split bills and the one bill, in paise, for a draft (null when it cannot be priced). */
+export type DraftTotals = (draft: SplitDraft) => { split: number; whole: number } | null;
+
+/**
+ * Each split bill rounds to the rupee on its own, so shared dishes can make the bills
+ * collect a rupee more (or less) than the one bill: nachos ₹350 shared by 3 is ₹116.55 +
+ * ₹116.55 + ₹116.90, and ₹327 + ₹612 + ₹567 = ₹1,506 for a ₹1,505 table (case D02). This
+ * tries the other near-even shares of each shared dish (still adding up to the dish's
+ * value, each at most 2 thousandths from even) on each arrangement of the guests, and
+ * keeps the first draft whose bills add up to the one bill. The draft comes back as it was
+ * when it already adds up, or when nothing does (or after `maxTries` prices).
+ */
+export function balanceShares(lines: readonly DishLine[], draft: SplitDraft, totals: DraftTotals, maxTries = 300): SplitDraft {
+  const now = totals(draft);
+  if (!now || now.split === now.whole) return draft;
+  let tries = 0;
+  for (const line of lines) {
+    const alloc = draft[line.key];
+    if (!alloc || alloc.mode !== "share" || line.locked || line.comp) continue;
+    const bills = [...new Set(alloc.bills)].sort((a, b) => a - b);
+    const current = bills.map((b) => milliOnBill(line, alloc, b));
+    for (const option of shareOptions(line.totalMilli, bills.length, line.prices) ?? []) {
+      const values = [...option];
+      do {
+        if (values.every((v, i) => v === current[i])) continue;
+        if (++tries > maxTries) return draft;
+        const trial: SplitDraft = { ...draft, [line.key]: { ...alloc, parts: Object.fromEntries(bills.map((b, i) => [b, values[i]])) } };
+        const t = totals(trial);
+        if (t && t.split === t.whole) return trial;
+      } while (nextArrangement(values));
+    }
+  }
+  return draft;
 }
 
 /** The first `count` bill numbers that are not paid (the guests of an equal split). */

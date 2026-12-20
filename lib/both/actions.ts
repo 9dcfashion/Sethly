@@ -3,7 +3,9 @@
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { ActionError, runAction, unwrap, type ActionResult } from "@/lib/actions";
+import { openBillNo } from "@/lib/orders/order-lines";
 import { orderTitle } from "@/lib/restaurant/labels";
+import type { ItemStatus } from "@/lib/restaurant/types";
 import { loadActiveOrders } from "@/lib/restaurant/queries";
 import {
   ackKitchenCancelsSchema,
@@ -108,13 +110,22 @@ function lineRequestId(moveId: string, index: number): string {
  */
 export async function moveCartToOrderAction(input: unknown): Promise<ActionResult<{ order_id: string; reopened: boolean }>> {
   return runAction(moveToOrderSchema, input, { perm: ["orders.take"] }, async (data, ctx) => {
+    // The order's open bill: once bill 1 of a split table is paid, the goods go on the next open bill.
+    const [bills, rows] = await Promise.all([
+      ctx.supabase.from("order_bills").select("bill_no, invoice_id").eq("order_id", data.order_id),
+      ctx.supabase.from("order_items").select("bill_no, status").eq("order_id", data.order_id),
+    ]);
+    const billNo = openBillNo(
+      ((rows.data ?? []) as Array<{ bill_no: number; status: ItemStatus }>).map((r) => ({ bill_no: Number(r.bill_no), status: r.status })),
+      ((bills.data ?? []) as Array<{ bill_no: number; invoice_id: string | null }>).map((b) => ({ bill_no: Number(b.bill_no), invoice_id: b.invoice_id })),
+    );
     const result = unwrap(
       await ctx.supabase.rpc("add_order_shelf_items", {
         p_order_id: data.order_id,
         p_items: data.lines.map((l, i) => ({
           product_id: l.product_id,
           quantity: Number(l.quantity),
-          bill_no: 1,
+          bill_no: billNo,
           client_uuid: lineRequestId(data.client_uuid, i),
         })),
       }),

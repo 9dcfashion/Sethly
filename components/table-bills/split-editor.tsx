@@ -16,6 +16,7 @@ import {
   allOnOne,
   allocOf,
   applyDraft,
+  balanceShares,
   dishGroups,
   dishLines,
   draftFrom,
@@ -34,6 +35,7 @@ import {
 } from "@/lib/table-bills/split-plan";
 import type { FoodType } from "@/lib/types/db";
 import { useAction } from "@/lib/use-action";
+import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { cn } from "@/lib/utils";
 
 /** What the split screen needs of an order line (a settle item with its split columns fits). */
@@ -82,6 +84,7 @@ export function SplitEditor({
   onDone: () => void;
 }) {
   const { run, pending } = useAction();
+  const router = useRouter();
   const paid = useMemo(() => paidBillNos(links), [links]);
   const lines = useMemo(() => dishLines(items, paid), [items, paid]);
   const initial = useMemo(() => draftFrom(lines), [lines]);
@@ -108,8 +111,17 @@ export function SplitEditor({
   const unsplit = computeOrderBill(preview, { ...options, billNo: null }).totals.totalPaise;
   const allBills = priced.ok ? priced.bills.reduce((sum, b) => sum + b.bill.totals.totalPaise, 0) : 0;
 
+  // Bills round to the rupee one by one: pick near-even shares so they add up to the one bill (D02).
+  function totalsFor(d: SplitDraft) {
+    const view = applyDraft([...items], d, paid);
+    const bills = splitBills(view, links, options);
+    if (!bills.ok) return null;
+    const split = bills.bills.reduce((sum, b) => sum + b.bill.totals.totalPaise, 0);
+    return { split, whole: computeOrderBill(view, { ...options, billNo: null }).totals.totalPaise };
+  }
+
   function update(next: SplitDraft) {
-    setDraft(next);
+    setDraft(balanceShares(lines, next, totalsFor));
     setError(null);
   }
 
@@ -131,11 +143,15 @@ export function SplitEditor({
 
   function save() {
     if (!dirty) return onDone();
-    run(() => applySplitAction(splitDraftInput(orderId, changed)), {
+    run(() => applySplitAction({ ...splitDraftInput(orderId, changed), seen: items.map((i) => i.id) }), {
       silentError: true,
       success: "Split saved. Each guest can pay now.",
       onSuccess: () => onDone(),
-      onError: (message) => setError(message),
+      onError: (message) => {
+        setError(message);
+        // Dishes were added on another device: load them so the cashier can place them.
+        if (/were added|was added|just changed/.test(message)) router.refresh();
+      },
     });
   }
 

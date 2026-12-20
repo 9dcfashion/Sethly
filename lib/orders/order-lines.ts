@@ -1,6 +1,6 @@
 import type { GstScheme } from "@/lib/gst";
 import { computeOrderBill, orderBillOptions, type BillItem, type OrderBill } from "@/lib/restaurant/bill";
-import type { ItemModifier, ItemStatus, KotRow, OrderItemRow, OrderRow, OrderStatus } from "@/lib/restaurant/types";
+import { MAX_BILL_NO, type ItemModifier, type ItemStatus, type KotRow, type OrderItemRow, type OrderRow, type OrderStatus } from "@/lib/restaurant/types";
 
 /**
  * Pure helpers for the order panel: which lines can still be changed, how sent
@@ -160,6 +160,24 @@ export function orderTotals(
       .reduce((sum, i) => sum + lineValue(i), 0);
     return { bill: null, totalPaise, itemCount };
   }
+}
+
+/**
+ * The bill new lines go on. Bill 1, unless it is already paid (a split table where
+ * the first guest paid): then the lowest unpaid bill that still has lines, else the
+ * next free bill number. Without this every new dish asked for bill 1 and was
+ * refused with "Bill 1 of this order has already been paid" (case D05).
+ */
+export function openBillNo(
+  items: readonly Pick<OrderItemRow, "bill_no" | "status">[],
+  bills: readonly { bill_no: number; invoice_id: string | null }[],
+): number {
+  const paid = new Set(bills.filter((b) => !!b.invoice_id).map((b) => b.bill_no));
+  if (!paid.has(1)) return 1;
+  const open = items.filter((i) => i.status !== "void" && !paid.has(i.bill_no)).map((i) => i.bill_no);
+  if (open.length > 0) return Math.min(...open);
+  const next = Math.max(...items.map((i) => i.bill_no), ...bills.map((b) => b.bill_no)) + 1;
+  return Math.min(next, MAX_BILL_NO);
 }
 
 /** Ids of lines the kitchen has marked ready (for "Mark all served"). */

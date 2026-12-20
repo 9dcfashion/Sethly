@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { lineGross } from "@/lib/gst";
 import { computeOrderBill, type OrderBillOptions } from "@/lib/restaurant/bill";
 import { splitBills } from "@/lib/settle/split";
-import { splitDraftInput } from "./split-input";
+import { applySplitSchema, splitDraftInput } from "./split-input";
 import {
   allOnOne,
   applyDraft,
+  balanceShares,
   buildSplitPlan,
   dishGroups,
   dishLines,
@@ -21,6 +22,7 @@ import {
   milliOnBill,
   shareLine,
   shareMilli,
+  shareOptions,
   splitEqually,
   takeOne,
   toggleShare,
@@ -389,5 +391,96 @@ describe("dish groups", () => {
     const draft = { ...draftFrom(lines), [n2.id]: { mode: "share" as const, bills: [1, 2] } };
     expect(dishGroups(lines, draft).map((g) => g.lines.length)).toEqual([1, 1, 1]);
     expect(dishGroups(lines, draftFrom(lines)).map((g) => g.lines.length)).toEqual([2, 1]);
+  });
+});
+
+describe("case D02: the split bills collect what the one bill would", () => {
+  /** Table 7: 3 cappuccinos, one nachos to share, a cheesecake and a cold brew; menu prices include 5 % GST. */
+  function tableSevenD02() {
+    const incl = { price_includes_tax: true };
+    const cappuccino = row({ name: "Cappuccino", unit_price_paise: 21000, quantity: 3, ...incl });
+    const nachos = row({ name: "Loaded nachos", unit_price_paise: 35000, ...incl });
+    const cheesecake = row({ name: "Cheesecake", unit_price_paise: 28500, ...incl });
+    const coldBrew = row({ name: "Cold brew", unit_price_paise: 24000, ...incl });
+    return { cappuccino, nachos, cheesecake, coldBrew, items: [cappuccino, nachos, cheesecake, coldBrew] };
+  }
+  const totalsOf = (items: SplitRow[]) => (d: SplitDraft) => {
+    const view = applyDraft(items, d, new Set());
+    const bills = splitBills(view, [], OPTS);
+    if (!bills.ok) return null;
+    return { split: bills.bills.reduce((s, b) => s + b.bill.totals.totalPaise, 0), whole: computeOrderBill(view, OPTS).totals.totalPaise };
+  };
+  function draftD02(items: ReturnType<typeof tableSevenD02>) {
+    const lines = dishLines(items.items);
+    let draft = draftFrom(lines);
+    const group = (id: string) => dishGroups(lines, draft).find((g) => g.lines.some((l) => l.key === id))!;
+    draft = groupGiveOne(draft, group(items.cappuccino.id), 2);
+    draft = groupGiveOne(draft, group(items.cheesecake.id), 2);
+    draft = groupGiveOne(draft, group(items.cappuccino.id), 3);
+    draft = groupGiveOne(draft, group(items.coldBrew.id), 3);
+    draft = groupShare(draft, group(items.nachos.id), [1, 2, 3]);
+    return { lines, draft };
+  }
+
+  it("the even shares round to ₹327 + ₹612 + ₹567 = ₹1,506 for a ₹1,505 table", () => {
+    const t = tableSevenD02();
+    const { draft } = draftD02(t);
+    expect(totalsOf(t.items)(draft)).toEqual({ split: 150600, whole: 150500 });
+  });
+
+  it("other near-even shares make the bills add up to ₹1,505, and that is what is saved", () => {
+    const t = tableSevenD02();
+    const { lines, draft } = draftD02(t);
+    const balanced = balanceShares(lines, draft, totalsOf(t.items));
+    expect(totalsOf(t.items)(balanced)).toEqual({ split: 150500, whole: 150500 });
+    const nachos = dishLines(t.items).find((l) => l.key === t.nachos.id)!;
+    const shares = [1, 2, 3].map((b) => milliOnBill(nachos, balanced[t.nachos.id], b));
+    expect(shares.reduce((a, b) => a + b, 0)).toBe(1000);
+    for (const m of shares) expect(Math.abs(m - 333)).toBeLessThanOrEqual(2);
+    // The nachos still add up to ₹350 to the paisa.
+    expect(shares.reduce((sum, m) => sum + Math.floor((m * 35000 + 500) / 1000), 0)).toBe(35000);
+
+    // Saved as previewed; opening the split again shows the same and changes nothing.
+    const after = applyPlan(t.items, balanced);
+    const saved = splitBills(after, [], OPTS);
+    if (!saved.ok) throw new Error(saved.error);
+    expect(saved.bills.reduce((s, b) => s + b.bill.totals.totalPaise, 0)).toBe(150500);
+    expect(saved.bills.map((b) => b.bill.lines.find((l) => l.description.startsWith("Loaded nachos"))?.description)).toEqual([
+      "Loaded nachos (shared by 3)",
+      "Loaded nachos (shared by 3)",
+      "Loaded nachos (shared by 3)",
+    ]);
+    const reopened = draftFrom(dishLines(after));
+    expect(totalsOf(after)(reopened)).toEqual({ split: 150500, whole: 150500 });
+    expect(buildSplitPlan(after, reopened, new Set())).toEqual({ ok: true, entries: [] });
+  });
+
+  it("the picked shares reach the server action and build the same plan there", () => {
+    const t = tableSevenD02();
+    const { lines, draft } = draftD02(t);
+    const balanced = balanceShares(lines, draft, totalsOf(t.items));
+    const input = applySplitSchema.parse(splitDraftInput("00000000-0000-4000-8000-00000000aaaa", balanced));
+    // What applySplitAction does with the input.
+    const back: SplitDraft = {};
+    for (const line of input.lines) {
+      if (line.alloc.mode === "share") {
+        const parts = line.alloc.parts ? Object.fromEntries(line.alloc.parts.map((p) => [p.bill_no, toMilli(p.quantity)])) : undefined;
+        back[line.key] = { mode: "share", bills: line.alloc.bills, offset: line.alloc.offset, ...(parts ? { parts } : {}) };
+      } else {
+        const byBill: Record<number, number> = {};
+        for (const p of line.alloc.parts) byBill[p.bill_no] = (byBill[p.bill_no] ?? 0) + toMilli(p.quantity);
+        back[line.key] = { mode: "units", byBill };
+      }
+    }
+    expect(buildSplitPlan(t.items, back, new Set())).toEqual(buildSplitPlan(t.items, balanced, new Set()));
+  });
+
+  it("leaves a draft alone when it already adds up, and keeps the most even share first", () => {
+    const t = tableSevenD02();
+    const lines = dishLines(t.items);
+    const draft = draftFrom(lines);
+    expect(balanceShares(lines, draft, totalsOf(t.items))).toBe(draft);
+    expect(shareOptions(1000, 3, [35000])?.[0]).toEqual([333, 333, 334]);
+    expect(shareMilli(1000, 3, [35000])).toEqual([333, 333, 334]);
   });
 });

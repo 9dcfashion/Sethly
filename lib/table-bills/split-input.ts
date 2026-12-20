@@ -28,12 +28,16 @@ const lineAllocSchema = z.discriminatedUnion("mode", [
     mode: z.literal("share"),
     bills: z.array(billNo).min(2, "Pick at least 2 guests to share a dish").max(20),
     offset: z.number().int().min(0).max(19).default(0),
+    /** Each guest's share when it is not the plain even one (picked so the bills add up to the one bill). */
+    parts: z.array(z.object({ bill_no: billNo, quantity })).min(2).max(20).optional(),
   }),
 ]);
 
 export const applySplitSchema = z.object({
   order_id: uuid,
   lines: z.array(z.object({ key: uuid, alloc: lineAllocSchema })).max(300, "Too many dishes at once"),
+  /** Order lines the split screen showed: anything newer was added on another device meanwhile (case D05). */
+  seen: z.array(uuid).max(1000).optional(),
 });
 
 export type ApplySplitInput = z.input<typeof applySplitSchema>;
@@ -44,7 +48,17 @@ export function splitDraftInput(orderId: string, draft: SplitDraft): ApplySplitI
     order_id: orderId,
     lines: Object.entries(draft).map(([key, alloc]) =>
       alloc.mode === "share"
-        ? { key, alloc: { mode: "share" as const, bills: alloc.bills, offset: alloc.offset ?? 0 } }
+        ? {
+            key,
+            alloc: {
+              mode: "share" as const,
+              bills: alloc.bills,
+              offset: alloc.offset ?? 0,
+              ...(alloc.parts
+                ? { parts: Object.entries(alloc.parts).map(([bill, milli]) => ({ bill_no: Number(bill), quantity: fromMilli(milli) })) }
+                : {}),
+            },
+          }
         : {
             key,
             alloc: {

@@ -38,7 +38,7 @@ import type { GstScheme } from "@/lib/gst";
 import { formatQty } from "@/lib/money";
 import { loadFloorAction } from "@/lib/orders/actions";
 import { OFFLINE_MESSAGE } from "@/lib/orders/errors";
-import { canEditItems, groupOrderItems, isUnsent, mergeableLine, orderTotals, readyItemIds } from "@/lib/orders/order-lines";
+import { canEditItems, groupOrderItems, isUnsent, mergeableLine, openBillNo, orderTotals, readyItemIds } from "@/lib/orders/order-lines";
 import { dishIndex, dishQuantities, foodTypeIndex, formatPrice, needsChoice } from "@/lib/orders/picker";
 import { formatClock, formatElapsed, minutesSince } from "@/lib/orders/time";
 import type { FloorTarget, MergeTarget } from "@/lib/orders/types";
@@ -155,7 +155,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
   const [voidQty, setVoidQty] = useState(1);
 
   // What queued work and timers read later (after more renders).
-  const live = useRef({ items, status: order.status });
+  const live = useRef({ items, status: order.status, bills: detail.bills });
   const draftsRef = useRef<Record<string, Draft>>({});
   const notesRef = useRef<Record<string, string | null>>({});
   const hiddenRef = useRef(new Set<string>());
@@ -170,12 +170,12 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    live.current = { items, status: order.status };
+    live.current = { items, status: order.status, bills: detail.bills };
     // A note override is no longer needed once the order shows it.
     for (const item of items) {
       if (item.id in notesRef.current && notesRef.current[item.id] === item.note) delete notesRef.current[item.id];
     }
-  }, [items, order.status]);
+  }, [items, order.status, detail.bills]);
 
   // Shelf goods (shop-and-café counter): saved through the same queue as the dishes.
   const shelfPart = useShelf({
@@ -184,6 +184,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     allowNegativeStock: shelf?.allowNegativeStock ?? true,
     items,
     getItems: () => live.current.items,
+    openBill: () => openBillNo(live.current.items, live.current.bills),
     enqueue,
     refuse,
     report: act.report,
@@ -284,12 +285,14 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     const entries = Object.entries(taps).filter(([, n]) => n > 0);
     if (entries.length === 0) return queue.current;
     return enqueue(async () => {
-      const adds: Array<{ product_id: string; quantity: string; client_uuid: string }> = [];
+      const adds: Array<{ product_id: string; quantity: string; client_uuid: string; bill_no?: number }> = [];
       const startedAt = Date.now();
+      // Never bill 1 once it is paid: the new dishes go on the table's open bill.
+      const bill = openBillNo(live.current.items, live.current.bills);
       for (const [productId, n] of entries) {
         const line = knownLine(productId, startedAt);
         if (line) bumpDraft(line.id, line.quantity, line.seen, n);
-        else adds.push({ product_id: productId, quantity: String(n), client_uuid: newClientUuid() });
+        else adds.push({ product_id: productId, quantity: String(n), client_uuid: newClientUuid(), ...(bill !== 1 ? { bill_no: bill } : {}) });
       }
       if (adds.length > 0) {
         const result = await callAction(() => addOrderItemsAction({ order_id: order.id, items: adds }));
@@ -390,6 +393,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
     if (refuse()) return false;
     let added = false;
     await enqueue(async () => {
+      const bill = openBillNo(live.current.items, live.current.bills);
       const result = await callAction(() =>
         addOrderItemsAction({
           order_id: order.id,
@@ -400,6 +404,7 @@ export function OrderScreen({ detail, menu, business, kotPrint, foreignOutlet, c
               modifier_ids: entry.modifier_ids,
               note: entry.note,
               client_uuid: entry.client_uuid,
+              ...(bill !== 1 ? { bill_no: bill } : {}),
             },
           ],
         }),

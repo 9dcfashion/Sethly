@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ActionError, describeDbError, runAction, type ActionResult } from "@/lib/actions";
 import { normaliseGstin } from "@/lib/gst";
+import { formatQty } from "@/lib/money";
+import { isBillableItem } from "@/lib/restaurant/bill";
+import { itemDisplayName } from "@/lib/restaurant/labels";
 import { loadOrder } from "@/lib/restaurant/queries";
 import { paidBillNos } from "@/lib/settle/split";
 import { orderDiscountSchema } from "@/lib/validation/restaurant";
@@ -65,7 +68,8 @@ export async function applySplitAction(input: unknown): Promise<ActionResult<{ c
     const draft: SplitDraft = {};
     for (const line of data.lines) {
       if (line.alloc.mode === "share") {
-        draft[line.key] = { mode: "share", bills: line.alloc.bills, offset: line.alloc.offset };
+        const parts = line.alloc.parts ? Object.fromEntries(line.alloc.parts.map((p) => [p.bill_no, toMilli(p.quantity)])) : undefined;
+        draft[line.key] = { mode: "share", bills: line.alloc.bills, offset: line.alloc.offset, ...(parts ? { parts } : {}) };
       } else {
         const byBill: Record<number, number> = {};
         for (const part of line.alloc.parts) byBill[part.bill_no] = (byBill[part.bill_no] ?? 0) + toMilli(part.quantity);
@@ -74,7 +78,20 @@ export async function applySplitAction(input: unknown): Promise<ActionResult<{ c
     }
 
     const items = withSplitColumns(detail.items, extras);
-    const plan = buildSplitPlan(items, draft, paidBillNos(detail.bills));
+    const paid = paidBillNos(detail.bills);
+    // Dishes added on another device (a waiter's handheld) while this split was open: say so
+    // instead of saving a split that never showed them (they would land on bill 1 unseen).
+    if (data.seen) {
+      const seen = new Set(data.seen);
+      const added = items.filter((i) => isBillableItem(i) && !paid.has(i.bill_no) && !seen.has(i.id));
+      if (added.length > 0) {
+        const what = added.map((i) => `${formatQty(i.quantity)} × ${itemDisplayName(i)}`).join(", ");
+        throw new ActionError(
+          `While you were splitting, ${what} ${added.length === 1 ? "was" : "were"} added to this table. They are shown on Guest ${added[0].bill_no} now: give them to the right guest, then save again.`,
+        );
+      }
+    }
+    const plan = buildSplitPlan(items, draft, paid);
     if (!plan.ok) throw new ActionError(plan.error);
     if (plan.entries.length === 0) return { changed: 0 };
 

@@ -48,6 +48,8 @@ export interface UseShelfOptions {
   items: OrderItemRow[];
   /** The latest items, read when queued work runs. */
   getItems: () => OrderItemRow[];
+  /** The bill new goods go on (not 1 once bill 1 is paid). Bill 1 when not given. */
+  openBill?: () => number;
   /** The screen's save queue: shelf changes are saved in order with the dishes. */
   enqueue: (work: () => Promise<void>) => Promise<void>;
   /** Shows why nothing can be added right now (offline, check printed …); true when refused. */
@@ -62,7 +64,7 @@ export interface UseShelfOptions {
  * places: the picker hooks, the panel section and the dialogs.
  */
 export function useShelf(opts: UseShelfOptions) {
-  const { orderId, catalog, allowNegativeStock, refuse, report, enqueue, getItems } = opts;
+  const { orderId, catalog, allowNegativeStock, refuse, report, enqueue, getItems, openBill } = opts;
   const index = useMemo(() => buildCatalogIndex(catalog), [catalog]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [hidden, setHidden] = useState<Record<string, true>>({});
@@ -147,7 +149,9 @@ export function useShelf(opts: UseShelfOptions) {
     setAdding((list) => [...list, { key, label, productId: product.id, quantity: qty }]);
     void enqueue(async () => {
       try {
-        const items = getItems().filter((i) => !hiddenRef.current.has(i.id));
+        // Add to a line on the bill the goods go on (a paid bill's line cannot grow).
+        const bill = openBill?.() ?? 1;
+        const items = getItems().filter((i) => !hiddenRef.current.has(i.id) && (bill === 1 || i.bill_no === bill));
         const line = isWeighed(product) ? null : lineFor(product.id, items);
         if (line) {
           // The line shows the new quantity from here on: the "Adding" row goes first.
@@ -156,7 +160,10 @@ export function useShelf(opts: UseShelfOptions) {
           return;
         }
         const result = await callAction(() =>
-          addShelfItemsAction({ order_id: orderId, items: [{ product_id: product.id, quantity: String(qty), client_uuid: key }] }),
+          addShelfItemsAction({
+            order_id: orderId,
+            items: [{ product_id: product.id, quantity: String(qty), client_uuid: key, ...(bill !== 1 ? { bill_no: bill } : {}) }],
+          }),
         );
         if (result.ok) {
           const id = result.data.item_ids[0];
