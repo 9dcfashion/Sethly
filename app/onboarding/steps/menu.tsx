@@ -55,7 +55,8 @@ export function MenuStep({ data }: { data: WizardData }) {
   const packs = business.business_type === "both" ? [...MENU_PACKS].sort((a, b) => Number(b.key === "bakery") - Number(a.key === "bakery")) : MENU_PACKS;
 
   const defaults: QuickDishInput = { name: "", price: "", food_type: "veg" };
-  const form = useForm<QuickDishInput>({ resolver: zodResolver(quickDishSchema), defaultValues: defaults });
+  // raw: the action parses the typed rupees itself (the parsed paise would be read as rupees again: ₹250 became ₹25,000).
+  const form = useForm<QuickDishInput>({ resolver: zodResolver(quickDishSchema, undefined, { raw: true }), defaultValues: defaults });
   const { errors } = form.formState;
 
   function addPack(key: string) {
