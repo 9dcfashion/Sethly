@@ -31,8 +31,12 @@ async function loadGuestUnsent(ctx: AppContext, outletId: string): Promise<Recor
 }
 
 /** The orders board of the active outlet (the layout checks it is a restaurant). */
-export default async function OrdersPage() {
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const ctx = await requirePage("orders.take");
+  const sp = await searchParams;
+  // From the payout check: "Add it" for an app order that never reached us.
+  const startApp = typeof sp.app === "string" ? sp.app : null;
+  const startRef = typeof sp.ref === "string" ? sp.ref.slice(0, 40) : "";
   const outlet = ctx.outlet;
   if (!outlet || outlet.kind !== "restaurant") return null;
 
@@ -81,6 +85,7 @@ export default async function OrdersPage() {
           apps={apps.map((a) => ({ id: a.id, name: a.name }))}
           brands={brands.map((b) => ({ id: b.id, name: b.name, color: b.color }))}
           deliveries
+          startWith={startApp ? { appId: startApp, ref: startRef } : null}
         />
       }
     />

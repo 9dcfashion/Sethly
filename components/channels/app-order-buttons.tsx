@@ -25,19 +25,22 @@ export function AppOrderButtons({
   apps,
   brands,
   deliveries,
+  startWith = null,
 }: {
   outletId: string;
   apps: Array<{ id: string; name: string }>;
   brands: Array<{ id: string; name: string; color: string }>;
   /** Link to the delivery board (own riders and app pickups). */
   deliveries: boolean;
+  /** Open the number dialog for this app at once (the payout check's "Add it" for an order we never entered). */
+  startWith?: { appId: string; ref: string } | null;
 }) {
   const router = useAppRouter();
   const online = useOnline();
   const act = useOrderAction();
-  const [app, setApp] = useState<{ id: string; name: string } | null>(null);
-  const [ref, setRef] = useState("");
-  const [brand, setBrand] = useState<string | null>(null);
+  const [app, setApp] = useState<{ id: string; name: string } | null>(() => apps.find((a) => a.id === startWith?.appId) ?? null);
+  const [ref, setRef] = useState(startWith?.ref ?? "");
+  const [brand, setBrand] = useState<string | null>(() => (startWith && brands.length === 1 ? brands[0].id : null));
   const [name, setName] = useState("");
   // One request id per opening of the dialog: a double tap opens one order.
   const request = useRef<string | null>(null);

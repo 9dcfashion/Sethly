@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { CheckCircle2, Loader2, Plus, RotateCcw, Wallet } from "lucide-react";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -275,10 +276,26 @@ function PayoutForm({
                   .concat(rows.filter((r) => r.status === "matched"))
                   .map((r, i) => (
                     <tr key={`${r.ref}-${i}`}>
-                      <td className="tabular px-3 py-1.5">{r.ref}</td>
+                      <td className="tabular px-3 py-1.5">
+                        {/* Our bill for it (to cancel a duplicate or note a refund): the app number finds it in Sales. */}
+                        {r.order ? (
+                          <Link href={`/app/sales?q=${encodeURIComponent(r.ref)}`} className="text-primary underline-offset-4 hover:underline">
+                            {r.ref}
+                          </Link>
+                        ) : (
+                          r.ref
+                        )}
+                      </td>
                       <td className="tabular px-3 py-1.5 text-right">{r.order ? formatINR(r.oursPaise) : "—"}</td>
                       <td className="tabular px-3 py-1.5 text-right">{r.theirsPaise === null ? "—" : formatINR(r.theirsPaise)}</td>
-                      <td className={cn("px-3 py-1.5", r.status === "matched" ? "text-emerald-700" : "font-medium text-red-700")}>{MATCH_LABELS[r.status]}</td>
+                      <td className={cn("px-3 py-1.5", r.status === "matched" ? "text-emerald-700" : "font-medium text-red-700")}>
+                        {MATCH_LABELS[r.status]}
+                        {r.status === "not_ours" ? (
+                          <Link href={`/app/orders?app=${channel.id}&ref=${encodeURIComponent(r.ref)}`} className="ms-2 font-normal text-primary underline-offset-4 hover:underline">
+                            Add it
+                          </Link>
+                        ) : null}
+                      </td>
                     </tr>
                   ))}
                 {rows.length === 0 ? (
