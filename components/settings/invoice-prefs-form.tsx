@@ -140,7 +140,7 @@ export function InvoicePrefsForm({
       onSubmit={form.handleSubmit((values) =>
         run(() => saveInvoicePrefsAction(values), {
           success: "Invoice settings saved",
-          onSuccess: () => form.reset(values),
+          onSuccess: () => form.reset(values, { keepFieldsRef: true }),
           onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),
         }),
       )}

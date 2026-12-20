@@ -146,7 +146,7 @@ export function MenuStep({ data }: { data: WizardData }) {
               success: (d) => `Added ${d.name}`,
               onSuccess: (d) => {
                 setDishes((list) => [...list, d]);
-                form.reset({ ...defaults, food_type: values.food_type });
+                form.reset({ ...defaults, food_type: values.food_type }, { keepFieldsRef: true });
                 form.setFocus("name");
               },
               onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),

@@ -58,7 +58,7 @@ export function CustomerForm({ customer, canManage = true, saveAction, deleteAct
       success: customer ? "Customer saved" : "Customer added",
       onSuccess: (saved) => {
         if (customer) {
-          form.reset(form.getValues());
+          form.reset(form.getValues(), { keepFieldsRef: true });
           router.refresh();
         } else {
           router.push(`/app/customers/${saved.id}`);

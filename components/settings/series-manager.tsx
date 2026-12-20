@@ -70,7 +70,7 @@ export function AddSeriesDialog({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) form.reset(defaults);
+        if (next) form.reset(defaults, { keepFieldsRef: true });
       }}
     >
       <DialogTrigger asChild>

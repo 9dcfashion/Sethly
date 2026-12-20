@@ -60,7 +60,7 @@ export function InviteDialog({ roles, outlets }: { roles: RoleOption[]; outlets:
     setOpen(next);
     if (!next) {
       setResult(null);
-      form.reset(defaults);
+      form.reset(defaults, { keepFieldsRef: true });
     }
   }
 
@@ -99,7 +99,7 @@ export function InviteDialog({ roles, outlets }: { roles: RoleOption[]; outlets:
               run(() => inviteStaffAction(values), {
                 onSuccess: (data) => {
                   setResult(data);
-                  form.reset(defaults);
+                  form.reset(defaults, { keepFieldsRef: true });
                 },
                 onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),
               }),

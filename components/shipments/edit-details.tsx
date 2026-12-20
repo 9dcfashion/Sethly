@@ -47,7 +47,7 @@ export function EditDetails({
       open={open}
       onOpenChange={(next) => {
         if (pending) return;
-        if (next) form.reset(defaults);
+        if (next) form.reset(defaults, { keepFieldsRef: true });
         setOpen(next);
       }}
     >

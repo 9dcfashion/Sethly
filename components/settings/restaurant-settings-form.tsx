@@ -180,7 +180,7 @@ function SettingsFields({
     run(() => saveRestaurantSettingsAction(values), {
       success: `${outlet.name}: restaurant settings saved`,
       onSuccess: () => {
-        form.reset(form.getValues());
+        form.reset(form.getValues(), { keepFieldsRef: true });
         router.refresh();
       },
       onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),

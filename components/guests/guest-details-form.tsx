@@ -51,7 +51,7 @@ export function GuestDetailsForm({
     run(() => saveGuestDetailsAction(values), {
       success: "Guest details saved",
       onSuccess: () => {
-        form.reset(form.getValues());
+        form.reset(form.getValues(), { keepFieldsRef: true });
         router.refresh();
       },
       onError: (_error, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),

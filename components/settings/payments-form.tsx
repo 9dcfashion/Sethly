@@ -58,7 +58,7 @@ export function PaymentsForm({
       onSubmit={form.handleSubmit((values) =>
         run(() => savePaymentSettingsAction(values), {
           success: "Payment details saved",
-          onSuccess: () => form.reset(values),
+          onSuccess: () => form.reset(values, { keepFieldsRef: true }),
           onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),
         }),
       )}
