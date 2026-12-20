@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   describeChanges,
   dueLabel,
+  historyText,
   fromIstInput,
   istClock,
   itemLine,
@@ -185,5 +186,13 @@ describe("messages", () => {
     expect(voucherShareText({ businessName: "Bakes", kind: "refund", voucherNumber: "RF/2627/00001", amountPaise: 500_00, orderNo: 4 })).toBe(
       "Your advance is refunded by Bakes.\nRefund RF/2627/00001: ₹500.00 for order #4",
     );
+  });
+});
+
+describe("historyText", () => {
+  it("shows the payment mode in words", () => {
+    expect(historyText("Advance ₹1,00,000.00 by bank_transfer (RV/2627/00001)")).toBe("Advance ₹1,00,000.00 by Bank transfer (RV/2627/00001)");
+    expect(historyText("Billed on A/2627/00001. Refunded ₹1,050.00 by upi")).toBe("Billed on A/2627/00001. Refunded ₹1,050.00 by UPI");
+    expect(historyText("Order taken by phone")).toBe("Order taken by phone");
   });
 });
