@@ -276,7 +276,7 @@ export const REPORTS: readonly ReportDefinition[] = [
           channel: "Paid on the app (comes in its payout)",
         },
       },
-      { key: "kind", header: "Kind", type: "text", labels: { sale: "At sale", collection: "Collection" } },
+      { key: "kind", header: "Kind", type: "text", labels: { sale: "At sale", collection: "Collection", bounced: "Cheque returned unpaid" } },
       { key: "payment_count", header: "Payments", type: "number", total: true },
       { key: "amount_paise", header: "Amount", type: "money", total: true },
     ],

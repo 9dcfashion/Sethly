@@ -42,6 +42,15 @@ export interface BillLine extends TaxParts {
   quantity: string;
   totalPaise: Paise;
   returned: TaxParts & { quantity: string };
+  /**
+   * How the bill line was priced (return_bill sends them). With them, part of a line is
+   * worked out like an invoice line, as the database does (credit_line_split).
+   */
+  gstRate?: number;
+  cessRate?: number;
+  priceIncludesTax?: boolean;
+  /** Price drops (value-only credit notes) already given on this line: not given again. */
+  valueCredited?: TaxParts | null;
 }
 
 export interface ReturnShare extends TaxParts {
@@ -62,9 +71,10 @@ export function remainingQuantity(line: Pick<BillLine, "quantity" | "returned">)
 export function returnShare(line: BillLine, quantity: Decimal.Value): ReturnShare {
   const qty = new Decimal(quantity).toDecimalPlaces(3);
   if (qty.lessThanOrEqualTo(0)) return { ...ZERO, totalPaise: 0 };
-  const sold = new Decimal(line.quantity);
   const remaining = remainingQuantity(line);
   if (qty.greaterThan(remaining)) throw new Error(`Only ${remaining.toString()} can still be returned`);
+  if (line.priceIncludesTax !== undefined) return lineCredit(line, qty, remaining);
+  const sold = new Decimal(line.quantity);
 
   const left = {
     taxablePaise: line.taxablePaise - line.returned.taxablePaise,
@@ -96,6 +106,85 @@ export function returnShare(line: BillLine, quantity: Decimal.Value): ReturnShar
     }
   }
   return { ...parts, totalPaise: parts.taxablePaise + parts.cgstPaise + parts.sgstPaise + parts.igstPaise + parts.cessPaise };
+}
+
+const withTotal = (p: TaxParts): ReturnShare => ({
+  ...p,
+  totalPaise: p.taxablePaise + p.cgstPaise + p.sgstPaise + p.igstPaise + p.cessPaise,
+});
+
+/**
+ * Mirrors return_line_credit (supabase/migrations/20261221090000): all that is left for the
+ * last pieces, otherwise part of the line worked out like an invoice line (credit_line_split,
+ * CGST = SGST). After a price drop on the line, what is left of it is shared over the pieces
+ * not yet returned.
+ */
+function lineCredit(line: BillLine, qty: Decimal, remaining: Decimal): ReturnShare {
+  let base = line;
+  let prev: TaxParts = line.returned;
+  const v = line.valueCredited;
+  if (v && v.taxablePaise + v.cgstPaise + v.sgstPaise + v.igstPaise + v.cessPaise > 0) {
+    const left = (pick: (p: TaxParts) => Paise) => Math.max(pick(line) - pick(line.returned) - pick(v), 0);
+    const parts: TaxParts = {
+      taxablePaise: left((p) => p.taxablePaise),
+      cgstPaise: left((p) => p.cgstPaise),
+      sgstPaise: left((p) => p.sgstPaise),
+      igstPaise: left((p) => p.igstPaise),
+      cessPaise: left((p) => p.cessPaise),
+    };
+    base = { ...line, ...parts, quantity: remaining.toString(), totalPaise: withTotal(parts).totalPaise };
+    prev = ZERO;
+  }
+  const leftOf = (pick: (p: TaxParts) => Paise) => pick(base) - pick(prev);
+  if (qty.greaterThanOrEqualTo(remaining)) {
+    return withTotal({
+      taxablePaise: leftOf((p) => p.taxablePaise),
+      cgstPaise: leftOf((p) => p.cgstPaise),
+      sgstPaise: leftOf((p) => p.sgstPaise),
+      igstPaise: leftOf((p) => p.igstPaise),
+      cessPaise: leftOf((p) => p.cessPaise),
+    });
+  }
+  // credit_line_split
+  const sold = new Decimal(base.quantity);
+  const rate = new Decimal(base.gstRate ?? 0);
+  const cessRate = new Decimal(base.cessRate ?? 0);
+  const inter = base.igstPaise > 0;
+  const p: TaxParts = { ...ZERO };
+  if (base.cgstPaise + base.sgstPaise + base.igstPaise + base.cessPaise === 0) {
+    p.taxablePaise = roundPaise(new Decimal(base.totalPaise).times(qty).dividedBy(sold));
+  } else if (base.priceIncludesTax) {
+    const value = roundPaise(new Decimal(base.totalPaise).times(qty).dividedBy(sold));
+    const div = new Decimal(1).plus(rate.plus(cessRate).dividedBy(100));
+    p.cessPaise = roundPaise(new Decimal(value).times(cessRate).dividedBy(100).dividedBy(div));
+    if (inter) {
+      p.igstPaise = roundPaise(new Decimal(value).times(rate).dividedBy(100).dividedBy(div));
+    } else {
+      const half = roundPaise(new Decimal(value).times(rate).dividedBy(200).dividedBy(div));
+      p.cgstPaise = half;
+      p.sgstPaise = half;
+    }
+    p.taxablePaise = value - p.cgstPaise - p.sgstPaise - p.igstPaise - p.cessPaise;
+  } else {
+    p.taxablePaise = roundPaise(new Decimal(base.taxablePaise).times(qty).dividedBy(sold));
+    p.cessPaise = roundPaise(new Decimal(p.taxablePaise).times(cessRate).dividedBy(100));
+    if (inter) {
+      p.igstPaise = roundPaise(new Decimal(p.taxablePaise).times(rate).dividedBy(100));
+    } else {
+      const half = roundPaise(new Decimal(p.taxablePaise).times(rate).dividedBy(200));
+      p.cgstPaise = half;
+      p.sgstPaise = half;
+    }
+  }
+  // Never more than what is still left on the line.
+  const cap = (x: Paise, pick: (t: TaxParts) => Paise) => Math.max(Math.min(x, leftOf(pick)), 0);
+  return withTotal({
+    taxablePaise: cap(p.taxablePaise, (t) => t.taxablePaise),
+    cgstPaise: cap(p.cgstPaise, (t) => t.cgstPaise),
+    sgstPaise: cap(p.sgstPaise, (t) => t.sgstPaise),
+    igstPaise: cap(p.igstPaise, (t) => t.igstPaise),
+    cessPaise: cap(p.cessPaise, (t) => t.cessPaise),
+  });
 }
 
 /** Price per unit actually paid on a line (line total ÷ quantity), for "₹532.67 each". */

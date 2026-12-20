@@ -406,7 +406,8 @@ describe("D16 fridge pre-order: billed at the other outlet, in the husband's nam
     });
     expect(inv.total).toBe(48480_00);
     const row = (await db.query<Row>(`select outlet_id, taxable_paise from public.sales_invoices where id = $1`, [inv.id])).rows[0];
-    expect(row).toEqual({ outlet_id: thrissur, taxable_paise: 4108475 });
+    // CGST = SGST in equal halves (gst wave 2): 41,084.74 + 3,697.63 + 3,697.63.
+    expect(row).toEqual({ outlet_id: thrissur, taxable_paise: 4108474 });
     expect(await stockOf(db, fridge, thrissur)).toBe(1);
     expect(await stockOf(db, fridge, biz.outletId)).toBe(0);
     expect((await order(o.id)).status).toBe("delivered");

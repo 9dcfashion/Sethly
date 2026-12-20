@@ -22,7 +22,8 @@ const CATEGORY: Record<string, string> = {
 
 /**
  * Stock written off in a month and the GST input credit to reverse on it (D25: ₹39.80; GSTR-3B 4(B)(1)).
- * Same figures as stock_write_off_itc(), which the GST pack reads.
+ * The list from stock_write_off_itc(). GSTR-3B itself takes the reversal from the month-end ITC split
+ * (itc_split, which counts the same losses as written off), so each lost piece is reversed once.
  */
 export default async function WriteOffsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const ctx = await requirePage("reports.view");

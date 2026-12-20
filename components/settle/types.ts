@@ -43,6 +43,8 @@ export interface SettleSettings {
   outletServiceChargePercent: number;
   /** The outlet prints KOT slips from the browser. */
   kotPrintEnabled: boolean;
+  /** The outlet's restaurant GST rate (18 at specified premises, null = each dish's own): a served shelf item is billed at it. */
+  restaurantGstRate?: number | null;
 }
 
 export interface SettlePerms {

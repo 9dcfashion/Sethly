@@ -57,6 +57,8 @@ export const valueNoteSchema = z.object({
   kind: z.enum(["price_drop", "rate_difference", "other"]).default("price_drop"),
   lines: z.array(z.object({ invoice_item_id: uuid, amount_paise: paise })).min(1, "Enter the amount to give back").max(200),
   refund_mode: z.enum(REFUND_MODES).nullish(),
+  /** A cash refund above the person's limit: the manager's approval (kind return_override, this bill). */
+  approval_id: uuid.nullish(),
 });
 
 export const commercialNoteSchema = z.object({

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BadgeIndianRupee } from "lucide-react";
 import { toast } from "sonner";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { Field, MoneyInput, NativeSelect } from "@/components/shared/field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,8 @@ export interface CreditAmountProps {
   lines: CreditableLine[];
   /** The bill's main way of payment: the refund goes back the same way by default. */
   defaultMode: "card" | "upi" | "cash" | "bank_transfer";
+  /** The bill's outlet: a cash refund above the cashier's limit asks a manager's PIN here. */
+  outletId?: string;
 }
 
 const KINDS = [
@@ -76,6 +79,7 @@ export function CreditAmountDialog(props: CreditAmountProps) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const clientUuid = useRef("");
+  const approval = useApproval();
 
   const paise = rupeesToPaise(amount) ?? 0;
   const maxPaise = lineId === "all" ? creditable.reduce((s, l) => s + l.leftPaise, 0) : (creditable.find((l) => l.id === lineId)?.leftPaise ?? 0);
@@ -101,7 +105,7 @@ export function CreditAmountDialog(props: CreditAmountProps) {
     }
   }
 
-  async function save() {
+  async function save(approvalId: string | null = null) {
     setError(null);
     if (paise <= 0) return setError("Enter the amount to give back");
     if (paise > maxPaise) return setError(`Only ${formatINR(maxPaise)} can still be credited`);
@@ -115,10 +119,27 @@ export function CreditAmountDialog(props: CreditAmountProps) {
         kind,
         lines: parts.map((p) => ({ invoice_item_id: p.line.id, amount_paise: p.amountPaise })),
         refund_mode: back > 0 ? mode : null,
+        approval_id: approvalId,
       }).catch(() => null);
       setPending(false);
       if (!r) return setError("Could not reach the server. Check your connection and try again.");
-      if (!r.ok) return setError(r.error);
+      if (!r.ok) {
+        setError(r.error);
+        // Cash back above this person's cash-refund limit: a manager approves on this screen, then it is saved.
+        if (!approvalId && props.outletId && mode === "cash" && /need a manager/i.test(r.error)) {
+          const ok = await approval.request("return_override", {
+            outletId: props.outletId,
+            reason,
+            amountPaise: back,
+            documentType: "bill",
+            documentId: props.invoiceId,
+            documentLabel: props.invoiceNumber,
+            summary: `${label}: ${formatINR(back)} back in cash on ${props.invoiceNumber}`,
+          });
+          if (ok) await save(ok.id);
+        }
+        return;
+      }
       toast.success(`Credit note ${r.data.credit_note_number} for ${formatINR(r.data.total_paise)}`);
       setOpen(false);
       router.push(`/app/sales/credit-notes/${r.data.credit_note_id}`);
@@ -144,6 +165,7 @@ export function CreditAmountDialog(props: CreditAmountProps) {
   if (creditable.length === 0) return null;
 
   return (
+    <>
     <Dialog open={open} onOpenChange={reset}>
       <DialogTrigger asChild>
         <Button variant="outline">
@@ -243,5 +265,7 @@ export function CreditAmountDialog(props: CreditAmountProps) {
         </form>
       </DialogContent>
     </Dialog>
+    {approval.dialog}
+    </>
   );
 }

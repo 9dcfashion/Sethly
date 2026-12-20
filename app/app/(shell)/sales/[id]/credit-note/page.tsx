@@ -62,22 +62,38 @@ export default async function CreditNotePage({ params }: { params: Promise<{ id:
   if (error) throw new Error(`Could not load the bill items: ${error.message}`);
   const items = (itemRows ?? []) as Array<Pick<SalesInvoiceItem, "id" | "line_no" | "description" | "quantity" | "unit_code" | "unit_price_paise" | "total_paise">>;
 
-  const [{ data: returnedRows }, { data: unitRows }] = await Promise.all([
+  const [{ data: returnedRows }, { data: unitRows }, { data: valueRows }] = await Promise.all([
     items.length
       ? ctx.supabase
           .from("credit_note_items")
-          .select("invoice_item_id, quantity")
+          .select("invoice_item_id, quantity, total_paise")
           .in(
             "invoice_item_id",
             items.map((i) => i.id),
           )
       : Promise.resolve({ data: [] }),
     ctx.supabase.from("units").select("code, allow_decimal"),
+    // Price drops already given on a line (value-only credit notes): not given back again.
+    items.length
+      ? ctx.supabase
+          .from("credit_note_value_lines")
+          .select("invoice_item_id, total_paise")
+          .in(
+            "invoice_item_id",
+            items.map((i) => i.id),
+          )
+      : Promise.resolve({ data: [] }),
   ]);
 
   const returned = new Map<string, Decimal>();
-  for (const row of (returnedRows ?? []) as Array<{ invoice_item_id: string; quantity: number }>) {
+  const returnedPaise = new Map<string, number>();
+  for (const row of (returnedRows ?? []) as Array<{ invoice_item_id: string; quantity: number; total_paise: number }>) {
     returned.set(row.invoice_item_id, (returned.get(row.invoice_item_id) ?? new Decimal(0)).plus(row.quantity));
+    returnedPaise.set(row.invoice_item_id, (returnedPaise.get(row.invoice_item_id) ?? 0) + Number(row.total_paise));
+  }
+  const droppedPaise = new Map<string, number>();
+  for (const row of (valueRows ?? []) as Array<{ invoice_item_id: string; total_paise: number }>) {
+    droppedPaise.set(row.invoice_item_id, (droppedPaise.get(row.invoice_item_id) ?? 0) + Number(row.total_paise));
   }
   const decimalUnits = new Set(((unitRows ?? []) as Array<{ code: string; allow_decimal: boolean }>).filter((u) => u.allow_decimal).map((u) => u.code));
 
@@ -96,6 +112,13 @@ export default async function CreditNotePage({ params }: { params: Promise<{ id:
       returned: back.toFixed(),
       remaining: remaining.toFixed(),
       totalPaise: item.total_paise,
+      // After a price drop, what is left of the line belongs to the pieces still here.
+      valueBase: droppedPaise.has(item.id)
+        ? {
+            totalPaise: Math.max(item.total_paise - (returnedPaise.get(item.id) ?? 0) - (droppedPaise.get(item.id) ?? 0), 0),
+            quantity: remaining.toFixed(),
+          }
+        : undefined,
     };
   });
 

@@ -243,6 +243,10 @@ function paymentsOf(payments: Json): DaySummary["payments"] {
     collections_paise: sum((m) => m.collections_paise),
     advances_paise: sum((m) => m.advances_paise),
     settled,
+    cheques_in_hand: {
+      count: num((payments.cheques_in_hand as Json | undefined)?.count),
+      amount_paise: num((payments.cheques_in_hand as Json | undefined)?.amount_paise),
+    },
   };
 }
 

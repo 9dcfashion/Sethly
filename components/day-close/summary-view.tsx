@@ -166,6 +166,15 @@ export function PaymentsCard({ summary }: { summary: DaySummary }) {
             <dd className="tabular font-medium">{formatINR(m.total_paise)}</dd>
           </div>
         ))}
+        {(summary.payments.cheques_in_hand?.amount_paise ?? 0) > 0 ? (
+          <div className="flex items-baseline justify-between gap-3 rounded-lg bg-muted px-3 py-2">
+            <dt>
+              Cheques in hand ({plural(summary.payments.cheques_in_hand?.count ?? 0, "cheque", "cheques")}).{" "}
+              <span className="text-muted-foreground">Counted when they clear.</span>
+            </dt>
+            <dd className="tabular font-medium">{formatINR(summary.payments.cheques_in_hand?.amount_paise ?? 0)}</dd>
+          </div>
+        ) : null}
         {summary.tabs.total_paise > 0 ? (
           <div className="flex items-baseline justify-between gap-3 rounded-lg bg-muted px-3 py-2">
             <dt>Put on tabs ({plural(summary.tabs.count, "bill", "bills")})</dt>

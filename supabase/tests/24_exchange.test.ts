@@ -103,6 +103,19 @@ function toBillLines(bill: any): BillLine[] {
       igstPaise: Number(l.returned.igst_paise),
       cessPaise: Number(l.returned.cess_paise),
     },
+    // wave 2: as lib/exchange/parse.ts reads return_bill (part lines like the database, price drops).
+    gstRate: Number(l.gst_rate),
+    cessRate: Number(l.cess_rate ?? 0),
+    priceIncludesTax: typeof l.price_includes_tax === "boolean" ? l.price_includes_tax : undefined,
+    valueCredited: l.value_credited
+      ? {
+          taxablePaise: Number(l.value_credited.taxable_paise),
+          cgstPaise: Number(l.value_credited.cgst_paise),
+          sgstPaise: Number(l.value_credited.sgst_paise),
+          igstPaise: Number(l.value_credited.igst_paise),
+          cessPaise: Number(l.value_credited.cess_paise),
+        }
+      : null,
   }));
 }
 

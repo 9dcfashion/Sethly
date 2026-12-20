@@ -92,11 +92,11 @@ export async function cancelIrnAction(input: unknown): Promise<ActionResult<null
 /** GST credit note for an amount only (price drop, rate difference). No stock moves. */
 export async function valueCreditNoteAction(input: unknown): Promise<ActionResult<ValueNoteResult>> {
   return runAction(valueNoteSchema, input, { perm: "sales.credit_note" }, async (data, ctx) => {
+    const p = { client_uuid: data.client_uuid, reason: data.reason, kind: data.kind, lines: data.lines, refund_mode: data.refund_mode ?? null };
     const r = unwrap(
-      await ctx.supabase.rpc("create_value_credit_note", {
-        p_invoice_id: data.invoice_id,
-        p: { client_uuid: data.client_uuid, reason: data.reason, kind: data.kind, lines: data.lines, refund_mode: data.refund_mode ?? null },
-      }),
+      data.approval_id
+        ? await ctx.supabase.rpc("create_value_credit_note_approved", { p_invoice_id: data.invoice_id, p, p_approval_id: data.approval_id })
+        : await ctx.supabase.rpc("create_value_credit_note", { p_invoice_id: data.invoice_id, p }),
     ) as ValueNoteResult;
     refreshBill(data.invoice_id);
     revalidatePath("/app/sales/credit-notes");

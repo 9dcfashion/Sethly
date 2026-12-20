@@ -38,6 +38,9 @@ function line(id: string, input: { quantity: number; unitPricePaise: number; gst
     cessPaise: t.cessPaise,
     totalPaise: t.totalPaise,
     returned: { ...NONE },
+    gstRate: input.gstRate,
+    cessRate: 0,
+    priceIncludesTax: true,
   };
 }
 
@@ -48,7 +51,8 @@ describe("returnShare", () => {
     expect(tees.taxablePaise).toBe(1521_90);
     expect(paidEach(tees)).toBe(532_67);
     const one = returnShare(tees, 1);
-    expect(one).toEqual({ taxablePaise: 507_30, cgstPaise: 12_68, sgstPaise: 12_69, igstPaise: 0, cessPaise: 0, totalPaise: 532_67 });
+    // Worked out like an invoice line (credit_line_split): CGST = SGST.
+    expect(one).toEqual({ taxablePaise: 507_31, cgstPaise: 12_68, sgstPaise: 12_68, igstPaise: 0, cessPaise: 0, totalPaise: 532_67 });
   });
 
   it("the last unit gets exactly what is left, so shares add up to the line", () => {
@@ -91,6 +95,49 @@ describe("returnShare", () => {
   it("refuses more than what is left", () => {
     const l = line("a", { quantity: 2, unitPricePaise: 100_00, gstRate: 5 });
     expect(() => returnShare({ ...l, returned: { ...NONE, quantity: "2" } }, 1)).toThrow(/Only 0/);
+  });
+
+  it("D09: 1 of 2 strips that cost ₹288 is ₹144.00 with equal CGST and SGST", () => {
+    const strips = line("p", { quantity: 2, unitPricePaise: 144_00, gstRate: 5 });
+    expect(strips.totalPaise).toBe(288_00);
+    expect(returnShare(strips, 1)).toEqual({ taxablePaise: 137_14, cgstPaise: 3_43, sgstPaise: 3_43, igstPaise: 0, cessPaise: 0, totalPaise: 144_00 });
+  });
+
+  it("a return after a price drop gives back only what was charged in the end", () => {
+    // TV ₹50,000 at 18 %, then a ₹2,000 price drop (corrections: taxable 1,694.92 + 152.54 + 152.54).
+    const tv = line("tv", { quantity: 1, unitPricePaise: 50_000_00, gstRate: 18 });
+    const drop = { taxablePaise: 1694_92, cgstPaise: 152_54, sgstPaise: 152_54, igstPaise: 0, cessPaise: 0 };
+    const back = returnShare({ ...tv, valueCredited: drop }, 1);
+    expect(back.totalPaise).toBe(48_000_00);
+    expect(back.taxablePaise).toBe(tv.taxablePaise - drop.taxablePaise);
+    expect(back.cgstPaise).toBe(tv.cgstPaise - drop.cgstPaise);
+  });
+
+  it("part of a line after a price drop: what is left is shared over the pieces still here", () => {
+    // 3 shirts ₹3,000; one returned (₹1,000); then ₹500 off the other two.
+    const shirts = line("s", { quantity: 3, unitPricePaise: 1000_00, gstRate: 5 });
+    const first = returnShare(shirts, 1);
+    expect(first.totalPaise).toBe(1000_00);
+    const drop = { taxablePaise: 476_19, cgstPaise: 11_90, sgstPaise: 11_90, igstPaise: 0, cessPaise: 0 };
+    const afterDrop: BillLine = { ...shirts, returned: { quantity: "1", ...first }, valueCredited: drop };
+    const second = returnShare(afterDrop, 1);
+    // What is left (₹3,000 − ₹1,000 − the ₹499.99 of tax parts on the price-drop note) over the 2 still here.
+    expect(second.totalPaise).toBe(750_01);
+    const afterTwo: BillLine = {
+      ...afterDrop,
+      returned: {
+        quantity: "2",
+        taxablePaise: first.taxablePaise + second.taxablePaise,
+        cgstPaise: first.cgstPaise + second.cgstPaise,
+        sgstPaise: first.sgstPaise + second.sgstPaise,
+        igstPaise: 0,
+        cessPaise: 0,
+      },
+    };
+    const last = returnShare(afterTwo, 1);
+    // Everything given back on the line (returns + price drop) is exactly what was charged.
+    expect(first.totalPaise + second.totalPaise + last.totalPaise + 499_99).toBe(shirts.totalPaise);
+    expect(first.taxablePaise + second.taxablePaise + last.taxablePaise + drop.taxablePaise).toBe(shirts.taxablePaise);
   });
 });
 

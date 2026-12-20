@@ -218,6 +218,17 @@ describe("batches at the till (D09)", () => {
     expect(await left()).toMatchObject({ B1: 3, B2: 10 });
   });
 
+  it("wave 2 integration: a cashier bills a batch at its batch MRP; any other changed price is still refused", async () => {
+    // B1's revised MRP is ₹111.56 while the product price is ₹112 (20261221090300: batch_price_ok in the price check).
+    const r = await post(cashier, sale([{ productId: azithro, quantity: 1, unitPricePaise: 111_56, gstRate: 5, hsnCode: "3004", meta: { batch_id: batch.B1 } }]));
+    expect(r.invoice_id).toBeTruthy();
+    expect(await left()).toMatchObject({ B1: 2 });
+    await expectError(
+      post(cashier, sale([{ productId: azithro, quantity: 1, unitPricePaise: 111_56, gstRate: 5, hsnCode: "3004" }])),
+      /not allowed to change the price/,
+    );
+  });
+
   it("another business sees no batch moves or prescriptions", async () => {
     expect(await asUser(db, outsider, (s) => s.query(`select * from public.stock_batch_moves`))).toHaveLength(0);
     expect(await asUser(db, outsider, (s) => s.query(`select * from public.sale_prescriptions`))).toHaveLength(0);

@@ -119,6 +119,8 @@ export interface DaySummary {
     advances_paise: number;
     /** Paid with an advance or a credit note (not in received_paise). */
     settled: DaySettledMode[];
+    /** Khata cheques received and not cleared yet: not money until they clear (wave 2). */
+    cheques_in_hand?: { count: number; amount_paise: number };
   };
   /** Bills (or parts of bills) put on a guest's tab today. */
   tabs: { count: number; total_paise: number };

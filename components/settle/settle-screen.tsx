@@ -271,7 +271,10 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
     );
   }
 
-  const options = { ...orderBillOptions(order, { gst_scheme: settings.gstScheme, round_off_enabled: settings.roundOff }), billDiscounts };
+  const options = {
+    ...orderBillOptions(order, { gst_scheme: settings.gstScheme, round_off_enabled: settings.roundOff }, { restaurantServiceGstRate: settings.restaurantGstRate ?? null }),
+    billDiscounts,
+  };
   const split = splitBills(items, links, options);
   if (!split.ok) {
     return wrap(

@@ -15,6 +15,18 @@ const qty = (v: unknown): string => {
   return s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") || "0" : s;
 };
 
+function valueCredited(v: unknown) {
+  if (!v || typeof v !== "object") return null;
+  const j = v as Json;
+  return {
+    taxablePaise: num(j.taxable_paise),
+    cgstPaise: num(j.cgst_paise),
+    sgstPaise: num(j.sgst_paise),
+    igstPaise: num(j.igst_paise),
+    cessPaise: num(j.cess_paise),
+  };
+}
+
 export function parseReturnBill(raw: unknown, decimalUnits: ReadonlySet<string>): ReturnBill {
   const data = raw as Json;
   const inv = data.invoice as Json;
@@ -80,6 +92,11 @@ export function parseReturnBill(raw: unknown, decimalUnits: ReadonlySet<string>)
           igstPaise: num(r.igst_paise),
           cessPaise: num(r.cess_paise),
         },
+        // wave 2: part of a line is worked out like the database does (credit_line_split), and a
+        // price drop already given on the line is not given again.
+        cessRate: num(l.cess_rate),
+        priceIncludesTax: typeof l.price_includes_tax === "boolean" ? l.price_includes_tax : undefined,
+        valueCredited: valueCredited(l.value_credited),
       };
     }),
     creditNotes: ((data.credit_notes as Json[] | null) ?? []).map((c) => ({

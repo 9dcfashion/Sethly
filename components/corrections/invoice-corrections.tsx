@@ -133,6 +133,7 @@ export async function InvoiceCorrections({
               amountDuePaise={invoice.amount_due_paise}
               lines={data.lines}
               defaultMode={defaultMode}
+              outletId={invoice.outlet_id}
             />
           ) : null}
           {canAmend ? (

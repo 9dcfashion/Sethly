@@ -6,6 +6,7 @@ import type { PaidInvoiceView, SettleOrder } from "@/components/settle/types";
 import { loadOrderAdvance } from "@/lib/advances/queries";
 import { findOrderDiscountApproval } from "@/lib/approvals/server";
 import { requirePage } from "@/lib/auth/context";
+import { outletRestaurantRate } from "@/lib/gst/outlet";
 import { loadOrder } from "@/lib/restaurant/queries";
 import { loadFoodTypes, loadGuest, loadPaidInvoices } from "@/lib/settle/load";
 import { loadTableBillExtras, withSplitColumns } from "@/lib/table-bills/load";
@@ -101,6 +102,7 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
         whatsappEnabled: business.notify_whatsapp_enabled,
         emailEnabled: business.notify_email_enabled,
         outletServiceChargePercent: Number(outlet.service_charge_percent) || 0,
+        restaurantGstRate: outletRestaurantRate(outlet),
         kotPrintEnabled: outlet.kot_print_enabled,
       }}
       perms={{

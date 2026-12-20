@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError, describeDbError, runAction, type ActionResult } from "@/lib/actions";
 import type { AppContext } from "@/lib/auth/context";
 import { GstEngineError } from "@/lib/gst";
+import { outletRestaurantRate } from "@/lib/gst/outlet";
 import { formatINR } from "@/lib/money";
 import { sendSoon } from "@/lib/notifications/send-soon";
 import { billNumbers, computeOrderBill, isBillableItem, orderBillOptions, type OrderBill, type OrderBillOptions } from "@/lib/restaurant/bill";
@@ -180,7 +181,13 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
   if (order.status === "cancelled") throw new ActionError("This order was cancelled. There is nothing to pay.");
   if (!ctx.outlets.some((o) => o.id === order.outlet_id)) throw new ActionError("You do not have access to this outlet");
 
-  const options: OrderBillOptions = { ...orderBillOptions(order, ctx.business), billDiscounts: extras.billDiscounts };
+  // A shelf item served at the table is billed at the outlet's restaurant rate (18 % at specified premises),
+  // the same rate postInvoice expects for it.
+  const restaurantServiceGstRate = outletRestaurantRate(ctx.outlets.find((o) => o.id === order.outlet_id));
+  const options: OrderBillOptions = {
+    ...orderBillOptions(order, ctx.business, { restaurantServiceGstRate }),
+    billDiscounts: extras.billDiscounts,
+  };
   const bill = priceBill(items, options, data.bill_no);
   if (bill.itemCount === 0) throw new ActionError(settleHintMessage("bill_empty") ?? "This bill has no items.");
 

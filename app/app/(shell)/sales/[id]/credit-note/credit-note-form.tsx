@@ -29,6 +29,8 @@ export interface ReturnLine {
   remaining: string;
   /** Line total on the bill, tax included. */
   totalPaise: number;
+  /** After a price drop on the line: what is left of it and the pieces it belongs to. */
+  valueBase?: { totalPaise: number; quantity: string };
 }
 
 const formSchema = z.object({
@@ -86,7 +88,7 @@ export function CreditNoteForm({
   // Estimate only: each line in proportion to the quantity returned. The database works out the exact figure.
   const checks = lines.map((line, i) => checkQuantity(typed?.[i]?.quantity ?? "", line));
   const lineSum = checks.reduce(
-    (sum, c, i) => (c.quantity ? sum + roundPaise(new Decimal(lines[i].totalPaise).times(c.quantity).dividedBy(lines[i].sold)) : sum),
+    (sum, c, i) => (c.quantity ? sum + roundPaise(new Decimal(lines[i].valueBase?.totalPaise ?? lines[i].totalPaise).times(c.quantity).dividedBy(lines[i].valueBase?.quantity ?? lines[i].sold)) : sum),
     0,
   );
   const estimate = roundOff ? roundOffToRupee(lineSum).roundedPaise : lineSum;

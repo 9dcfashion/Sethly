@@ -72,7 +72,7 @@ describe("sales order in parts (D07, D12)", () => {
 });
 
 describe("pre-order bill with an old item in exchange, at another outlet (D16)", () => {
-  it("exchange ₹4,000 first, the advance ₹44,480, ₹5,520 left to give back; taxable stays ₹41,084.75", () => {
+  it("exchange ₹4,000 first, the advance ₹44,480, ₹5,520 left to give back; taxable stays ₹41,084.74", () => {
     const ctx: BillContext = { business: { gst_scheme: "regular", gstin: "32AABCH1234M1ZC", round_off_enabled: true }, outlet: { gstin: null, state_code: "32" } };
     const lines = [
       line({ description: "Fridge RF-520", unit_price_paise: 44990_00, meta: { sales_order_id: "o1", sales_order_line_id: "l1" } }),
@@ -80,7 +80,8 @@ describe("pre-order bill with an old item in exchange, at another outlet (D16)",
     ];
     const plan = planBill(ctx, { supply_kind: "goods", customer_gstin: null }, lines, 50000_00, { exchangePaise: 4000_00 });
     expect(plan.totals.totalPaise).toBe(48480_00);
-    expect(plan.totals.taxablePaise).toBe(4108475);
+    // CGST = SGST in equal halves (gst wave 2): ₹48,480 with 18 % in it = 41,084.74 + 3,697.63 + 3,697.63.
+    expect(plan.totals.taxablePaise).toBe(4108474);
     expect(plan.advancePaise).toBe(44480_00);
     expect(plan.balancePaise).toBe(0);
     expect(plan.extraPaise).toBe(5520_00);

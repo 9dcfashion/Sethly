@@ -319,10 +319,12 @@ describe("D18: a khata bill on the wrong Ramesh", () => {
     const override = (await db.query<Row>(`select action from public.audit_log where entity_id = $1 and action = 'khata.over_limit_allowed'`, [r.new_invoice_id])).rows;
     expect(override.length).toBe(1);
 
-    // Ramesh K's statement no longer has the bill; his receipt still settles his opening balance.
+    // Ramesh K's statement keeps the bill and shows it taken off the same day (khata D18, the reissue's
+    // meta.replaces_invoice_id records the move), so a statement already sent is corrected; he owes 0 and
+    // his receipt still settles his opening balance.
     const st = await rpc<Row>(owner, "khata_statement", { p_customer_id: rameshK, p_from: opening, p_to: today });
     expect(Number(st.closing_paise)).toBe(0);
-    expect((st.rows as Row[]).some((x) => x.ref === wrong.number)).toBe(false);
+    expect((st.rows as Row[]).filter((x) => x.ref === wrong.number).map((x) => x.kind)).toEqual(["bill", "bill_moved"]);
     const stK = await rpc<Row>(owner, "khata_statement", { p_customer_id: rameshKumar, p_from: opening, p_to: today });
     expect(Number(stK.closing_paise)).toBe(3140_00);
 
