@@ -51,6 +51,7 @@ export function AdvanceBillForm({
   canCredit,
   canRefund,
   defaultGstRate,
+  defaultHsn = null,
   businessName,
 }: {
   order: { id: string; order_no: number; customer_phone: string | null; customer_gstin: string | null; supply_kind: SupplyKind; fulfilment: string };
@@ -62,6 +63,8 @@ export function AdvanceBillForm({
   canCredit: boolean;
   canRefund: boolean;
   defaultGstRate: number;
+  /** HSN/SAC for lines added at billing (delivery, decoration): part of the same supply, so the first line's code. */
+  defaultHsn?: string | null;
   businessName: string;
 }) {
   const { run, pending } = useAction();
@@ -91,7 +94,7 @@ export function AdvanceBillForm({
     .map((e) => ({
       product_id: null,
       description: e.description.trim(),
-      hsn_code: null,
+      hsn_code: defaultHsn,
       quantity: "1",
       unit_code: "PCS",
       unit_price_paise: rupeesToPaise(e.price) ?? 0,

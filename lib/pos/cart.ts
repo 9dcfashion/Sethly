@@ -457,7 +457,9 @@ export function setCustomer(cart: CartState, customer: CartCustomer | null): Car
  */
 export function attachCustomerRecord(cart: CartState, record: PosCustomer): CartState {
   const { id, ...details } = customerFromRecord(record);
-  return setCustomer(cart, id ? { id, ...details } : walkInCustomer(details));
+  const next = setCustomer(cart, id ? { id, ...details } : walkInCustomer(details));
+  // A buyer with a GSTIN gets a B2B tax invoice (their input tax credit); the cashier can still switch it back to B2C.
+  return cart.supplyType === "b2c" && details.gstin && validateGstin(details.gstin).valid ? setSupplyType(next, "b2b") : next;
 }
 
 /** Edit fields of the customer on the bill (creates a walk-in snapshot when there is none). */

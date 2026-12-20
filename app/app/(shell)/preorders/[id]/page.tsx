@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { requirePage } from "@/lib/auth/context";
 import {
   dueLabel,
+  historyText,
   FULFILMENT_LABELS,
   istClock,
   itemLine,
@@ -257,7 +258,7 @@ export default async function AdvanceOrderPage({ params, searchParams }: { param
               <ol className="grid gap-2.5">
                 {changes.map((c) => (
                   <li key={c.id} className="text-sm">
-                    <p>{c.summary}</p>
+                    <p>{historyText(c.summary)}</p>
                     <p className="text-xs text-muted-foreground">
                       {formatDateTime(c.created_at)}
                       {c.by_name ? ` · ${c.by_name}` : ""}

@@ -18,6 +18,11 @@ export const MONEY_MODE_LABELS: Record<MoneyMode, string> = {
   bank_transfer: "Bank transfer",
 };
 
+/** History lines are written by the database with the raw mode ("by bank_transfer"): show the word the shop sees elsewhere. */
+export function historyText(summary: string): string {
+  return summary.replace(/ by (cash|upi|card|bank_transfer)\b/g, (_m, mode: MoneyMode) => ` by ${MONEY_MODE_LABELS[mode]}`);
+}
+
 export const KIND_LABELS: Record<AdvanceKind, { one: string; title: string }> = {
   preorder: { one: "order", title: "Pre-order" },
   booking: { one: "booking", title: "Table booking" },

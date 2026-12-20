@@ -7,6 +7,7 @@ import { requirePage } from "@/lib/auth/context";
 import { KIND_LABELS } from "@/lib/advances/format";
 import { loadAdvanceOrder } from "@/lib/advances/queries";
 import { uuid } from "@/lib/validation/common";
+import { RESTAURANT_SAC } from "@/lib/validation/menu";
 
 export const metadata = { title: "Bill pre-order" };
 
@@ -61,6 +62,7 @@ export default async function BillPreorderPage({ params }: { params: Promise<{ i
         canCredit={!!order.customer_id}
         canRefund={ctx.can("sales.credit_note")}
         defaultGstRate={Number(detail.items[0]?.gst_rate ?? 5)}
+        defaultHsn={detail.items.find((i) => i.hsn_code)?.hsn_code ?? (order.kind === "booking" ? RESTAURANT_SAC : null)}
         businessName={ctx.business.trade_name || ctx.business.legal_name}
       />
     </>
