@@ -485,9 +485,13 @@ describe("close_day", () => {
     expect(await jobs()).toHaveLength(4);
   });
 
-  it("keeps the snapshot when bills come in after closing", async () => {
+  it("keeps the snapshot when bills come in after closing (they go to the next business day)", async () => {
     await postBill(cashier, [chaiLine(1)]);
-    expect((await summary()).sales.bill_count).toBe(8);
+    // Wave 2 (D24): a bill made after Day close belongs to the next business day, never the closed one.
+    expect((await summary()).sales.bill_count).toBe(7);
+    const next = await summary(owner, biz.outletId, null);
+    expect(next.date).not.toBe(today);
+    expect(next.sales.bill_count).toBe(1);
     const row = (await db.query<Row>(`select summary from public.day_closes where id = $1`, [closeId])).rows[0];
     expect(row.summary.sales.bill_count).toBe(7);
   });
@@ -568,7 +572,8 @@ describe("item voids cannot hide behind an order-cancel reason", () => {
     await rpc(owner, "void_order_item", { p_item_id: bItems.item_ids[1], p_reason: "Burnt" });
     await rpc(owner, "cancel_order", { p_order_id: b.id, p_reason: "Guest left" });
 
-    const s = await summary(owner, outlet2);
+    // outlet2 was closed today above, so these orders are in its next business day.
+    const s = await summary(owner, outlet2, null);
     expect(s.voids.count).toBe(2);
     expect(s.voids.amount_paise).toBe(3000 + 15000);
     expect((s.voids.items as Row[]).map((i) => i.reason).sort()).toEqual(["Burnt", "Order cancelled: by mistake"]);

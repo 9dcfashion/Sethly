@@ -360,9 +360,11 @@ describe("C25: a day with a ₹340 shortfall", () => {
     const jobs = await db.query<Row>(`select payload from public.notification_jobs where business_id = $1 and dedupe_key like 'exceptions:%'`, [shop.id]);
     for (const j of jobs.rows) expect(j.payload.text).toMatch(/short by ₹340/);
 
-    // Locked: no more cash entries today, no new shift, and bills need a manager to cancel.
-    await expectHint(rpc(shopCashier, "record_cash_movement", { p_outlet_id: shop.outletId, p: JSON.stringify({ kind: "paid_out", amount_paise: 100_00, category: "Tea" }) }), "day_closed");
-    await expectHint(rpc(shopCashier, "open_cash_shift", { p_outlet_id: shop.outletId, p_float_paise: 0 }), "day_closed");
+    // Locked: cash after the close goes to the next business day, never into the closed one (wave 2, D24).
+    const late = await rpc<string>(shopCashier, "record_cash_movement", { p_outlet_id: shop.outletId, p: JSON.stringify({ kind: "paid_out", amount_paise: 100_00, category: "Tea" }) });
+    const lateRow = await db.query<Row>(`select movement_date::text as d, (public.ist_today() + 1)::text as tomorrow from public.cash_movements where id = $1`, [late]);
+    expect(lateRow.rows[0].d).toBe(lateRow.rows[0].tomorrow);
+    await rpc(shopCashier, "void_cash_movement", { p_movement_id: late, p_reason: "Test entry" });
     await expectError(db.query(`update public.cash_shifts set variance_reason = 'edited' where id = $1`, [shiftId]), /cannot be changed/);
     await expectError(db.query(`delete from public.day_closes where id = $1`, [id]), /cannot be deleted/);
   });
@@ -386,10 +388,13 @@ describe("closed-day lock for bills", () => {
     const approval = await grant(canceller, biz, manager, "cancel_bill", true, { document_type: "bill", document_id: b1.id });
     await rpc(canceller, "cancel_sales_invoice_approved", { p_invoice_id: b1.id, p_reason: "Wrong bill", p_approval_id: approval.approval_id });
     await rpc(owner, "cancel_sales_invoice", { p_invoice_id: b2.id, p_reason: "Owner fixed it" });
-    // A voided bill whose cash was taken shows up as a risk.
+    // A voided bill whose cash was taken shows up as a risk: cancelled after the close, so in the
+    // next business day's exceptions (wave 2, D24).
     const day = await rpc<Row>(owner, "cash_drawer_day", { p_outlet_id: biz.outletId, p_date: today });
     expect(day.closed).toBe(true);
-    expect(day.exceptions.bills_cancelled.cash_taken).toBeGreaterThanOrEqual(3);
+    const next = await rpc<Row>(owner, "cash_drawer_day", { p_outlet_id: biz.outletId, p_date: null });
+    expect(next.date).not.toBe(today);
+    expect(next.exceptions.bills_cancelled.cash_taken).toBeGreaterThanOrEqual(2);
     expect(b3.id).toBeTruthy();
   });
 });
