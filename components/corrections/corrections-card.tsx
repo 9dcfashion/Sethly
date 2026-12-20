@@ -29,7 +29,7 @@ export function CorrectionsCard({ corrections, monthLabel }: { corrections: Corr
             {heads.length > 0 ? `; by head ${heads.join(" / ")}` : ""}. The filed months stay as filed.
           </li>
         ) : null}
-        {s.valueNoteCount > 0 ? <li>{s.valueNoteCount === 1 ? "1 credit note" : `${s.valueNoteCount} credit notes`} for an amount only (price drop, rate difference), in Table 9B.</li> : null}
+        {s.valueNoteCount > 0 ? <li>{s.valueNoteCount === 1 ? "1 credit note" : `${s.valueNoteCount} credit notes`} for an amount only (price drop, rate difference): in Table 9B for registered buyers and B2C large bills, otherwise taken off Table 7 (B2C small).</li> : null}
         {s.commercialCount > 0 ? (
           <li>
             {s.commercialCount === 1 ? "1 discount note" : `${s.commercialCount} discount notes`} outside GST: {formatINR(s.commercialPaise)}, no GST reduced, not in GSTR-1.

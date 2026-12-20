@@ -159,7 +159,7 @@ export function ProductSearch({
             onAdjustSelected(e.key === "-" ? -1 : 1);
           }
         }}
-        className="h-11 w-full rounded-lg border border-input bg-background pr-16 pl-10 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="h-11 w-full rounded-lg border border-input bg-background pr-9 pl-10 text-base sm:pr-16 outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
       />
       <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-1">
         {query ? (
@@ -177,7 +177,10 @@ export function ProductSearch({
             <X className="size-4" />
           </button>
         ) : (
-          <Kbd>F2</Kbd>
+          // A phone has no F-keys: the hint only takes room from the placeholder there.
+          <span className="hidden sm:inline-flex">
+            <Kbd>F2</Kbd>
+          </span>
         )}
       </div>
 
