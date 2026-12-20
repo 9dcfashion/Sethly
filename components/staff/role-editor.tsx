@@ -81,7 +81,7 @@ export function RoleEditor({
       onSubmit={form.handleSubmit((values) =>
         run(() => saveRoleAction(values), {
           success: "Role saved",
-          onSuccess: () => form.reset(values),
+          onSuccess: () => form.reset(values, { keepFieldsRef: true }),
           onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),
         }),
       )}

@@ -105,7 +105,7 @@ export function ProductsStep({ data }: { data: WizardData }) {
                 gst_rate: values.gst_rate,
                 unit_code: values.unit_code,
                 price_includes_tax: values.price_includes_tax,
-              });
+              }, { keepFieldsRef: true });
               form.setFocus("name");
             },
             onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),

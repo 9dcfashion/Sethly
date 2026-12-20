@@ -74,7 +74,7 @@ export function InviteStep({ data }: { data: WizardData }) {
                 role_id: r.roleId,
                 role_name: "",
                 role_access: "",
-              });
+              }, { keepFieldsRef: true });
             },
           }),
         )}

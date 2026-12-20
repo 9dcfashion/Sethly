@@ -33,6 +33,34 @@ type AnyClient = SupabaseClient<any, any, any>;
 export type InvoiceLookup = { id: string } | { token: string };
 
 /**
+ * An advance payment stores only the first receipt voucher as its reference, but it
+ * can use several (₹30,000 by card + ₹20,000 cash on two vouchers). Print every
+ * voucher it used, oldest first. Never fails the bill: on any error the stored reference stays.
+ */
+export async function withAdvanceVouchers<P extends InvoicePaymentRow>(client: AnyClient, payments: P[]): Promise<P[]> {
+  const ids = payments.filter((p) => p.mode === "advance").map((p) => p.id);
+  if (ids.length === 0) return payments;
+  const { data, error } = await client
+    .from("advance_adjustments")
+    .select("payment_id, created_at, voucher:advance_vouchers(voucher_number)")
+    .in("payment_id", ids)
+    .order("created_at", { ascending: true });
+  if (error || !data) return payments;
+  const numbers = new Map<string, string[]>();
+  for (const row of data as unknown as Array<{ payment_id: string; voucher: { voucher_number: string } | null }>) {
+    const n = row.voucher?.voucher_number;
+    if (!n) continue;
+    const list = numbers.get(row.payment_id) ?? [];
+    if (!list.includes(n)) list.push(n);
+    numbers.set(row.payment_id, list);
+  }
+  return payments.map((p) => {
+    const list = numbers.get(p.id);
+    return list && list.length > 1 ? { ...p, reference: list.join(", ") } : p;
+  });
+}
+
+/**
  * Loads an invoice with its lines, payments, business and outlet.
  *
  * - `{ id }` with the signed-in user's client: RLS decides whether the invoice is visible.
@@ -92,7 +120,7 @@ export async function loadInvoiceBundle(client: AnyClient, by: InvoiceLookup): P
   return {
     invoice,
     items: items.data ?? [],
-    payments: payments.data ?? [],
+    payments: await withAdvanceVouchers(client, payments.data ?? []),
     business: business.data,
     outlet: outlet.data ?? null,
     trade: trade.error ? null : parseTradeExtras(trade.data),

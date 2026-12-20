@@ -48,7 +48,9 @@ export async function updateSession(request: NextRequest) {
     return redirectTo("/login", true);
   }
   if (signedIn && AUTH_PAGES.includes(pathname)) {
-    return redirectTo("/app/dashboard");
+    // "/app" sends each role to its own first page. A cashier sent to /app/dashboard got "no access",
+    // which is logged as a refused attempt and, twice in 10 minutes, alerts the owner.
+    return redirectTo("/app");
   }
   return response;
 }

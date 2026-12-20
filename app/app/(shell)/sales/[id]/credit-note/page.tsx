@@ -58,11 +58,18 @@ export default async function CreditNotePage({ params, searchParams }: { params:
 
   const { data: itemRows, error } = await ctx.supabase
     .from("sales_invoice_items")
-    .select("id, line_no, description, quantity, unit_code, unit_price_paise, total_paise")
+    .select("id, line_no, description, quantity, unit_code, unit_price_paise, total_paise, product_id")
     .eq("invoice_id", id)
     .order("line_no", { ascending: true });
   if (error) throw new Error(`Could not load the bill items: ${error.message}`);
-  const items = (itemRows ?? []) as Array<Pick<SalesInvoiceItem, "id" | "line_no" | "description" | "quantity" | "unit_code" | "unit_price_paise" | "total_paise">>;
+  const items = (itemRows ?? []) as Array<Pick<SalesInvoiceItem, "id" | "line_no" | "description" | "quantity" | "unit_code" | "unit_price_paise" | "total_paise" | "product_id">>;
+  // Items marked "Cannot be returned" (tinted, made to order, cut to length): warned on the line. The database
+  // still refuses them for staff (manager PIN); an owner may go ahead, so the warning is the only stop for them.
+  const productIds = [...new Set(items.map((i) => i.product_id).filter((v): v is string => !!v))];
+  const { data: noReturnRows } = productIds.length
+    ? await ctx.supabase.from("products").select("id, no_return, no_return_reason").in("id", productIds).eq("no_return", true)
+    : { data: [] };
+  const noReturn = new Map(((noReturnRows ?? []) as Array<{ id: string; no_return_reason: string | null }>).map((r) => [r.id, r.no_return_reason]));
 
   const [{ data: returnedRows }, { data: unitRows }, { data: valueRows }] = await Promise.all([
     items.length
@@ -114,6 +121,7 @@ export default async function CreditNotePage({ params, searchParams }: { params:
       returned: back.toFixed(),
       remaining: remaining.toFixed(),
       totalPaise: item.total_paise,
+      ...(item.product_id && noReturn.has(item.product_id) ? { noReturn: noReturn.get(item.product_id) || "marked on the product" } : {}),
       // After a price drop, what is left of the line belongs to the pieces still here.
       valueBase: droppedPaise.has(item.id)
         ? {

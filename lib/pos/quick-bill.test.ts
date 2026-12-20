@@ -236,6 +236,20 @@ describe("customer from the pay screen", () => {
   it("a number cleared again leaves no customer at all", () => {
     expect(patchCustomer(emptyCart(UUID), { phone: "" }).customer).toBeNull();
   });
+
+  it("a khata found by a family member's own number sends who bought (D17 statement)", () => {
+    const rice: QuickItem = { id: "qi-rice", name: "Rice", gstRate: 0, hsnCode: "1006", unitCode: "PCS", allowDecimal: false, priceIncludesTax: true, defaultRatePaise: null };
+    const input = quickItemInput(rice, { key: "m-1", quantity: "1", ratePaise: 100_00 });
+    const sharma = { ...record, id: "7ca79ab3-5b3b-4879-ac1c-12488312701a", name: "Sharma family", bought_by: "Rekha" };
+    const cart = must(addManualItem(attachCustomerRecord(emptyCart(UUID), sharma), input, ctx));
+    const total = computeCart(cart, ctx).totals.totalPaise;
+    const built = buildSaleInput(cart, ctx, [{ mode: "credit", amountPaise: total, reference: "" }]);
+    expect(built.ok && saleInputSchema.parse(built.input).meta).toEqual({ bought_by: "Rekha" });
+    // The account holder's own number (no linked payer typed): nothing extra.
+    const own = must(addManualItem(attachCustomerRecord(emptyCart(UUID), { ...sharma, bought_by: undefined }), input, ctx));
+    const plain = buildSaleInput(own, ctx, [{ mode: "credit", amountPaise: total, reference: "" }]);
+    expect(plain.ok && saleInputSchema.parse(plain.input).meta).toBeFalsy();
+  });
 });
 
 describe("sharing a bill", () => {

@@ -14,6 +14,7 @@ import { requirePage } from "@/lib/auth/context";
 import { formatDate, formatDateTime, istDateString } from "@/lib/dates";
 import { DOCUMENT_TITLES, displayHsn, formatMobile, formatRate, stateLabel, stateTaxName, summariseByRate } from "@/lib/gst";
 import { mrpSavingsPaise } from "@/lib/invoices/savings";
+import { withAdvanceVouchers } from "@/lib/invoices/load";
 import { formatINR, formatQty } from "@/lib/money";
 import type { CreditNote, Outlet, SalesInvoice, SalesInvoiceItem, SalesPayment } from "@/lib/types/db";
 import { SOURCE_LABELS, PAYMENT_MODE_LABELS } from "../labels";
@@ -85,6 +86,8 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
   ]);
   const items = (itemsResult.data ?? []) as SalesInvoiceItem[];
   const payments = (paymentsResult.data ?? []) as SalesPayment[];
+  // Shown with every receipt voucher an advance payment used (the stored reference names only the first).
+  const shownPayments = await withAdvanceVouchers(ctx.supabase, payments);
   const creditNotes = (notesResult.data ?? []) as CreditNoteRow[];
 
   const peopleIds = [...new Set([invoice.created_by, invoice.cancelled_by].filter((v): v is string => !!v))];
@@ -386,14 +389,14 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {payments.map((p) => (
+                    {shownPayments.map((p) => (
                       <TableRow key={p.id}>
                         <TableCell className="tabular whitespace-nowrap">{formatDate(p.received_on)}</TableCell>
                         <TableCell>
                           {PAYMENT_MODE_LABELS[p.mode] ?? p.mode}
                           {p.is_collection ? <span className="block text-xs text-muted-foreground">Collected later</span> : null}
                         </TableCell>
-                        <TableCell className="max-w-40 truncate">{p.reference || "-"}</TableCell>
+                        <TableCell className="max-w-56 truncate" title={p.reference ?? undefined}>{p.reference || "-"}</TableCell>
                         <TableCell className="tabular text-right">{formatINR(p.amount_paise)}</TableCell>
                       </TableRow>
                     ))}

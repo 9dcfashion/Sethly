@@ -54,8 +54,8 @@ export function ProductReturnCard({
           disabled={!canManage || pending}
           onCheckedChange={(next) => {
             setOn(next);
-            // Turning it off needs nothing else: save at once.
-            if (!next) save(false, why);
+            // Saved at once both ways: a switch that shows "on" but was never saved left the item returnable.
+            save(next, why);
           }}
           className="mt-0.5"
         />
@@ -66,7 +66,11 @@ export function ProductReturnCard({
             size="sm"
             label="Why it cannot be returned"
             value={preset}
-            onChange={(v) => v && setWhy(v)}
+            onChange={(v) => {
+              if (!v) return;
+              setWhy(v);
+              save(true, v);
+            }}
             options={REASONS.map((r) => ({ value: r, label: r, disabled: !canManage }))}
           />
           <div className="flex flex-wrap items-center gap-2">

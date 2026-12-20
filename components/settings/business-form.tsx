@@ -190,7 +190,7 @@ export function BusinessForm({ business: b }: { business: BusinessProfile }) {
           : "Business profile saved",
       onSuccess: () => {
         setToConfirm(null);
-        form.reset(values);
+        form.reset(values, { keepFieldsRef: true });
       },
       onError: (_e, fieldErrors) => {
         setToConfirm(null);

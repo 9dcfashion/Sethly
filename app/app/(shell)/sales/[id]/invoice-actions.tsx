@@ -72,7 +72,7 @@ function RecordPayment({ invoiceId, amountDuePaise }: { invoiceId: string; amoun
       open={open}
       onOpenChange={(next) => {
         if (pending) return;
-        if (next) form.reset({ mode: "cash", amount: paiseToRupees(amountDuePaise), reference: "" });
+        if (next) form.reset({ mode: "cash", amount: paiseToRupees(amountDuePaise), reference: "" }, { keepFieldsRef: true });
         setOpen(next);
       }}
     >

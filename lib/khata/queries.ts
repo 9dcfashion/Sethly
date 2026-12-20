@@ -74,15 +74,15 @@ export async function findCustomerIdByPhone(ctx: Ctx, phone: string): Promise<st
 }
 
 /** Linked payer numbers that contain these digits, with their khata (for the POS customer search). */
-export async function linkedPayersByDigits(ctx: Ctx, digits: string): Promise<Array<{ customer_id: string; phone: string }>> {
+export async function linkedPayersByDigits(ctx: Ctx, digits: string): Promise<Array<{ customer_id: string; phone: string; name: string }>> {
   if (digits.length < 3) return [];
   const { data } = await ctx.supabase
     .from("customer_linked_payers")
-    .select("customer_id, phone")
+    .select("customer_id, phone, name")
     .eq("business_id", ctx.business.id)
     .ilike("phone", `%${digits.slice(-10)}%`)
     .limit(8);
-  return (data ?? []) as Array<{ customer_id: string; phone: string }>;
+  return (data ?? []) as Array<{ customer_id: string; phone: string; name: string }>;
 }
 
 // ── Wave 2 ──────────────────────────────────────────────────────────────────

@@ -43,7 +43,7 @@ export function AdjustPointsDialog({ customerId, guestName, points }: { customer
       success: (data) => `${guestName} now has ${pointsLabel(data.points)}`,
       onSuccess: () => {
         setOpen(false);
-        form.reset({ customer_id: customerId, direction: "add", points: "", note: "" });
+        form.reset({ customer_id: customerId, direction: "add", points: "", note: "" }, { keepFieldsRef: true });
         router.refresh();
       },
       onError: (_e, fieldErrors) => applyFieldErrors(form.setError, fieldErrors),

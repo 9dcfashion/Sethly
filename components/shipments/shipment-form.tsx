@@ -130,7 +130,7 @@ export function ShipmentForm({
         }
         uploads.reset();
         setInvoice(null);
-        form.reset(blankValues(today, null));
+        form.reset(blankValues(today, null), { keepFieldsRef: true });
         window.scrollTo({ top: 0 });
       },
       onError: (_error, fieldErrors) => {

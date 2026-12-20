@@ -27,7 +27,7 @@ export function NewRoleDialog({ roles }: { roles: Array<{ id: string; name: stri
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) form.reset();
+        if (!next) form.reset(undefined, { keepFieldsRef: true });
       }}
     >
       <DialogTrigger asChild>

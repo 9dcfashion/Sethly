@@ -57,7 +57,7 @@ export function VendorForm({ vendor, canManage = true, saveAction, deleteAction 
       success: vendor ? "Vendor saved" : "Vendor added",
       onSuccess: (saved) => {
         if (vendor) {
-          form.reset(form.getValues());
+          form.reset(form.getValues(), { keepFieldsRef: true });
           router.refresh();
         } else {
           router.push(`/app/vendors/${saved.id}`);
