@@ -40,6 +40,8 @@ interface Props {
   initialTarget: string;
   showCost: boolean;
   canCreateIngredient: boolean;
+  /** A shop stock item made or re-packed here (rice pouch, croissant): "Made today" uses it, a sale does not (D08). */
+  madeItem?: boolean;
 }
 
 /** Same lines in any order, quantities compared as numbers ("200" = "200.0"). */
@@ -56,7 +58,7 @@ function sameLines(a: readonly RecipeLine[], b: readonly RecipeLine[]): boolean 
  * every size, with the cost per portion and the food cost % (for people who
  * may see cost prices). Each target is saved on its own.
  */
-export function RecipeEditor({ dishName, hasSizes, targets, recipes, ingredients, initialTarget, showCost, canCreateIngredient }: Props) {
+export function RecipeEditor({ dishName, hasSizes, targets, recipes, ingredients, initialTarget, showCost, canCreateIngredient, madeItem = false }: Props) {
   const router = useRouter();
   const { run, pending } = useAction();
   const main = targets[0];
@@ -170,7 +172,9 @@ export function RecipeEditor({ dishName, hasSizes, targets, recipes, ingredients
             {current.is_main
               ? hasSizes
                 ? "For one portion of any size"
-                : `For one portion of ${dishName}`
+                : madeItem
+                  ? `For one ${dishName}`
+                  : `For one portion of ${dishName}`
               : `For one ${current.label} ${dishName}`}
           </h2>
           {current.price_paise !== null ? (
@@ -220,7 +224,9 @@ export function RecipeEditor({ dishName, hasSizes, targets, recipes, ingredients
           <div className="grid gap-3">
             {lines.length === 0 ? (
               <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
-                No ingredients yet. Add what goes into one portion, like 200 ml milk and 18 g coffee.
+                {madeItem
+                  ? "No ingredients yet. Add what goes into one, like 1 kg loose rice for a 1 kg pouch."
+                  : "No ingredients yet. Add what goes into one portion, like 200 ml milk and 18 g coffee."}
               </p>
             ) : (
               <ul className="grid gap-2" aria-label="Ingredients">
@@ -376,8 +382,10 @@ export function RecipeEditor({ dishName, hasSizes, targets, recipes, ingredients
       </div>
 
       <p className="text-sm text-muted-foreground">
-        Every bill with this dish takes these quantities out of stock at that outlet. Free dishes and add-ons take nothing.
-        {showCost ? (
+        {madeItem
+          ? "Made today takes these quantities out of stock at that outlet when you enter what you made. A sale takes out only the item itself."
+          : "Every bill with this dish takes these quantities out of stock at that outlet. Free dishes and add-ons take nothing."}
+        {showCost && !madeItem ? (
           <>
             {" "}
             See how all dishes do on{" "}
@@ -396,6 +404,7 @@ export function RecipeEditor({ dishName, hasSizes, targets, recipes, ingredients
         onPick={pick}
         canCreate={canCreateIngredient}
         showCost={showCost}
+        madeItem={madeItem}
       />
     </div>
   );

@@ -169,7 +169,9 @@ export default async function ItcSplitPage({ searchParams }: { searchParams: Pro
 
       {s.tracedReversePaise + s.commonReversePaise > 0 ? (
         <p className="mb-4 rounded-xl border bg-muted/40 p-3 text-sm">
-          Café side cost: the {formatINR(s.tracedReversePaise + s.commonReversePaise)} of credit given back is a cost of serving food, not of the shelf.
+          {business.business_type === "retail"
+            ? `The ${formatINR(s.tracedReversePaise + s.commonReversePaise)} of credit given back is a cost of the goods sold at 0 % or thrown away.`
+            : `Café side cost: the ${formatINR(s.tracedReversePaise + s.commonReversePaise)} of credit given back is a cost of serving food, not of the shelf.`}
         </p>
       ) : null}
 

@@ -73,10 +73,24 @@ export function batchPricePaise(batch: Pick<PosBatch, "mrpPaise" | "saleMrpPaise
   return Math.round((mrp * lineFactor) / (batch.unitFactor || 1));
 }
 
+/**
+ * The batch's MRP for `lineFactor` of the product's own unit, to 1/100 of a paisa, like a price kept
+ * exactly (₹30.94 a strip of 15 → ₹2.0627 a tablet). Null when the batch has no MRP.
+ */
+function exactBatchPricePaise(batch: Pick<PosBatch, "mrpPaise" | "saleMrpPaise" | "unitFactor">, lineFactor = 1): number | null {
+  const mrp = batch.saleMrpPaise ?? batch.mrpPaise;
+  if (mrp === null || mrp === undefined) return null;
+  return Math.round((mrp * lineFactor * 100) / (batch.unitFactor || 1)) / 100;
+}
+
 /** What the line is charged: the product's price, but never above the batch's MRP. */
 export function batchLinePrice(listPricePaise: number, batch: Pick<PosBatch, "mrpPaise" | "saleMrpPaise" | "unitFactor">, lineFactor = 1): number {
   const cap = batchPricePaise(batch, lineFactor);
-  return cap === null ? listPricePaise : Math.min(listPricePaise, cap);
+  if (cap === null) return listPricePaise;
+  // An exact price (₹2.0627 a tablet) within the batch's MRP per tablet stays exact, not cut to ₹2.06 (D09).
+  const exact = exactBatchPricePaise(batch, lineFactor);
+  if (exact !== null && listPricePaise <= exact) return listPricePaise;
+  return Math.min(listPricePaise, cap);
 }
 
 export function toLineBatch(batch: PosBatch, today: string, lineFactor = 1, approvalId: string | null = null): LineBatch {
@@ -84,7 +98,8 @@ export function toLineBatch(batch: PosBatch, today: string, lineFactor = 1, appr
     id: batch.id,
     batchNo: batch.batchNo,
     expiry: batch.expiry,
-    mrpPaise: batchPricePaise(batch, lineFactor),
+    // To the 1/100 paisa, so an exact tablet price at the MRP is not shown as "Above MRP".
+    mrpPaise: exactBatchPricePaise(batch, lineFactor),
     remaining: batch.remaining,
     expired: isExpired(batch.expiry, today),
     ...(approvalId ? { approvalId } : {}),

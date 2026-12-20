@@ -197,6 +197,12 @@ export function ProductionForm({ outletId, items: initialItems }: { outletId: st
                     <span>{unit}</span>
                   </label>
                 ) : null}
+                {value && !bad && Number(wasted[item.id] || 0) > 0 ? (
+                  // The number above is the good ones (D29 "146 good, 4 burnt"): say what the ingredients are taken for.
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {value} good on the shelf + {wasted[item.id]} wasted: ingredients for {formatQty(Math.round(Number(madeIncludingWaste(item.id)) * 1000) / 1000)} {unit}
+                  </p>
+                ) : null}
               </li>
             );
           })}

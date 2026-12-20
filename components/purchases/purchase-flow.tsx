@@ -16,7 +16,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { savePurchaseBillAction } from "@/app/app/(shell)/purchases/actions";
 import { addDays, formatDate } from "@/lib/dates";
 import { stateName } from "@/lib/gst";
-import { formatINR, rupeesToPaise } from "@/lib/money";
+import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { liveTotals, resolvePurchaseSupply } from "@/lib/purchases/compute";
 import {
   PURCHASE_STEPS,
@@ -760,6 +760,23 @@ function PurchaseFlow(
             <p className="mx-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
               The paper bill says {formatINR(rupeesToPaise(paperTotal) ?? 0)}, the items add up to {formatINR(totals.totalPaise)}. Check it first if you can.
             </p>
+          ) : paperCheck.kind === "round_off" ? (
+            // Only rounding apart (D27: ₹9,955.14 vs ₹9,955 on the paper): one tap makes what you owe match the supplier's bill.
+            <div className="mx-4 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900" role="status">
+              The paper bill says {formatINR(rupeesToPaise(paperTotal) ?? 0)}, the items add up to {formatINR(totals.totalPaise)}: only rounding.
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-2 h-11 w-full text-base"
+                disabled={saving !== null}
+                onClick={() =>
+                  form.setValue("round_off", paperCheck.roundOffPaise === 0 ? "" : paiseToRupees(paperCheck.roundOffPaise), { shouldDirty: true, shouldValidate: true })
+                }
+              >
+                Match the paper (round off {paperCheck.roundOffPaise < 0 ? "−" : "+"}
+                {formatINR(Math.abs(paperCheck.roundOffPaise))})
+              </Button>
+            </div>
           ) : paperCheck.kind === "empty" ? (
             <p className="px-4 text-sm text-muted-foreground">Tip: type the total on the paper bill first and we check it for you.</p>
           ) : null}

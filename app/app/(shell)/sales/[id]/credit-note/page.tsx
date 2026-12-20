@@ -13,9 +13,11 @@ import { CreditNoteForm, type ReturnLine } from "./credit-note-form";
 
 export const metadata = { title: "Issue credit note" };
 
-export default async function CreditNotePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CreditNotePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ restock?: string | string[] }> }) {
   const ctx = await requirePage("sales.credit_note");
   const { id } = await params;
+  // From a transfer the other outlet did not fully accept (D21): the goods never came back, so nothing goes back into stock.
+  const notReceived = (await searchParams).restock === "0";
   if (!z.uuid().safeParse(id).success) notFound();
 
   const { data: invoiceRow } = await ctx.supabase
@@ -143,7 +145,10 @@ export default async function CreditNotePage({ params }: { params: Promise<{ id:
   return (
     <>
       {header}
-      <CreditNoteForm invoiceId={invoice.id} amountDuePaise={invoice.amount_due_paise} lines={lines} outletId={invoice.outlet_id} invoiceNumber={invoice.invoice_number} roundOff={ctx.business.round_off_enabled} />
+      <CreditNoteForm invoiceId={invoice.id} amountDuePaise={invoice.amount_due_paise} lines={lines} outletId={invoice.outlet_id} invoiceNumber={invoice.invoice_number} roundOff={ctx.business.round_off_enabled}
+        defaultRestock={!notReceived}
+        defaultReason={notReceived ? "Not accepted when the stock transfer arrived" : ""}
+      />
     </>
   );
 }

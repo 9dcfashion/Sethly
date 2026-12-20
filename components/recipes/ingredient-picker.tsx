@@ -23,16 +23,18 @@ interface Props {
   canCreate: boolean;
   /** May see and set purchase prices (products.view_cost). */
   showCost: boolean;
+  /** Recipe of a made shop item: its ingredients go down at "Made today", not at each sale. */
+  madeItem?: boolean;
 }
 
 /** Pick a stock item for a recipe, or add a new one in a few taps. */
-export function IngredientPicker({ open, onOpenChange, ingredients, onPick, canCreate, showCost }: Props) {
+export function IngredientPicker({ open, onOpenChange, ingredients, onPick, canCreate, showCost, madeItem = false }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[85dvh] flex-col gap-3 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add an ingredient</DialogTitle>
-          <DialogDescription>Pick a stock item. Its stock goes down every time this dish is sold.</DialogDescription>
+          <DialogDescription>{madeItem ? "Pick a stock item. Its stock goes down when you enter what you made." : "Pick a stock item. Its stock goes down every time this dish is sold."}</DialogDescription>
         </DialogHeader>
         {open ? <PickerBody ingredients={ingredients} onPick={onPick} canCreate={canCreate} showCost={showCost} /> : null}
       </DialogContent>

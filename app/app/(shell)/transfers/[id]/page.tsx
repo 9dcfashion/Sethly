@@ -114,7 +114,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         {isInvoice && notAccepted.length > 0 && t.sales_invoice_id ? (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
             {t.to_outlet_name} did not accept {notAccepted.map((i) => `${formatQty(i.damaged)} ${i.unit_code} ${i.product_name}`).join(", ")}.{" "}
-            <Link href={`/app/sales/${t.sales_invoice_id}`} className="font-medium underline">
+            <Link href={`/app/sales/${t.sales_invoice_id}/credit-note?restock=0`} className="font-medium underline">
               Make a credit note on bill {detail.invoiceNumber}
             </Link>{" "}
             for it, without putting it back into stock.

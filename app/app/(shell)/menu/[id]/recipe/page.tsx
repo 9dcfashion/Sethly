@@ -56,6 +56,7 @@ export default async function RecipePage({
         initialTarget={param(sp, "size")}
         showCost={showCost}
         canCreateIngredient={ctx.can("products.manage")}
+        madeItem={data.dish.is_menu_item === false}
       />
     </div>
   );

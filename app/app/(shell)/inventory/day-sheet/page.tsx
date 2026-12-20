@@ -51,7 +51,32 @@ export default async function DaySheetPage({ searchParams }: { searchParams: Pro
     .gte("created_at", from)
     .lt("created_at", to)
     .limit(2000);
-  const productIds = [...new Set(((freshRows ?? []) as { product_id: string }[]).map((r) => r.product_id))].slice(0, 300);
+  // Plus what another outlet made that day and sent here (Counter B gets croissants from the bakery, D29).
+  const { data: madeElsewhere } = await ctx.supabase
+    .from("stock_movements")
+    .select("product_id")
+    .eq("business_id", ctx.business.id)
+    .neq("outlet_id", outlet.id)
+    .eq("movement_type", "production")
+    .gte("created_at", from)
+    .lt("created_at", to)
+    .limit(2000);
+  const elsewhereIds = [...new Set(((madeElsewhere ?? []) as { product_id: string }[]).map((r) => r.product_id))].slice(0, 300);
+  const { data: receivedRows } = elsewhereIds.length
+    ? await ctx.supabase
+        .from("stock_movements")
+        .select("product_id")
+        .eq("business_id", ctx.business.id)
+        .eq("outlet_id", outlet.id)
+        .eq("movement_type", "transfer_in")
+        .in("product_id", elsewhereIds)
+        .gte("created_at", from)
+        .lt("created_at", to)
+        .limit(2000)
+    : { data: [] };
+  const productIds = [
+    ...new Set([...((freshRows ?? []) as { product_id: string }[]), ...((receivedRows ?? []) as { product_id: string }[])].map((r) => r.product_id)),
+  ].slice(0, 300);
 
   let rows: ReturnType<typeof buildDaySheet> = [];
   const products = new Map<string, { name: string; unit_code: string }>();
