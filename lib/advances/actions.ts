@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { ActionError, describeDbError, runAction, type ActionResult } from "@/lib/actions";
 import type { AppContext } from "@/lib/auth/context";
@@ -10,13 +11,18 @@ import { postInvoice } from "@/lib/sales/post";
 import { saleInputSchema } from "@/lib/validation/sales";
 import { ilikeTerm } from "@/lib/list";
 import { z } from "zod";
+import { RESTAURANT_SAC } from "@/lib/validation/menu";
 import { billLines, buildBillSale, checkBalance, planBill, type BillLine } from "./bill";
+import { cancellationChargeLine, nothingLeftAfter, shipToKey } from "./sales-order";
 import { describeChanges, type ChangeSnapshot } from "./format";
 import { orderEstimate } from "./money";
-import { loadAdvanceOrder, type AdvanceDetail } from "./queries";
+import { loadAdvanceOrder, loadOrderProgress, loadShipToOptions, sameGstinOutlets, type AdvanceDetail } from "./queries";
 import {
   billAdvanceOrderSchema,
   cancelAdvanceSchema,
+  closeRestSchema,
+  refundAfterFailureSchema,
+  settleLeftSchema,
   productSearchSchema,
   refundAdvanceSchema,
   saveAdvanceOrderSchema,
@@ -159,7 +165,7 @@ export async function saveAdvanceOrderAction(input: unknown): Promise<ActionResu
     }
 
     const customerId = await resolveCustomer(ctx, data);
-    const { data: result, error } = await ctx.supabase.rpc("save_advance_order", {
+    const { data: result, error } = await ctx.supabase.rpc("save_advance_order_v2", {
       p: {
         id: data.id,
         client_uuid: data.client_uuid,
@@ -272,12 +278,60 @@ export interface BilledResult {
   extraRefunded: boolean;
   duplicate: boolean;
   warnings: string[];
+  /** Something is still to be delivered on the order. */
+  orderOpen?: boolean;
+}
+
+/** A stable request id per step of one action, so a retry never repeats a refund. */
+function stepUuid(base: string, step: string): string {
+  const h = createHash("sha256").update(`${base}:${step}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 /**
- * Pickup / delivery: bill the order in full (weight and price as finally made),
- * the advance as the first payment, the balance by the modes given. When the
- * advance is more than the bill, the rest goes back on a refund voucher.
+ * Give back part of an advance. When the first way failed (UPI "account
+ * closed"), the failure is recorded and the money goes back another way, with
+ * a manager's approval for a cashier. Returns the refund voucher numbers.
+ */
+async function giveBack(
+  ctx: AppContext,
+  orderId: string,
+  amountPaise: number,
+  mode: string,
+  failed: { mode: string; reason: string } | null | undefined,
+  approvalId: string | null | undefined,
+  base: string,
+  reason: string,
+): Promise<string[]> {
+  if (failed) {
+    const { data: attempt, error } = await ctx.supabase.rpc("record_advance_refund_failure", {
+      p_order_id: orderId,
+      p: { amount_paise: amountPaise, mode: failed.mode, reason: failed.reason, client_uuid: stepUuid(base, "refund-failed") },
+    });
+    if (error) throw rpcError(error, "The failed refund could not be recorded");
+    const { data, error: e2 } = await ctx.supabase.rpc("refund_advance_after_failure", {
+      p_attempt_id: (attempt as { id: string }).id,
+      p: { mode, approval_id: approvalId ?? null, client_uuid: stepUuid(base, "refund-again") },
+    });
+    if (e2) throw rpcError(e2, "The money could not be given back");
+    return ((data as { vouchers: Array<{ voucher_number: string }> }).vouchers ?? []).map((v) => v.voucher_number);
+  }
+  const { data, error } = await ctx.supabase.rpc("refund_advance", {
+    p_order_id: orderId,
+    p: { amount_paise: amountPaise, mode, reason, client_uuid: stepUuid(base, "refund") },
+  });
+  if (error) throw rpcError(error, "The money could not be given back");
+  return ((data as { vouchers: Array<{ voucher_number: string }> }).vouchers ?? []).map((v) => v.voucher_number);
+}
+
+/**
+ * Pickup / delivery: bill the order (weight and price as finally made), the
+ * advance as the first payment, the balance by the modes given. Wave 2: a part
+ * of the order (the rest stays open), to one of several places (a branch's
+ * GSTIN, another state), at another outlet of the same GSTIN, with an old item
+ * in exchange and/or a cancellation charge kept from the advance. When nothing
+ * is left to deliver and the advance is more than the bill, the rest goes back
+ * on a refund voucher (a failed refund is recorded and paid another way).
  */
 export async function billAdvanceOrderAction(input: unknown): Promise<ActionResult<BilledResult>> {
   return runAction(billAdvanceOrderSchema, input, { perm: "sales.create" }, async (data, ctx) => {
@@ -286,14 +340,26 @@ export async function billAdvanceOrderAction(input: unknown): Promise<ActionResu
     const { order } = detail;
     if (order.status === "cancelled") throw new ActionError("This order is cancelled. There is nothing to bill.");
     if (order.status === "delivered") throw new ActionError(`This order is already billed${detail.invoiceNumber ? ` (${detail.invoiceNumber})` : ""}.`);
-    const outlet = ctx.outlets.find((o) => o.id === order.outlet_id);
+    const outletId = data.outlet_id ?? order.outlet_id;
+    const outlet = ctx.outlets.find((o) => o.id === outletId);
     if (!outlet) throw new ActionError("You do not have access to this outlet");
+    if (outletId !== order.outlet_id && !sameGstinOutlets(ctx, order.outlet_id).some((o) => o.id === outletId)) {
+      throw new ActionError("The advance was taken under another GSTIN. Bill this order at an outlet with the same GSTIN.");
+    }
     if (order.restaurant_order_id && detail.restaurantOrder && ["open", "billed", "pending"].includes(detail.restaurantOrder.status)) {
       throw new ActionError(`This booking is running as table order #${detail.restaurantOrder.order_no}. Take payment there.`);
     }
+    const progress = await loadOrderProgress(ctx, order.id);
+
+    // The lines delivered now: not skipped, and going to the chosen place.
+    const skip = new Set(data.skip_lines);
+    const place = data.ship_to ? shipToKey(data.ship_to.customer_id ?? null, data.ship_to.state ?? null) : null;
+    const items = detail.items.filter(
+      (i) => !skip.has(i.line_no) && (!place || shipToKey(i.ship_to_customer_id ?? null, i.ship_to_state ?? null) === place),
+    );
 
     // Catalog lines carry the product's current GST rate (postInvoice checks it).
-    const productIds = [...new Set([...detail.items.map((i) => i.product_id), ...data.extra.map((e) => e.product_id)].filter((x): x is string => !!x))];
+    const productIds = [...new Set([...items.map((i) => i.product_id), ...data.extra.map((e) => e.product_id)].filter((x): x is string => !!x))];
     const rates = new Map<string, number>();
     if (productIds.length > 0) {
       const { data: products } = await ctx.supabase.from("products").select("id, gst_rate").eq("business_id", ctx.business.id).in("id", productIds);
@@ -308,14 +374,41 @@ export async function billAdvanceOrderAction(input: unknown): Promise<ActionResu
       unit_price_paise: e.unit_price_paise,
       price_includes_tax: e.price_includes_tax,
       gst_rate: e.gst_rate,
+      meta: { sales_order_id: order.id },
     }));
-    const lines = billLines(detail.items, data.lines, extra).map((l) =>
-      l.product_id && rates.has(l.product_id) ? { ...l, gst_rate: rates.get(l.product_id) as number } : l,
-    );
+    const lines = billLines(items, data.lines, extra).map((l, index) => {
+      const withRate = l.product_id && rates.has(l.product_id) ? { ...l, gst_rate: rates.get(l.product_id) as number } : l;
+      return index < items.length ? { ...withRate, meta: { sales_order_id: order.id, sales_order_line_id: items[index].id } } : withRate;
+    });
+    if (data.charge) {
+      if (data.charge.amount_paise > detail.money.availablePaise) {
+        throw new ActionError(`The charge is more than the advance left (${formatINR(detail.money.availablePaise)}).`);
+      }
+      if (!ctx.can("approvals.grant") && !data.charge.approval_id) throw new ActionError("A manager has to approve the cancellation charge.");
+      lines.push(cancellationChargeLine(order, detail.items, data.charge.amount_paise, data.charge.approval_id ?? null, RESTAURANT_SAC));
+    }
+    if (lines.length === 0) throw new ActionError("Nothing to bill. Pick at least one line.");
+
+    // Who the bill is for: the order's customer, or the branch this delivery goes to.
+    let party = order;
+    if (data.ship_to?.customer_id && data.ship_to.customer_id !== order.customer_id) {
+      const { data: c } = await ctx.supabase
+        .from("customers")
+        .select("id, name, phone, gstin, address_line1")
+        .eq("business_id", ctx.business.id)
+        .eq("id", data.ship_to.customer_id)
+        .maybeSingle<{ id: string; name: string; phone: string | null; gstin: string | null; address_line1: string | null }>();
+      if (!c) throw new ActionError("The customer this delivery goes to was not found");
+      party = { ...order, customer_id: c.id, customer_name: c.name, customer_phone: c.phone, customer_gstin: c.gstin, customer_address: c.address_line1 };
+    }
+    const deliveryState = order.supply_kind === "goods" ? (data.ship_to?.state ?? null) : null;
 
     let plan;
     try {
-      plan = planBill({ business: ctx.business, outlet }, order, lines, detail.money.availablePaise);
+      plan = planBill({ business: ctx.business, outlet }, party, lines, detail.money.availablePaise, {
+        deliveryStateCode: deliveryState,
+        exchangePaise: data.exchange?.amount_paise ?? 0,
+      });
     } catch (error) {
       if (error instanceof GstEngineError) {
         const where = error.lineIndex !== undefined ? `Line ${error.lineIndex + 1}: ` : "";
@@ -328,19 +421,22 @@ export async function billAdvanceOrderAction(input: unknown): Promise<ActionResu
     }
     const balanceProblem = checkBalance(plan.balancePaise, data.payments);
     if (balanceProblem) throw new ActionError(balanceProblem);
-    if (data.payments.some((p) => p.mode === "credit") && !order.customer_id) {
+    if (data.payments.some((p) => p.mode === "credit") && !party.customer_id) {
       throw new ActionError("Save the customer's mobile number on the order to put the balance on credit");
     }
     if (plan.advancePaise > 0 && !detail.firstReceipt) throw new ActionError("The advance receipt was not found. Reload and try again.");
 
     const sale = buildBillSale({
       plan,
-      order,
+      order: party,
       lines,
       clientUuid: data.client_uuid,
       advanceReference: detail.firstReceipt?.voucher_number ?? null,
       balancePayments: data.payments.map((p) => ({ mode: p.mode, amount_paise: p.amount_paise, reference: p.reference })),
       notifyWhatsapp: data.notify_whatsapp,
+      outletId,
+      deliveryStateCode: deliveryState,
+      exchange: data.exchange ? { amountPaise: data.exchange.amount_paise, description: data.exchange.description, hsnCode: data.exchange.hsn_code } : null,
     });
     const parsed = saleInputSchema.safeParse(sale);
     if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? "Please check the bill");
@@ -349,15 +445,28 @@ export async function billAdvanceOrderAction(input: unknown): Promise<ActionResu
     if (!posted.ok) throw new ActionError(posted.message);
 
     const warnings = posted.warnings.map((w) => w.message);
+    // Is anything left to deliver after this bill?
+    const billed = new Map(items.map((i, index) => [i.line_no, Number(lines[index].quantity)]));
+    const finished = !progress || nothingLeftAfter(progress.lines, billed);
+    if (data.close_rest && !finished && !posted.duplicate) {
+      const { error } = await ctx.supabase.rpc("close_advance_order_rest", { p_order_id: order.id, p_reason: "Nothing more will be delivered" });
+      if (error) warnings.push(`The bill is saved, but the rest of the order is still open: ${describeDbError(error)}`);
+    }
+    const orderDone = finished || data.close_rest;
+
     let extraRefunded = false;
     if (plan.extraPaise > 0 && !posted.duplicate) {
-      if (data.refund_extra_mode && ctx.can("sales.credit_note")) {
-        const { error } = await ctx.supabase.rpc("refund_advance", {
-          p_order_id: order.id,
-          p: { amount_paise: plan.extraPaise, mode: data.refund_extra_mode, reason: "Advance more than the bill", client_uuid: data.client_uuid },
-        });
-        if (error) warnings.push(`The bill is saved, but the extra ${formatINR(plan.extraPaise)} could not be refunded: ${describeDbError(error)}`);
-        else extraRefunded = true;
+      if (!orderDone) {
+        warnings.push(`${formatINR(plan.extraPaise)} of the advance stays on the order for the rest of the delivery.`);
+      } else if (data.refund_later) {
+        warnings.push(`${formatINR(plan.extraPaise)} of the advance is left. Give it back from the order.`);
+      } else if (data.refund_extra_mode && ctx.can("sales.credit_note")) {
+        try {
+          await giveBack(ctx, order.id, plan.extraPaise, data.refund_extra_mode, data.refund_failed, data.refund_approval_id, data.client_uuid, "Advance more than the bill");
+          extraRefunded = true;
+        } catch (error) {
+          warnings.push(`The bill is saved, but the extra ${formatINR(plan.extraPaise)} could not be given back: ${error instanceof ActionError ? error.message : "try again from the order"}`);
+        }
       } else {
         warnings.push(`${formatINR(plan.extraPaise)} of the advance is left. ${ctx.can("sales.credit_note") ? "Refund it from the order." : "Ask a manager to refund it from the order."}`);
       }
@@ -377,7 +486,121 @@ export async function billAdvanceOrderAction(input: unknown): Promise<ActionResu
       extraRefunded,
       duplicate: posted.duplicate,
       warnings,
+      orderOpen: !orderDone,
     };
+  });
+}
+
+export interface SettleLeftResult {
+  invoiceNumber: string | null;
+  invoiceId: string | null;
+  chargePaise: number;
+  refundedPaise: number;
+  vouchers: string[];
+  warnings: string[];
+}
+
+/**
+ * What is left of an advance (the booking is cancelled, or the table bill was
+ * smaller): keep part as a cancellation charge (a tax invoice paid by the
+ * advance, taxed like the supply; a cashier needs a manager's approval) and
+ * give the rest back (a failed refund is recorded and paid another way).
+ */
+export async function settleAdvanceLeftAction(input: unknown): Promise<ActionResult<SettleLeftResult>> {
+  return runAction(settleLeftSchema, input, { perm: "sales.create" }, async (data, ctx) => {
+    const detail = await loadAdvanceOrder(ctx, data.order_id);
+    if (!detail) throw new ActionError("This order was not found. Go back and open it again.");
+    const { order } = detail;
+    if (order.status === "cancelled") throw new ActionError("This order is cancelled.");
+    if (detail.restaurantOrder && ["open", "billed", "pending"].includes(detail.restaurantOrder.status)) {
+      throw new ActionError(`Take the payment on table order #${detail.restaurantOrder.order_no} first.`);
+    }
+    const available = detail.money.availablePaise;
+    if (data.charge_paise + data.refund_paise > available) throw new ActionError(`Only ${formatINR(available)} of the advance is left.`);
+    if (data.refund_paise > 0 && !ctx.can("sales.credit_note")) throw new ActionError("Only a manager can give money back. Ask a manager.");
+    const outlet = ctx.outlets.find((o) => o.id === order.outlet_id);
+    if (!outlet) throw new ActionError("You do not have access to this outlet");
+    const warnings: string[] = [];
+    let invoice: { id: string; number: string } | null = null;
+
+    if (data.charge_paise > 0) {
+      if (!ctx.can("approvals.grant") && !data.approval_id) throw new ActionError("A manager has to approve the cancellation charge.");
+      const line = cancellationChargeLine(order, detail.items, data.charge_paise, data.approval_id ?? null, RESTAURANT_SAC);
+      let plan;
+      try {
+        plan = planBill({ business: ctx.business, outlet }, order, [line], available);
+      } catch (error) {
+        throw new ActionError(error instanceof Error ? error.message : "Check the charge");
+      }
+      if (plan.balancePaise > 0) throw new ActionError("Enter the charge in whole rupees.");
+      const sale = buildBillSale({
+        plan,
+        order,
+        lines: [line],
+        clientUuid: data.client_uuid,
+        advanceReference: detail.firstReceipt?.voucher_number ?? null,
+        balancePayments: [],
+        notifyWhatsapp: false,
+      });
+      const parsed = saleInputSchema.safeParse({ ...sale, notes: `${sale.notes} · cancellation charge${data.reason ? `: ${data.reason}` : ""}`.slice(0, 500) });
+      if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? "Please check the charge");
+      const posted = await postInvoice(ctx, parsed.data, "pos_online");
+      if (!posted.ok) throw new ActionError(posted.message);
+      invoice = { id: posted.invoiceId, number: posted.invoiceNumber };
+      warnings.push(...posted.warnings.map((w) => w.message));
+    }
+
+    let vouchers: string[] = [];
+    if (data.refund_paise > 0 && data.refund_mode) {
+      try {
+        vouchers = await giveBack(
+          ctx,
+          order.id,
+          data.refund_paise,
+          data.refund_mode,
+          data.refund_failed,
+          data.refund_approval_id,
+          data.client_uuid,
+          data.reason ?? "Rest of the advance given back",
+        );
+      } catch (error) {
+        if (!invoice) throw error;
+        warnings.push(`The charge is billed, but the money could not be given back: ${error instanceof ActionError ? error.message : "try again"}`);
+      }
+    }
+    revalidate(order.id);
+    revalidatePath("/app/sales");
+    return {
+      invoiceNumber: invoice?.number ?? null,
+      invoiceId: invoice?.id ?? null,
+      chargePaise: data.charge_paise,
+      refundedPaise: vouchers.length ? data.refund_paise : 0,
+      vouchers,
+      warnings,
+    };
+  });
+}
+
+/** A refund that failed earlier, given back another way now (cashier: with a manager's approval). */
+export async function refundAfterFailureAction(input: unknown): Promise<ActionResult<{ vouchers: string[] }>> {
+  return runAction(refundAfterFailureSchema, input, { perm: "sales.credit_note" }, async (data, ctx) => {
+    const { data: result, error } = await ctx.supabase.rpc("refund_advance_after_failure", {
+      p_attempt_id: data.attempt_id,
+      p: { mode: data.mode, reference: data.reference, approval_id: data.approval_id ?? null, client_uuid: data.client_uuid },
+    });
+    if (error) throw rpcError(error, "Could not give the money back. Please try again.");
+    revalidate(data.order_id);
+    return { vouchers: ((result as { vouchers: Array<{ voucher_number: string }> }).vouchers ?? []).map((v) => v.voucher_number) };
+  });
+}
+
+/** Nothing more will be delivered: the order counts as billed with what went. */
+export async function closeOrderRestAction(input: unknown): Promise<ActionResult<undefined>> {
+  return runAction(closeRestSchema, input, { perm: "sales.create" }, async (data, ctx) => {
+    const { error } = await ctx.supabase.rpc("close_advance_order_rest", { p_order_id: data.order_id, p_reason: data.reason });
+    if (error) throw rpcError(error, "Could not close the order. Please try again.");
+    revalidate(data.order_id);
+    return undefined;
   });
 }
 
@@ -414,17 +637,25 @@ const lookupSchema = z.object({
 });
 
 /** A saved customer's name (and company details) from their mobile number, to fill the order form. */
-export async function lookupAdvanceCustomerAction(
-  input: unknown,
-): Promise<ActionResult<{ name: string; gstin: string | null; address: string | null } | null>> {
+export async function lookupAdvanceCustomerAction(input: unknown): Promise<
+  ActionResult<{
+    name: string;
+    gstin: string | null;
+    address: string | null;
+    /** The customer's group (head office + branches), for "Goes to" on each line. */
+    group?: Array<{ id: string; name: string; gstin: string | null; state_code: string | null }>;
+  } | null>
+> {
   return runAction(lookupSchema, input, { perm: ["sales.create", "orders.take"] }, async ({ phone }, ctx) => {
     if (!phone) return null;
     const { data } = await ctx.supabase
       .from("customers")
-      .select("name, gstin, address_line1")
+      .select("id, name, gstin, address_line1")
       .eq("business_id", ctx.business.id)
       .eq("phone", phone)
-      .maybeSingle<{ name: string; gstin: string | null; address_line1: string | null }>();
-    return data ? { name: data.name, gstin: data.gstin, address: data.address_line1 } : null;
+      .maybeSingle<{ id: string; name: string; gstin: string | null; address_line1: string | null }>();
+    if (!data) return null;
+    const group = await loadShipToOptions(ctx, data.id);
+    return { name: data.name, gstin: data.gstin, address: data.address_line1, group };
   });
 }

@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { istDateString, formatDate } from "@/lib/dates";
 import { khataSummaryAction, receivePaymentAction } from "@/lib/khata/actions";
 import { previewSettlement, type SettleLine, type SettlePick } from "@/lib/khata/logic";
-import { RECEIPT_MODES, RECEIPT_MODE_LABELS, type KhataSummary, type OpenItem, type ReceiptMode, type ReceivePaymentResult } from "@/lib/khata/types";
+import { RECEIPT_MODES, RECEIPT_MODE_LABELS, type GroupOpenItem, type KhataSummary, type OpenItem, type ReceiptMode, type ReceivePaymentResult } from "@/lib/khata/types";
 import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { newClientUuid } from "@/lib/pos/uuid";
 import { useAction } from "@/lib/use-action";
@@ -43,7 +43,9 @@ const REFERENCE_HINT: Partial<Record<ReceiptMode, string>> = {
 };
 
 function itemTitle(item: OpenItem): string {
-  return item.kind === "invoice" ? `Bill ${item.label}` : item.label;
+  const base = item.kind === "invoice" ? `Bill ${item.label}` : item.label;
+  const member = (item as Partial<GroupOpenItem>).customer_name;
+  return member ? `${base} · ${member}` : base;
 }
 
 /**
@@ -87,6 +89,7 @@ function ReceiveForm({
   const [choosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [groupOn, setGroupOn] = useState<boolean | null>(null);
   const [done, setDone] = useState<{ result: ReceivePaymentResult; lines: SettleLine[]; amountPaise: number; mode: ReceiptMode; date: string } | null>(null);
   const clientUuid = useRef(newClientUuid());
   const today = istDateString();
@@ -108,11 +111,17 @@ function ReceiveForm({
   }, [customerId, given]);
 
   const items = useMemo(() => summary?.open_items ?? [], [summary]);
+  const groupItems = useMemo(() => summary?.group_open_items ?? [], [summary]);
+  const group = summary?.group ?? null;
+  // A head office usually pays for its branches: settle the group's bills after its own.
+  const settleGroup = groupItems.length > 0 && (groupOn ?? group?.head_customer_id === customerId);
   const balance = summary ? Number(summary.balance_paise) : null;
   const amountPaise = amount.trim() === "" ? 0 : rupeesToPaise(amount);
   const amountValid = amountPaise !== null && amountPaise > 0;
-  const picks: SettlePick[] = picked.map((id) => ({ kind: items.find((i) => i.id === id)?.kind ?? "invoice", id }));
-  const preview = previewSettlement(items, amountValid ? amountPaise! : 0, choosing ? picks : []);
+  const cheque = mode === "cheque";
+  const choosable = [...items, ...groupItems];
+  const picks: SettlePick[] = picked.map((id) => ({ kind: choosable.find((i) => i.id === id)?.kind ?? "invoice", id }));
+  const preview = previewSettlement(items, amountValid ? amountPaise! : 0, choosing ? picks : [], { groupItems, group: settleGroup });
 
   function togglePick(id: string) {
     setPicked((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
@@ -139,6 +148,8 @@ function ReceiveForm({
           note,
           client_uuid: clientUuid.current,
           picks: choosing && picks.length ? picks : undefined,
+          cheque_pending: cheque ? true : undefined,
+          group: settleGroup ? true : undefined,
         }),
       {
         silentError: true,
@@ -159,14 +170,21 @@ function ReceiveForm({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CheckCircle2 className="size-5 text-emerald-600" aria-hidden />
-            {formatINR(done.amountPaise)} received
+            {result.chequePending ? `Cheque ${formatINR(done.amountPaise)} saved` : `${formatINR(done.amountPaise)} received`}
           </DialogTitle>
           <DialogDescription>
             Receipt <span className="tabular font-medium text-foreground">{result.receiptNumber}</span> from {customerName}
             {result.duplicate ? " (already saved earlier)" : ""}.
           </DialogDescription>
         </DialogHeader>
-        <SettledList lines={done.lines} advancePaise={result.advancePaise} />
+        {result.chequePending ? (
+          <p className="rounded-lg bg-muted/60 px-3 py-2.5 text-sm">
+            Not cleared yet, so nothing is settled and the credit limit still counts the full khata. When the bank credits it, tap <strong>Cleared</strong> on
+            the customer&apos;s khata; if it comes back, tap <strong>Returned</strong>.
+          </p>
+        ) : (
+          <SettledList lines={done.lines} advancePaise={result.advancePaise} />
+        )}
         <p className={cn("rounded-lg px-3 py-2.5 text-base font-semibold", result.balanceAfterPaise > 0 ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900")}>
           {result.balanceAfterPaise > 0
             ? `Still owes ${formatINR(result.balanceAfterPaise)}`
@@ -185,8 +203,9 @@ function ReceiveForm({
               date: done.date,
               amountPaise: done.amountPaise,
               mode: done.mode,
-              settled: done.lines.map((l) => ({ label: l.item.kind === "invoice" ? l.item.label : itemTitle(l.item), amountPaise: l.amountPaise })),
+              settled: result.chequePending ? [] : done.lines.map((l) => ({ label: l.item.kind === "invoice" ? l.item.label : itemTitle(l.item), amountPaise: l.amountPaise })),
               balanceAfterPaise: result.balanceAfterPaise,
+              chequePending: result.chequePending,
             }}
           />
           <Button asChild variant="outline" className="self-center">
@@ -271,6 +290,11 @@ function ReceiveForm({
             onChange={(e) => setReference(e.target.value)}
           />
         ) : null}
+        {cheque ? (
+          <p className="-mt-2 text-sm text-muted-foreground">
+            A cheque is shown on the khata but counted only when it clears. It then settles the bills below.
+          </p>
+        ) : null}
 
         {loadError ? (
           <p className="flex items-start gap-2 text-sm text-amber-800">
@@ -280,7 +304,7 @@ function ReceiveForm({
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" aria-hidden /> Loading the khata…
           </p>
-        ) : items.length === 0 ? (
+        ) : items.length === 0 && groupItems.length === 0 ? (
           <p className="rounded-lg bg-muted/60 px-3 py-2.5 text-sm">Nothing is due. The money stays as an advance and the next khata bill uses it.</p>
         ) : (
           <section aria-label="What this payment settles" className="grid gap-2">
@@ -299,9 +323,15 @@ function ReceiveForm({
                 {choosing ? "Oldest first" : "Choose bills"}
               </Button>
             </div>
+            {groupItems.length > 0 && group ? (
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={settleGroup} onCheckedChange={(v) => setGroupOn(v === true)} />
+                Then settle the bills of {group.name} ({groupItems.length} unpaid at other members)
+              </label>
+            ) : null}
             {choosing ? (
               <ul className="grid max-h-56 gap-1 overflow-y-auto rounded-lg border p-1">
-                {items.map((item) => {
+                {choosable.map((item) => {
                   const line = preview.lines.find((l) => l.item.id === item.id);
                   return (
                     <li key={item.id}>
@@ -311,6 +341,7 @@ function ReceiveForm({
                           <span className="block truncate text-sm font-medium">{itemTitle(item)}</span>
                           <span className="tabular block text-xs text-muted-foreground">
                             {formatDate(item.date)} · {formatINR(item.due_paise)} due
+                            {(item.disputed_paise ?? 0) > 0 ? ` · ${formatINR(item.disputed_paise ?? 0)} disputed` : ""}
                           </span>
                         </span>
                         {line ? <span className="tabular text-sm font-medium text-emerald-700">{formatINR(line.amountPaise)}</span> : null}
@@ -321,11 +352,11 @@ function ReceiveForm({
               </ul>
             ) : amountValid ? (
               <SettledList lines={preview.lines} advancePaise={preview.advancePaise} />
-            ) : (
+            ) : items.length > 0 ? (
               <p className="text-sm text-muted-foreground">
                 {items.length} unpaid {items.length === 1 ? "item" : "items"}, oldest {formatDate(items[0].date)}.
               </p>
-            )}
+            ) : null}
             {amountValid ? (
               <p className="tabular text-sm">
                 Still due after this: <span className="font-semibold">{formatINR(preview.dueAfterPaise)}</span>
@@ -373,7 +404,7 @@ function ReceiveForm({
       ) : null}
       <Button type="submit" variant="brand" size="lg" className="h-12 w-full text-base" disabled={pending} aria-busy={pending}>
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-        {pending ? "Saving…" : amountValid ? `Save ${formatINR(amountPaise!)} ${RECEIPT_MODE_LABELS[mode]}` : "Save payment"}
+        {pending ? "Saving…" : amountValid ? (cheque ? `Save cheque ${formatINR(amountPaise!)}` : `Save ${formatINR(amountPaise!)} ${RECEIPT_MODE_LABELS[mode]}`) : "Save payment"}
       </Button>
     </form>
   );

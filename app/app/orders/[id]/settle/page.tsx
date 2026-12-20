@@ -79,7 +79,7 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
       invoices={invoices}
       foodTypes={foodTypes}
       guest={guest}
-      advance={advance ? { voucherNumber: advance.voucherNumber, availablePaise: advance.availablePaise, bookingNo: advance.bookingNo } : null}
+      advance={advance ? { voucherNumber: advance.voucherNumber, availablePaise: advance.availablePaise, bookingNo: advance.bookingNo, bookingId: advance.bookingId } : null}
       settings={{
         businessName: business.trade_name || business.legal_name,
         upiId: business.upi_id,

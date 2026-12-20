@@ -3,15 +3,19 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, MessageCircle, Plus, Printer, Trash2 } from "lucide-react";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { MoneyInput } from "@/components/shared/field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { billAdvanceOrderAction, type BilledResult } from "@/lib/advances/actions";
 import { billLines, planBill, type BillContext, type BillLine } from "@/lib/advances/bill";
 import { MONEY_MODE_LABELS, MONEY_MODES, unitWord } from "@/lib/advances/format";
-import { lineAmount } from "@/lib/advances/money";
-import type { AdvanceItemRow, MoneyMode, SupplyKind } from "@/lib/advances/types";
+import { lineAmount, percentOfAdvance } from "@/lib/advances/money";
+import { cancellationChargeLine, nothingLeftAfter, quantityToBill, shipToGroups, shipToKey, type LineLeft } from "@/lib/advances/sales-order";
+import type { AdvanceItemRow, AdvanceKind, MoneyMode, SupplyKind } from "@/lib/advances/types";
+import { stateName } from "@/lib/gst";
 import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { billLink, billShareText, whatsappUrl } from "@/lib/pos/share";
 import { newClientUuid } from "@/lib/pos/uuid";
@@ -36,11 +40,14 @@ interface ExtraLine {
 }
 
 const rupees = (paise: number) => paiseToRupees(paise).replace(/\.00$/, "");
+const SKIP = (q: string) => q.trim() === "" || Number(q) === 0;
 
 /**
- * Pickup or delivery, one screen: the order's lines with the weight and price
- * as finally made, the advance taken off, the balance and how it is paid.
- * C18: 1.6 kg at ₹1,600 = ₹2,560 − advance ₹1,000 → collect ₹1,560.
+ * Pickup, delivery or "settle the booking", one screen: the order's lines with
+ * the weight and price as finally made (or only what goes now: the rest stays
+ * on the order), the advance taken off, the balance and how it is paid. Also:
+ * bill at another outlet, an old item in exchange, a cancellation charge kept
+ * from the advance (manager PIN), and a refund that failed paid another way.
  */
 export function AdvanceBillForm({
   order,
@@ -50,11 +57,27 @@ export function AdvanceBillForm({
   voucherNumber,
   canCredit,
   canRefund,
+  canApprove = false,
   defaultGstRate,
   defaultHsn = null,
   businessName,
+  left = [],
+  outlets = [],
+  shipToCustomers = {},
+  allowExchange = false,
 }: {
-  order: { id: string; order_no: number; customer_phone: string | null; customer_gstin: string | null; supply_kind: SupplyKind; fulfilment: string };
+  order: {
+    id: string;
+    order_no: number;
+    kind?: AdvanceKind;
+    customer_phone: string | null;
+    customer_gstin: string | null;
+    customer_id?: string | null;
+    supply_kind: SupplyKind;
+    service_gst_rate?: number;
+    fulfilment: string;
+    outlet_id?: string;
+  };
   items: AdvanceItemRow[];
   billCtx: BillContext;
   availablePaise: number;
@@ -62,33 +85,69 @@ export function AdvanceBillForm({
   /** The order has a saved customer, so the balance may go on credit (khata). */
   canCredit: boolean;
   canRefund: boolean;
+  /** May approve a cancellation charge / another refund way without asking a manager. */
+  canApprove?: boolean;
   defaultGstRate: number;
   /** HSN/SAC for lines added at billing (delivery, decoration): part of the same supply, so the first line's code. */
   defaultHsn?: string | null;
   businessName: string;
+  /** What is left to deliver per line (deliveries in parts). */
+  left?: LineLeft[];
+  /** Outlets of the same GSTIN this user may bill at (state code for the tax). */
+  outlets?: Array<{ id: string; name: string; gstin: string | null; state_code: string }>;
+  /** Customers a line can go to (group members): name and GSTIN. */
+  shipToCustomers?: Record<string, { name: string; gstin: string | null }>;
+  /** Show "Old item in exchange" (goods). */
+  allowExchange?: boolean;
 }) {
   const { run, pending } = useAction();
+  const approval = useApproval();
+  const groups = shipToGroups(left);
+  const [place, setPlace] = useState<string | null>(groups.length > 1 ? groups[0].key : (groups[0]?.key ?? null));
+  const [outletId, setOutletId] = useState(order.outlet_id ?? outlets[0]?.id ?? "");
   const [lines, setLines] = useState<EditLine[]>(() =>
     items.map((i) => ({
       line_no: i.line_no,
       description: i.description,
       note: i.note,
       unit_code: i.unit_code,
-      quantity: String(Number(i.quantity)),
+      quantity: quantityToBill(i, left),
       price: rupees(Number(i.unit_price_paise)),
     })),
   );
   const [extra, setExtra] = useState<ExtraLine[]>(() =>
-    order.fulfilment === "delivery" ? [{ key: newClientUuid(), description: "Home delivery", price: "" }] : [],
+    order.fulfilment === "delivery"
+      ? [{ key: newClientUuid(), description: "Home delivery", price: "" }]
+      : items.length === 0
+        ? [{ key: newClientUuid(), description: order.kind === "booking" ? "Food and drinks (à la carte)" : "", price: "" }]
+        : [],
   );
   const [mode, setMode] = useState<BalanceMode>("upi");
   const [reference, setReference] = useState("");
   const [refundMode, setRefundMode] = useState<MoneyMode>("cash");
+  const [refundFailed, setRefundFailed] = useState<{ mode: MoneyMode; reason: string } | null>(null);
+  const [refundLater, setRefundLater] = useState(false);
+  const [chargeOn, setChargeOn] = useState(false);
+  const [charge, setCharge] = useState("");
+  const [exchangeOn, setExchangeOn] = useState(false);
+  const [exchangeText, setExchangeText] = useState("");
+  const [exchangeValue, setExchangeValue] = useState("");
+  const [restLaterChoice, setRestLaterChoice] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<BilledResult | null>(null);
   const request = useRef<string | null>(null);
+  const granted = useRef<{ charge?: { id: string; amount: number }; refund?: string }>({});
 
-  const edits = lines.map((l) => ({ line_no: l.line_no, quantity: l.quantity.trim(), unit_price_paise: rupeesToPaise(l.price) ?? 0 }));
+  const group = groups.find((g) => g.key === place) ?? null;
+  const inPlace = (i: AdvanceItemRow) => !group || shipToKey(i.ship_to_customer_id ?? null, i.ship_to_state ?? null) === group.key;
+  const visible = lines.filter((l) => {
+    const item = items.find((i) => i.line_no === l.line_no);
+    return item ? inPlace(item) : true;
+  });
+  const billedLines = visible.filter((l) => !SKIP(l.quantity));
+  const skipLines = lines.filter((l) => !billedLines.includes(l)).map((l) => l.line_no);
+  const edits = billedLines.map((l) => ({ line_no: l.line_no, quantity: l.quantity.trim(), unit_price_paise: rupeesToPaise(l.price) ?? 0 }));
+  const billedItems = items.filter((i) => billedLines.some((l) => l.line_no === i.line_no));
   const extraLines: BillLine[] = extra
     .filter((e) => e.description.trim() && (rupeesToPaise(e.price) ?? 0) > 0)
     .map((e) => ({
@@ -101,32 +160,127 @@ export function AdvanceBillForm({
       price_includes_tax: true,
       gst_rate: defaultGstRate,
     }));
+  const chargePaise = chargeOn ? (rupeesToPaise(charge) ?? 0) : 0;
+  const exchangePaise = exchangeOn ? (rupeesToPaise(exchangeValue) ?? 0) : 0;
+  const chargeLine =
+    chargePaise > 0
+      ? cancellationChargeLine(
+          { id: order.id, kind: order.kind ?? "preorder", supply_kind: order.supply_kind, service_gst_rate: order.service_gst_rate ?? 0 },
+          items,
+          chargePaise,
+          null,
+          "996331",
+        )
+      : null;
+
+  const shipCustomer = group?.customerId ? (shipToCustomers[group.customerId] ?? null) : null;
+  const party = { supply_kind: order.supply_kind, customer_gstin: shipCustomer ? shipCustomer.gstin : order.customer_gstin };
+  const outlet = outlets.find((o) => o.id === outletId);
+  const ctxForPlan: BillContext = outlet ? { ...billCtx, outlet: { gstin: outlet.gstin, state_code: outlet.state_code } } : billCtx;
+  const billed = new Map(billedLines.map((l) => [l.line_no, Number(l.quantity)]));
+  const finished = left.length === 0 || nothingLeftAfter(left, billed);
+  // Less than ordered: the rest comes later (bags, boxes, a line marked "Not now", another place),
+  // or that was all of it (a cake that came out lighter). Weight lines default to "that was all".
+  const shortWeightOnly =
+    groups.length <= 1 &&
+    billedLines.length === visible.length &&
+    billedLines.every((l) => {
+      const ll = left.find((x) => x.line_no === l.line_no);
+      return !ll || Number(l.quantity) >= ll.remaining || ["KGS", "GMS", "LTR", "MLT"].includes(l.unit_code);
+    });
+  // A booking or a service is never delivered in parts by default (12 of 40 plates is the final bill).
+  const partsByDefault = order.kind !== "booking" && order.supply_kind === "goods" && !shortWeightOnly;
+  const restLater = !finished && (restLaterChoice ?? partsByDefault);
+  const closeRest = !finished && !restLater;
+  const orderDone = finished || closeRest;
 
   let plan: ReturnType<typeof planBill> | null = null;
   let planError: string | null = null;
   try {
-    plan = planBill(billCtx, order, billLines(items, edits, extraLines), availablePaise);
+    plan = planBill(ctxForPlan, party, [...billLines(billedItems, edits, extraLines), ...(chargeLine ? [chargeLine] : [])], availablePaise, {
+      deliveryStateCode: order.supply_kind === "goods" ? (group?.state ?? null) : null,
+      exchangePaise,
+    });
   } catch (e) {
     planError = e instanceof Error ? e.message : "Check the weights and prices";
   }
+  const refundNow = !!plan && plan.extraPaise > 0 && orderDone && canRefund && !refundLater;
 
-  function submit(e: React.FormEvent<HTMLFormElement>) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!plan) return setError(planError ?? "Check the weights and prices");
+    if (chargePaise > availablePaise) return setError(`The charge can be at most the advance (${formatINR(availablePaise)})`);
+    if (exchangeOn && (!exchangeText.trim() || exchangePaise <= 0)) return setError("Describe the old item and its value");
+    if (refundNow && refundFailed && refundFailed.mode === refundMode) return setError("Pick another way to give it back");
+    if (refundNow && refundFailed && refundFailed.reason.trim().length < 3) return setError("Say why the refund failed");
     setError(null);
     request.current ??= newClientUuid();
+    const ticket = request.current;
+    const outletForApproval = outletId || order.outlet_id || "";
+
+    let chargeApproval: string | null = null;
+    if (chargePaise > 0 && !canApprove) {
+      const had = granted.current.charge;
+      if (had && had.amount >= chargePaise) chargeApproval = had.id;
+      else {
+        const ok = await approval.request("other", {
+          outletId: outletForApproval,
+          amountPaise: chargePaise,
+          reason: `Cancellation charge on ${order.kind === "booking" ? "booking" : "order"} #${order.order_no}`,
+          documentType: "cart",
+          documentRef: ticket,
+          documentLabel: `${order.kind === "booking" ? "Booking" : "Order"} #${order.order_no}`,
+          summary: `Keep ${formatINR(chargePaise)} of the advance as a cancellation charge (billed with GST).`,
+        });
+        if (!ok) return;
+        granted.current.charge = { id: ok.id, amount: chargePaise };
+        chargeApproval = ok.id;
+      }
+    }
+    let refundApproval: string | null = null;
+    if (refundNow && refundFailed && !canApprove) {
+      refundApproval = granted.current.refund ?? null;
+      if (!refundApproval) {
+        const ok = await approval.request("payment_mode", {
+          outletId: outletForApproval,
+          amountPaise: plan.extraPaise,
+          reason: `${MONEY_MODE_LABELS[refundFailed.mode]} refund failed: ${refundFailed.reason}`,
+          documentType: "cart",
+          documentRef: ticket,
+          summary: `Give back ${formatINR(plan.extraPaise)} by ${MONEY_MODE_LABELS[refundMode]} instead of ${MONEY_MODE_LABELS[refundFailed.mode]}.`,
+        });
+        if (!ok) return;
+        granted.current.refund = ok.id;
+        refundApproval = ok.id;
+      }
+    }
+
     const balance = plan.balancePaise;
+    const total = plan.totals.totalPaise;
+    const extraNow = plan.extraPaise;
     run(
       () =>
         billAdvanceOrderAction({
           order_id: order.id,
-          client_uuid: request.current,
+          client_uuid: ticket,
           lines: edits,
-          extra: extraLines.map((l) => ({ ...l })),
-          expected_total_paise: plan.totals.totalPaise,
+          extra: extraLines.map(({ meta: _meta, ...l }) => {
+            void _meta;
+            return { ...l };
+          }),
+          expected_total_paise: total,
           payments: balance > 0 ? [{ mode, amount_paise: balance, reference: reference || null }] : [],
-          refund_extra_mode: plan.extraPaise > 0 && canRefund ? refundMode : null,
+          refund_extra_mode: extraNow > 0 && canRefund ? refundMode : null,
           notify_whatsapp: false,
+          outlet_id: outletId && outletId !== order.outlet_id ? outletId : undefined,
+          skip_lines: skipLines,
+          ship_to: group && (group.customerId || group.state) ? { customer_id: group.customerId, state: group.state } : null,
+          charge: chargePaise > 0 ? { amount_paise: chargePaise, approval_id: chargeApproval } : null,
+          exchange: exchangeOn && exchangePaise > 0 ? { description: exchangeText.trim(), amount_paise: exchangePaise } : null,
+          refund_failed: refundNow && refundFailed ? refundFailed : null,
+          refund_approval_id: refundApproval,
+          refund_later: refundLater,
+          close_rest: !finished && closeRest,
         }),
       {
         silentError: true,
@@ -147,10 +301,9 @@ export function AdvanceBillForm({
             {formatINR(done.totalPaise)} · advance {formatINR(done.advancePaise)}
             {done.balancePaise > 0 ? ` · collected ${formatINR(done.balancePaise)}` : " · nothing more to collect"}
           </p>
-          {done.extraPaise > 0 ? (
-            <p className="mt-1 text-sm font-medium text-amber-800">
-              {done.extraRefunded ? `Give back ${formatINR(done.extraPaise)} (refund voucher made).` : `${formatINR(done.extraPaise)} of the advance is left to refund.`}
-            </p>
+          {done.orderOpen ? <p className="mt-1 text-sm font-medium">The rest of the order is still open for the next delivery.</p> : null}
+          {done.extraPaise > 0 && done.extraRefunded ? (
+            <p className="mt-1 text-sm font-medium text-amber-800">Give back {formatINR(done.extraPaise)} (refund voucher made).</p>
           ) : null}
           {done.warnings.map((w) => (
             <p key={w} className="text-xs text-muted-foreground">
@@ -179,25 +332,52 @@ export function AdvanceBillForm({
     );
   }
 
+  const placeLabel = (g: (typeof groups)[number]) =>
+    [g.customerId ? (shipToCustomers[g.customerId]?.name ?? "Branch") : null, g.state ? stateName(g.state) : null].filter(Boolean).join(", ") || "This customer";
+
   return (
     <form noValidate onSubmit={submit} className="grid max-w-2xl gap-4 pb-24 sm:pb-6">
+      {groups.length > 1 || outlets.length > 1 ? (
+        <section className="grid gap-3 rounded-xl border bg-card p-4 sm:p-5" aria-label="Where">
+          {groups.length > 1 ? (
+            <div className="grid gap-1.5">
+              <p className="text-sm font-medium">Deliver to (one bill per place, with its own GST)</p>
+              <Chips label="Deliver to" value={place ?? groups[0].key} onChange={(v) => setPlace(v)} options={groups.map((g) => ({ value: g.key, label: placeLabel(g) }))} />
+            </div>
+          ) : null}
+          {outlets.length > 1 ? (
+            <div className="grid gap-1.5">
+              <p className="text-sm font-medium">Bill at (the stock leaves this outlet)</p>
+              <Chips label="Bill at" value={outletId} onChange={setOutletId} options={outlets.map((o) => ({ value: o.id, label: o.name }))} />
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
       <section className="grid gap-2 rounded-xl border bg-card p-4 sm:p-5" aria-label="Bill">
         <ul className="grid gap-2">
-          {lines.map((l, i) => {
-            const amount = lineAmount(l.quantity, rupeesToPaise(l.price) ?? 0);
+          {visible.map((l, i) => {
+            const amount = SKIP(l.quantity) ? 0 : lineAmount(l.quantity, rupeesToPaise(l.price) ?? 0);
             const unit = unitWord(l.unit_code);
+            const lineLeft = left.find((x) => x.line_no === l.line_no);
             return (
               <li key={l.line_no} className="grid gap-2 rounded-lg border bg-background p-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-medium">{l.description}</p>
+                    {lineLeft && (lineLeft.delivered > 0 || groups.length > 1) ? (
+                      <p className="tabular text-xs text-muted-foreground">
+                        Ordered {lineLeft.ordered}
+                        {lineLeft.delivered > 0 ? ` · delivered ${lineLeft.delivered} · left ${lineLeft.remaining}` : ""}
+                      </p>
+                    ) : null}
                     {l.note ? <p className="text-xs text-muted-foreground">{l.note}</p> : null}
                   </div>
-                  <span className="tabular shrink-0 font-semibold">{amount > 0 ? formatINR(amount) : "–"}</span>
+                  <span className="tabular shrink-0 font-semibold">{amount > 0 ? formatINR(amount) : SKIP(l.quantity) ? "Not now" : "–"}</span>
                 </div>
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="grid gap-1 text-xs text-muted-foreground">
-                    {unit === "kg" ? "Final weight (kg)" : `Quantity${unit ? ` (${unit})` : ""}`}
+                    {unit === "kg" ? "Final weight (kg)" : `${lineLeft && (lineLeft.delivered > 0 || groups.length > 1) ? "Going now" : "Quantity"}${unit ? ` (${unit})` : ""}`}
                     <Input
                       className="tabular h-11 w-28 text-right"
                       inputMode="decimal"
@@ -214,6 +394,17 @@ export function AdvanceBillForm({
                       onChange={(e) => setLines((ls) => ls.map((x) => (x.line_no === l.line_no ? { ...x, price: e.target.value } : x)))}
                     />
                   </label>
+                  {(visible.length > 1 || (lineLeft?.delivered ?? 0) > 0) && !SKIP(l.quantity) ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-11"
+                      onClick={() => setLines((ls) => ls.map((x) => (x.line_no === l.line_no ? { ...x, quantity: "0" } : x)))}
+                    >
+                      Not now
+                    </Button>
+                  ) : null}
                 </div>
               </li>
             );
@@ -224,7 +415,7 @@ export function AdvanceBillForm({
                 aria-label="Extra item"
                 className="h-11 min-w-0 flex-1"
                 value={x.description}
-                placeholder="Delivery, candles, extra decoration…"
+                placeholder={order.kind === "booking" ? "Food and drinks, extra plates…" : "Delivery, candles, extra decoration…"}
                 onChange={(e) => setExtra((xs) => xs.map((y) => (y.key === x.key ? { ...y, description: e.target.value } : y)))}
               />
               <MoneyInput
@@ -241,10 +432,55 @@ export function AdvanceBillForm({
         </ul>
         {extra.length < 5 ? (
           <Button type="button" variant="outline" className="h-11 w-fit" onClick={() => setExtra((xs) => [...xs, { key: newClientUuid(), description: "", price: "" }])}>
-            <Plus aria-hidden /> Add extra (delivery, decoration)
+            <Plus aria-hidden /> {order.kind === "booking" ? "Add a line" : "Add extra (delivery, decoration)"}
           </Button>
         ) : null}
+        {!finished ? (
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={restLater} onCheckedChange={(v) => setRestLaterChoice(v === true)} />
+            Deliver the rest later (it stays open on the order)
+          </label>
+        ) : null}
       </section>
+
+      {availablePaise > 0 || allowExchange ? (
+        <section className="grid gap-3 rounded-xl border bg-card p-4 sm:p-5" aria-label="Advance and exchange">
+          {availablePaise > 0 ? (
+            <div className="grid gap-2">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <Checkbox checked={chargeOn} onCheckedChange={(v) => setChargeOn(v === true)} />
+                Keep part of the advance as a cancellation charge{canApprove ? "" : " (manager PIN)"}
+              </label>
+              {chargeOn ? (
+                <div className="flex flex-wrap items-end gap-2">
+                  <MoneyInput aria-label="Cancellation charge" className="h-11 w-32" value={charge} onChange={(e) => setCharge(e.target.value)} />
+                  {[10, 20, 50].map((p) => (
+                    <Button key={p} type="button" variant="outline" className="h-11" onClick={() => setCharge(rupees(percentOfAdvance(availablePaise, p)))}>
+                      {p}% · {formatINR(percentOfAdvance(availablePaise, p))}
+                    </Button>
+                  ))}
+                  <p className="w-full text-xs text-muted-foreground">Billed on this bill with the same GST as the {order.supply_kind === "service" ? "service" : "goods"}.</p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {allowExchange ? (
+            <div className="grid gap-2">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <Checkbox checked={exchangeOn} onCheckedChange={(v) => setExchangeOn(v === true)} />
+                Old item taken in exchange
+              </label>
+              {exchangeOn ? (
+                <div className="flex flex-wrap items-end gap-2">
+                  <Input aria-label="Old item" className="h-11 min-w-0 flex-1" placeholder="Old fridge (Whirlpool 250 L)" value={exchangeText} onChange={(e) => setExchangeText(e.target.value)} />
+                  <MoneyInput aria-label="Value" className="h-11 w-32" value={exchangeValue} onChange={(e) => setExchangeValue(e.target.value)} />
+                  <p className="w-full text-xs text-muted-foreground">Paid like money: the GST on the bill stays on the full price.</p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       <section className="grid gap-2 rounded-xl border bg-card p-4 sm:p-5" aria-label="Payment">
         {plan ? (
@@ -253,6 +489,12 @@ export function AdvanceBillForm({
               <dt>Bill total{plan.totals.taxPaise > 0 ? ` (GST ${formatINR(plan.totals.taxPaise)} incl.)` : ""}</dt>
               <dd className="font-semibold">{formatINR(plan.totals.totalPaise)}</dd>
             </div>
+            {exchangePaise > 0 ? (
+              <div className="flex justify-between text-emerald-800">
+                <dt>Old item in exchange</dt>
+                <dd>−{formatINR(Math.min(exchangePaise, plan.totals.totalPaise))}</dd>
+              </div>
+            ) : null}
             {plan.advancePaise > 0 ? (
               <div className="flex justify-between text-emerald-800">
                 <dt>Advance paid{voucherNumber ? ` (${voucherNumber})` : ""}</dt>
@@ -281,15 +523,55 @@ export function AdvanceBillForm({
           </>
         ) : null}
         {plan && plan.extraPaise > 0 ? (
-          <div className="grid gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-            <p>
-              The advance is {formatINR(plan.extraPaise)} more than the bill.{" "}
-              {canRefund ? "Give it back by:" : "A manager can refund it from the order."}
-            </p>
-            {canRefund ? (
-              <Chips label="Give back by" value={refundMode} onChange={setRefundMode} options={MONEY_MODES.map((m) => ({ value: m, label: MONEY_MODE_LABELS[m] }))} />
-            ) : null}
-          </div>
+          orderDone ? (
+            <div className="grid gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              <p>
+                The advance is {formatINR(plan.extraPaise)} more than the bill. {canRefund ? "Give it back by:" : "A manager can refund it from the order."}
+              </p>
+              {canRefund ? (
+                <>
+                  <Chips label="Give back by" value={refundMode} onChange={setRefundMode} options={MONEY_MODES.map((m) => ({ value: m, label: MONEY_MODE_LABELS[m] }))} />
+                  {refundFailed ? (
+                    <div className="grid gap-2 rounded-md border border-amber-300 bg-white/60 p-2">
+                      <p className="text-xs font-medium">The refund was tried by</p>
+                      <Chips
+                        label="The refund failed by"
+                        value={refundFailed.mode}
+                        onChange={(m) => setRefundFailed({ ...refundFailed, mode: m })}
+                        options={MONEY_MODES.filter((m) => m !== "cash").map((m) => ({ value: m, label: MONEY_MODE_LABELS[m] }))}
+                      />
+                      <Input
+                        aria-label="Why it failed"
+                        placeholder="Beneficiary account closed"
+                        maxLength={300}
+                        value={refundFailed.reason}
+                        onChange={(e) => setRefundFailed({ ...refundFailed, reason: e.target.value })}
+                      />
+                      <p className="text-xs">It is recorded, and the money goes back by {MONEY_MODE_LABELS[refundMode]} on the refund voucher{canApprove ? "" : " (manager PIN)"}.</p>
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      className="text-sm font-medium text-amber-900 underline"
+                      onClick={() => {
+                        if (refundFailed) return setRefundFailed(null);
+                        setRefundFailed({ mode: refundMode === "cash" ? "upi" : refundMode, reason: "" });
+                        if (refundMode !== "cash") setRefundMode("cash");
+                      }}
+                    >
+                      {refundFailed ? "The refund went through" : "Refund failed? Pay another way"}
+                    </button>
+                    <label className="flex items-center gap-1.5 text-sm">
+                      <Checkbox checked={refundLater} onCheckedChange={(v) => setRefundLater(v === true)} /> Give it back later
+                    </label>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ) : (
+            <p className="rounded-lg bg-muted/60 p-3 text-sm">{formatINR(plan.extraPaise)} of the advance stays on the order for the rest of the delivery.</p>
+          )
         ) : null}
         {error ? (
           <p className="text-sm text-destructive" role="alert">
@@ -304,13 +586,14 @@ export function AdvanceBillForm({
             {!plan
               ? "Bill"
               : plan.balancePaise === 0
-                ? `Bill ${formatINR(plan.totals.totalPaise)} · paid by advance`
+                ? `Bill ${formatINR(plan.totals.totalPaise)} · paid${plan.advancePaise > 0 ? " by advance" : ""}`
                 : mode === "credit"
                   ? `Bill · ${formatINR(plan.balancePaise)} on credit`
                   : `${MONEY_MODE_LABELS[mode]} received ${formatINR(plan.balancePaise)} · bill`}
           </SubmitButton>
         </div>
       </div>
+      {approval.dialog}
     </form>
   );
 }

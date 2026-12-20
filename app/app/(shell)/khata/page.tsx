@@ -1,12 +1,13 @@
 import { BookOpenText } from "lucide-react";
 import { DuesList } from "@/components/khata/dues-list";
+import { ChequesToClear, UnmatchedMoney } from "@/components/khata/khata-wave2";
 import { LimitRule } from "@/components/khata/limit-rule";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { requirePage } from "@/lib/auth/context";
 import { istDateString } from "@/lib/dates";
 import { duesTotals } from "@/lib/khata/logic";
-import { loadDues } from "@/lib/khata/queries";
+import { loadDues, loadDuesFlags, loadPendingCheques, loadUnmatched } from "@/lib/khata/queries";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -29,9 +30,12 @@ function Bucket({ label, paise, total, tone }: { label: string; paise: number; t
 export default async function KhataPage() {
   const ctx = await requirePage("customers.view");
   const today = istDateString();
-  const [rows, settings] = await Promise.all([
+  const [rows, settings, flags, unmatched, cheques] = await Promise.all([
     loadDues(ctx, today),
     ctx.supabase.from("khata_settings").select("block_over_limit").eq("business_id", ctx.business.id).maybeSingle(),
+    loadDuesFlags(ctx),
+    loadUnmatched(ctx),
+    loadPendingCheques(ctx),
   ]);
   const block = !!(settings.data as { block_over_limit: boolean } | null)?.block_over_limit;
   const shop = { name: ctx.business.trade_name || ctx.business.legal_name, upiId: ctx.business.upi_id };
@@ -64,7 +68,17 @@ export default async function KhataPage() {
         <Bucket label="Over 90 days" paise={t.age90PlusPaise} total={t.totalPaise} tone="bg-red-500" />
       </div>
 
-      <DuesList rows={rows} today={today} shop={shop} outletId={ctx.outlet?.id ?? null} canReceive={ctx.can("sales.create")} />
+      <UnmatchedMoney rows={unmatched} outletId={ctx.can("sales.create") ? (ctx.outlet?.id ?? null) : null} canClose={ctx.can("khata.manage")} />
+      <ChequesToClear rows={cheques} canManage={ctx.can("khata.manage")} />
+
+      <DuesList
+        rows={rows}
+        today={today}
+        shop={shop}
+        outletId={ctx.outlet?.id ?? null}
+        canReceive={ctx.can("sales.create")}
+        flags={Object.fromEntries(flags)}
+      />
 
       {ctx.can("settings.manage") ? (
         <div className="mt-6">

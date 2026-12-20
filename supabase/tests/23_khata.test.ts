@@ -230,7 +230,7 @@ describe("Mrs Sharma's khata: opening balance, three credit bills, one UPI payme
     // Owner turns blocking on: the cashier's bill is refused, the owner's goes through.
     await expectError(rpc(cashier, "set_khata_block_over_limit", { p_business_id: biz.id, p_block: true }), /Only the owner/);
     await rpc(owner, "set_khata_block_over_limit", { p_business_id: biz.id, p_block: true });
-    await expectError(bill(sharma, 3500, { actor: cashier }), /takes the khata to ₹5400\.00 \(limit ₹5000\.00\)/);
+    await expectError(bill(sharma, 3500, { actor: cashier }), /takes the khata to ₹5,400\.00 \(limit ₹5,000\.00\)/);
     // Half paid now keeps it under the limit.
     const half = await bill(sharma, 3500, { actor: cashier, credit: 1750 });
     expect(await due(half.id)).toBe(1750_00);
