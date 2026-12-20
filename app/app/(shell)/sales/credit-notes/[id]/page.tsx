@@ -48,7 +48,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
   if (!noteRow) notFound();
   const note = noteRow as CreditNote;
 
-  const [itemsResult, invoiceResult, profileResult] = await Promise.all([
+  const [itemsResult, invoiceResult, profileResult, valueResult] = await Promise.all([
     ctx.supabase.from("credit_note_items").select("*").eq("credit_note_id", id).order("line_no", { ascending: true }),
     ctx.supabase
       .from("sales_invoices")
@@ -61,8 +61,17 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
     note.created_by
       ? ctx.supabase.from("profiles").select("id, full_name, email").eq("id", note.created_by).maybeSingle()
       : Promise.resolve({ data: null }),
+    // A credit note for an amount only (price drop, rate difference: lib/corrections) has value lines, no items.
+    ctx.supabase
+      .from("credit_note_value_lines")
+      .select("id, line_no, description, hsn_code, gst_rate, taxable_paise, cgst_paise, sgst_paise, igst_paise, cess_paise, total_paise")
+      .eq("credit_note_id", id)
+      .order("line_no", { ascending: true }),
   ]);
   const items = (itemsResult.data ?? []) as CreditNoteItem[];
+  const valueLines = (valueResult.data ?? []) as Array<
+    Pick<CreditNoteItem, "id" | "line_no" | "description" | "hsn_code" | "gst_rate" | "taxable_paise" | "cgst_paise" | "sgst_paise" | "igst_paise" | "cess_paise" | "total_paise">
+  >;
   const invoice = invoiceResult.data as InvoiceRef | null;
   const issuer = profileResult.data as { full_name: string | null; email: string | null } | null;
 
@@ -169,6 +178,24 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
                   <td className="tabular py-1.5 text-right font-medium">{formatINR(item.total_paise, { symbol: false })}</td>
                 </tr>
               ))}
+              {valueLines.map((line) => (
+                <tr key={line.id} className="border-b align-top">
+                  <td className="tabular py-1.5 pr-2 text-muted-foreground">{line.line_no}</td>
+                  <td className="py-1.5 pr-2">{line.description}</td>
+                  <td className="tabular py-1.5 pr-2">{displayHsn(line.hsn_code, business.hsn_digits) || "-"}</td>
+                  <td className="py-1.5 pr-2 text-right whitespace-nowrap text-muted-foreground" colSpan={2}>
+                    Value only
+                  </td>
+                  <td className="tabular py-1.5 pr-2 text-right">{formatINR(line.taxable_paise, { symbol: false })}</td>
+                  {taxed ? <td className="tabular py-1.5 pr-2 text-right">{formatRate(line.gst_rate)}</td> : null}
+                  {taxed ? (
+                    <td className="tabular py-1.5 pr-2 text-right">
+                      {formatINR(line.cgst_paise + line.sgst_paise + line.igst_paise + line.cess_paise, { symbol: false })}
+                    </td>
+                  ) : null}
+                  <td className="tabular py-1.5 text-right font-medium">{formatINR(line.total_paise, { symbol: false })}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -180,7 +207,9 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
               <CreditNoteSettlement supabase={ctx.supabase} note={note} />
             </div>
             <p className="text-muted-foreground">
-              {note.restock && items.some((i) => (i as CreditNoteItem & { restocked?: boolean | null }).restocked === false)
+              {valueLines.length > 0 && items.length === 0
+                ? "A credit for an amount only: nothing was taken back and stock did not change."
+                : note.restock && items.some((i) => (i as CreditNoteItem & { restocked?: boolean | null }).restocked === false)
                 ? "Items that can be sold again were put back into stock; damaged ones were not."
                 : note.restock
                   ? "The returned items were put back into stock."

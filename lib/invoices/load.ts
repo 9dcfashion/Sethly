@@ -55,7 +55,7 @@ export async function loadInvoiceBundle(client: AnyClient, by: InvoiceLookup): P
   // Belt and braces: compare the token exactly as stored.
   if (byToken && (invoice.public_token !== by.token || invoice.public_token_revoked_at)) return null;
 
-  const [items, payments, business, outlet, trade] = await Promise.all([
+  const [items, payments, business, outlet, trade, irn] = await Promise.all([
     client
       .from("sales_invoice_items")
       .select(ITEM_COLUMNS)
@@ -76,6 +76,13 @@ export async function loadInvoiceBundle(client: AnyClient, by: InvoiceLookup): P
     client.from("outlets").select(OUTLET_COLUMNS).eq("id", invoice.outlet_id).maybeSingle<InvoiceOutlet>(),
     // Serials, margin-scheme lines, kit contents. Never fails the bill: without them it prints as before.
     client.rpc("invoice_trade_extras", { p_invoice_id: invoice.id }),
+    // The e-invoice IRN (lib/corrections). Never fails the bill either.
+    client
+      .from("invoice_irns")
+      .select("irn, ack_no, ack_date, signed_qr")
+      .eq("invoice_id", invoice.id)
+      .eq("status", "active")
+      .maybeSingle<NonNullable<InvoiceBundle["irn"]>>(),
   ]);
 
   const failed = items.error ?? payments.error ?? business.error ?? outlet.error;
@@ -89,5 +96,6 @@ export async function loadInvoiceBundle(client: AnyClient, by: InvoiceLookup): P
     business: business.data,
     outlet: outlet.data ?? null,
     trade: trade.error ? null : parseTradeExtras(trade.data),
+    irn: irn.error ? null : (irn.data ?? null),
   };
 }

@@ -1534,6 +1534,10 @@ begin
     if v_pos = v_current ->> 'place_of_supply_state' then
       raise exception 'That is already the place of supply on the bill' using hint = 'invalid';
     end if;
+    if v_current ->> 'supply_type' <> 'b2b' then
+      raise exception 'A B2C bill''s place of supply is corrected in the B2C totals: issue a credit note and a new bill instead.'
+        using hint = 'invalid';
+    end if;
     v_inter := v_pos <> v_inv.seller_state_code;
     -- Same taxable value and rate; only the tax head changes (IGST, or CGST + SGST in halves).
     select coalesce(jsonb_agg(jsonb_build_object(

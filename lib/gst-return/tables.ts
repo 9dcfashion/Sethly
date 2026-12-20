@@ -1,3 +1,4 @@
+import { AMENDMENT_TABLES } from "@/lib/corrections/gst-tables";
 import { stateLabel } from "@/lib/gst/states";
 import { buildCsv, buildTableRows, computeTotals, formatTotalsRow, formatValue, hasTotals, isNumericColumn, type ReportColumn, type ReportRow } from "@/lib/reports/format";
 import { taxTotal, type Gstr1, type RateLine } from "./gstr1";
@@ -181,6 +182,8 @@ export const GST_TABLES: readonly GstTable[] = [
         (n) => ({ ur_type: "B2CL", number: n.number, date: n.date, invoice_number: n.invoiceNumber, pos: n.pos, value_paise: n.valuePaise }),
       ),
   },
+  // Tables 9A and 10: corrections of filed months (lib/corrections/gst-tables).
+  ...AMENDMENT_TABLES,
   {
     key: "at",
     table: "11A",

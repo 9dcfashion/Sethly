@@ -75,6 +75,8 @@ export function buildGstr3b(data: GstReturnData, gstr1: Gstr1): Gstr3b {
   addTax(taxable, negate(sumTax(gstr1.cdnur.flatMap((n) => n.rates))));
   addTax(taxable, sumTax(gstr1.advancesReceived.flatMap((g) => g.rates)));
   addTax(taxable, negate(sumTax(gstr1.advancesAdjusted.flatMap((g) => g.rates))));
+  // Amendments of filed months (Table 9A): the change of tax by head, e.g. IGST to CGST + SGST.
+  if (gstr1.amendments) addTax(taxable, gstr1.amendments.taxDelta);
 
   const nilPaise = gstr1.nil.reduce((s, r) => s + r.nilPaise + r.exemptPaise, 0);
   const nonGstPaise = gstr1.nil.reduce((s, r) => s + r.nonGstPaise, 0);

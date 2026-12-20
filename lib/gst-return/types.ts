@@ -204,4 +204,6 @@ export interface GstReturnData {
   /** Table 14(b): food on which an app (Swiggy, Zomato) pays the GST u/s 9(5), by its GSTIN. */
   eco: EcoRow[];
   lock: LockInfo;
+  /** Corrections reported this month: amendments, value-only credit notes (lib/corrections/gst). */
+  corrections?: import("@/lib/corrections/gst").CorrectionsData;
 }

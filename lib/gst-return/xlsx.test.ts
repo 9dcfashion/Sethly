@@ -84,7 +84,7 @@ describe("pack tables", () => {
   const b = buildGstr3b(data, g);
 
   it("define every GSTR-1 table plus the 3B summary, each with a sheet name", () => {
-    expect(GST_TABLES.map((t) => t.table)).toEqual(["4A", "5", "7", "8", "9B", "9B", "11A", "11B", "12", "12", "13", "14", "3B"]);
+    expect(GST_TABLES.map((t) => t.table)).toEqual(["4A", "5", "7", "8", "9B", "9B", "9A", "10", "11A", "11B", "12", "12", "13", "14", "3B"]);
     expect(new Set(GST_TABLES.map((t) => t.sheet)).size).toBe(GST_TABLES.length);
   });
 

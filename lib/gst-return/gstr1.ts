@@ -1,3 +1,4 @@
+import { buildAmendments, type Gstr1Amendments } from "@/lib/corrections/gst";
 import { validateGstin } from "@/lib/gst/gstin";
 import { stateLabel } from "@/lib/gst/states";
 import { displayHsn } from "@/lib/gst/validators";
@@ -148,6 +149,8 @@ export interface Gstr1 {
   /** Table 14(b): supplies through an operator who pays the tax u/s 9(5) (no tax on our side). */
   eco: Array<{ etin: string; name: string | null; valuePaise: number } & Tax>;
   warnings: GstWarning[];
+  /** Tables 9A / 10: corrections of filed months reported this month (lib/corrections/gst). */
+  amendments?: Gstr1Amendments;
 }
 
 export const DOC_TYPES: Readonly<Record<number, string>> = {
@@ -537,6 +540,7 @@ export function buildGstr1(data: GstReturnData, opts: BuildOptions = {}): Gstr1 
       taxablePaise: n(e.value_paise),
     })),
     warnings,
+    amendments: buildAmendments(data.corrections),
   };
 }
 

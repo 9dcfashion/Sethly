@@ -1,4 +1,5 @@
 import "server-only";
+import { EMPTY_CORRECTIONS, mergeCorrections, type CorrectionsData } from "@/lib/corrections/gst";
 import type { ServerClient } from "@/lib/supabase/server";
 import type { ReturnPeriod } from "./period";
 import type { GstReturnData, SupplierCreditNotes } from "./types";
@@ -16,16 +17,19 @@ export async function loadGstReturn(
   gstin: string | null,
 ): Promise<GstLoadResult> {
   const args = { p_business_id: businessId, p_period: period.from, p_gstin: gstin };
-  const [{ data, error }, returns] = await Promise.all([
+  const [{ data, error }, returns, corrections] = await Promise.all([
     supabase.rpc("gst_return_data", args),
     supabase.rpc("gst_supplier_credit_notes", args),
+    supabase.rpc("gst_corrections_data", args),
   ]);
   if (error) return { ok: false, forbidden: error.code === "42501", message: error.message };
   const pack = data as GstReturnData;
   if (pack.purchases && !returns.error && returns.data) {
     pack.purchases = { ...pack.purchases, supplier_credit_notes: returns.data as SupplierCreditNotes };
   }
-  return { ok: true, data: pack };
+  // Amendments of filed months and credit notes for an amount only (lib/corrections).
+  const corr = !corrections.error && corrections.data ? (corrections.data as CorrectionsData) : EMPTY_CORRECTIONS;
+  return { ok: true, data: mergeCorrections(pack, corr) };
 }
 
 export interface GstSettings {
