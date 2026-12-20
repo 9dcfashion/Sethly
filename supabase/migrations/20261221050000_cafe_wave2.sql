@@ -266,10 +266,6 @@ begin
   if new.product_id is null or new.is_shelf then
     return new;
   end if;
-  -- App orders (Swiggy, Zomato …) are billed at the app's price.
-  if exists (select 1 from public.orders o where o.id = new.order_id and o.sales_channel_id is not null) then
-    return new;
-  end if;
   if tg_op = 'INSERT' then
     if new.split_from is not null or new.list_price_paise is not null
        or new.status not in ('new', 'pending', 'sent') then
@@ -283,6 +279,19 @@ begin
     end if;
     v_list := coalesce(old.list_price_paise, old.unit_price_paise);
     v_at := coalesce(new.sent_at, now());
+  end if;
+  -- App orders (Swiggy, Zomato …) are billed at the app's price.
+  if exists (select 1 from public.orders o where o.id = new.order_id and o.sales_channel_id is not null) then
+    return new;
+  end if;
+  -- No happy hour at all: nothing to look up per dish.
+  if not exists (select 1 from public.price_rules r where r.business_id = new.business_id and r.is_active) then
+    if tg_op = 'UPDATE' and old.list_price_paise is not null then
+      new.unit_price_paise := old.list_price_paise;
+      new.list_price_paise := null;
+      new.price_rule_id := null;
+    end if;
+    return new;
   end if;
 
   v_rule := public.happy_hour_for(new.business_id, new.outlet_id, new.product_id, v_at);
@@ -1056,7 +1065,7 @@ begin
   if p ? 'shelf_served_default' and jsonb_typeof(p -> 'shelf_served_default') = 'boolean'
      and (p ->> 'shelf_served_default')::boolean <> v_outlet.shelf_served_default then
     update public.outlets set shelf_served_default = (p ->> 'shelf_served_default')::boolean where id = v_outlet.id;
-    perform public.write_audit(v_outlet.business_id, v_user, 'outlet.shelf_served_default', 'outlets', v_outlet.id,
+    perform public.write_audit(v_outlet.business_id, v_user, 'settings.shelf_served_default', 'outlets', v_outlet.id,
       jsonb_build_object('shelf_served_default', v_outlet.shelf_served_default),
       jsonb_build_object('shelf_served_default', (p ->> 'shelf_served_default')::boolean));
   end if;

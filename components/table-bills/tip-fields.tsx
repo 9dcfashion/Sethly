@@ -3,6 +3,7 @@
 import { HandCoins, X } from "lucide-react";
 import { MoneyInput } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
+import { splitTip } from "@/lib/cafe/tips";
 import { formatINR, rupeesToPaise } from "@/lib/money";
 import { shortINR } from "@/lib/pos/quick-bill";
 import { rupeesInput } from "@/lib/settle/payments";
@@ -54,6 +55,7 @@ export function TipFields({
   billMode,
   billPartOnMode,
   changePaise,
+  split,
 }: {
   value: TipDraft;
   onChange: (next: TipDraft) => void;
@@ -64,6 +66,8 @@ export function TipFields({
   billPartOnMode: (mode: TipMode) => number;
   /** Cash change due before any tip (offers "Keep the change as a tip"). */
   changePaise: number;
+  /** Café: the bill's waiters and what each served; the tip is shared in that proportion. */
+  split?: Array<{ name: string; valuePaise: number }>;
 }) {
   const amount = tipPaise(value);
   const mode = value.mode ?? billMode;
@@ -148,6 +152,14 @@ export function TipFields({
         <p className="tabular text-sm" aria-live="polite">
           {mode === "cash" ? `Cash tip ${formatINR(amount)}.` : `Charge ${tipChargeText(mode, billPartOnMode(mode), amount)}.`}{" "}
           <span className="text-muted-foreground">Not part of the bill: no GST on a tip.</span>
+        </p>
+      ) : null}
+      {amount > 0 && split && split.length > 1 ? (
+        <p className="tabular text-xs text-muted-foreground">
+          Shared by what each served:{" "}
+          {splitTip(amount, new Map(split.map((w, i) => [String(i), w.valuePaise])))
+            .map((share) => `${split[Number(share.staffId)]?.name ?? "Waiter"} ${formatINR(share.amountPaise)}`)
+            .join(" · ")}
         </p>
       ) : null}
       {tipLooksTooBig(billPaise, amount) ? <p className="text-xs text-amber-800">That tip is more than half the bill. Check the amount.</p> : null}

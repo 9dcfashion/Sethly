@@ -10,7 +10,8 @@ import { formatRate, normaliseMobile } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
 import { formatClock } from "@/lib/orders/time";
 import { updateOrderAction } from "@/lib/restaurant/actions";
-import { orderBillOptions } from "@/lib/restaurant/bill";
+import { orderBillOptions, type OrderBill } from "@/lib/restaurant/bill";
+import { servedValues } from "@/lib/cafe/tips";
 import { ORDER_TYPE, orderTitle } from "@/lib/restaurant/labels";
 import type { SettleResult } from "@/lib/settle/sale";
 import { discountBlockMessage, isPlaceholderGuestName } from "@/lib/settle/sale";
@@ -203,7 +204,7 @@ interface PaidState {
  * Live: the orders layout refreshes the page when the order changes on
  * another device (a dish added on a captain's phone shows up here at once).
  */
-export function SettleScreen({ order, items, links, invoices, foodTypes, guest, settings, perms, rewards, advance, billDiscounts, sellerState }: SettleScreenProps) {
+export function SettleScreen({ order, items, links, invoices, foodTypes, guest, settings, perms, rewards, advance, billDiscounts, sellerState, waiterNames }: SettleScreenProps) {
   const router = useRouter();
   const online = useOnline();
 
@@ -447,6 +448,7 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
               companyBill={settings.gstScheme !== "unregistered"}
               sellerState={sellerState ?? null}
               tips
+              tipWaiters={billWaiters(active.bill, waiterNames)}
               onPaid={(result, changePaise) => {
                 setPaid({ result, changePaise, billNo: active.billNo, billCount: bills.length });
                 setSplitting(false);
@@ -462,4 +464,10 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
       ) : null}
     </>,
   );
+}
+
+/** Café: what each waiter served on this bill, for the tip split preview (lines carry meta.served_by). */
+function billWaiters(bill: OrderBill, names: Record<string, string> | undefined): Array<{ name: string; valuePaise: number }> {
+  const values = servedValues(bill.lines.map((l, i) => ({ servedBy: l.meta?.served_by, valuePaise: bill.computed.lines[i]?.totalPaise ?? 0 })));
+  return [...values.entries()].map(([id, valuePaise]) => ({ name: names?.[id] ?? "Waiter", valuePaise }));
 }

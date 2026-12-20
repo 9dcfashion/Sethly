@@ -85,6 +85,8 @@ export interface SettleScreenProps {
   billDiscounts?: Record<number, OrderDiscount>;
   /** The outlet's state code (for a company bill from another state). */
   sellerState?: string | null;
+  /** Café: names of the waiters who served the order's lines (the tip split preview). */
+  waiterNames?: Record<string, string>;
 }
 
 export interface SettleAdvance {
