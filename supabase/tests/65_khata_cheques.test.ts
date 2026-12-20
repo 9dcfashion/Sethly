@@ -229,6 +229,8 @@ describe("D12 Sai Constructions: the cheque counts only when it clears, then set
     expect(receipt).toMatchObject({ date: today, credit_paise: 30000_00 });
     expect(receipt.cheque).toMatchObject({ status: "cleared", received_on: daysFromToday(-1), cleared_on: today });
     expect(Number(st.closing_paise)).toBe(11200_00);
+    const printed = await rpc<Row>(owner, "khata_receipt", { p_receipt_id: r.receipt_id });
+    expect(printed).toMatchObject({ cheque_status: "cleared", cheque_cleared_on: today });
   });
 
   it("a cheque that had cleared and then comes back reopens exactly what it settled, with the old dates", async () => {

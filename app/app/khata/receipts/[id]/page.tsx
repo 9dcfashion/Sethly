@@ -81,6 +81,7 @@ export default async function KhataReceiptPage({ params, searchParams }: { param
           mode: receipt.mode,
           settled: settledNow.map((s) => ({ label: s.label, amountPaise: s.amount_paise })),
           balanceAfterPaise: balance,
+          chequePending: receipt.cheque_status === "pending",
         }}
       />
 
@@ -115,6 +116,15 @@ export default async function KhataReceiptPage({ params, searchParams }: { param
           {receipt.reference ? ` (${receipt.reference})` : ""}
         </p>
         {receipt.note ? <p className="thermal-wrap">Note: {receipt.note}</p> : null}
+        {receipt.cheque_status === "pending" ? (
+          <p className="thermal-bold thermal-wrap">Cheque not cleared yet: taken off the khata when it clears.</p>
+        ) : receipt.cheque_status === "cleared" && receipt.cheque_cleared_on ? (
+          <p className="thermal-wrap">Cheque cleared on {formatDate(receipt.cheque_cleared_on)}.</p>
+        ) : receipt.cheque_status === "bounced" ? (
+          <p className="thermal-bold thermal-wrap">
+            Cheque returned unpaid{receipt.cheque_bounced_on ? ` on ${formatDate(receipt.cheque_bounced_on)}` : ""}. Nothing is paid by it.
+          </p>
+        ) : null}
 
         {receipt.settled.length > 0 ? (
           <>
@@ -123,7 +133,11 @@ export default async function KhataReceiptPage({ params, searchParams }: { param
             {receipt.settled.map((s, i) => (
               <div key={`${s.id}-${i}`} className="thermal-item">
                 <Row left={`${s.label}${s.date ? ` ${formatDate(s.date)}` : ""}`} right={money(s.amount_paise)} />
-                {s.reversed ? <p className="thermal-small">  (bill cancelled later; back on the khata)</p> : null}
+                {s.reversed ? (
+                  <p className="thermal-small">
+                    {receipt.cheque_status === "bounced" ? "  (cheque returned; due again)" : "  (bill cancelled later; back on the khata)"}
+                  </p>
+                ) : null}
               </div>
             ))}
           </>

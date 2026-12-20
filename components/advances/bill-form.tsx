@@ -132,7 +132,7 @@ export function AdvanceBillForm({
   const [exchangeOn, setExchangeOn] = useState(false);
   const [exchangeText, setExchangeText] = useState("");
   const [exchangeValue, setExchangeValue] = useState("");
-  const [closeRest, setCloseRest] = useState(false);
+  const [restLaterChoice, setRestLaterChoice] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<BilledResult | null>(null);
   const request = useRef<string | null>(null);
@@ -179,6 +179,19 @@ export function AdvanceBillForm({
   const ctxForPlan: BillContext = outlet ? { ...billCtx, outlet: { gstin: outlet.gstin, state_code: outlet.state_code } } : billCtx;
   const billed = new Map(billedLines.map((l) => [l.line_no, Number(l.quantity)]));
   const finished = left.length === 0 || nothingLeftAfter(left, billed);
+  // Less than ordered: the rest comes later (bags, boxes, a line marked "Not now", another place),
+  // or that was all of it (a cake that came out lighter). Weight lines default to "that was all".
+  const shortWeightOnly =
+    groups.length <= 1 &&
+    billedLines.length === visible.length &&
+    billedLines.every((l) => {
+      const ll = left.find((x) => x.line_no === l.line_no);
+      return !ll || Number(l.quantity) >= ll.remaining || ["KGS", "GMS", "LTR", "MLT"].includes(l.unit_code);
+    });
+  // A booking or a service is never delivered in parts by default (12 of 40 plates is the final bill).
+  const partsByDefault = order.kind !== "booking" && order.supply_kind === "goods" && !shortWeightOnly;
+  const restLater = !finished && (restLaterChoice ?? partsByDefault);
+  const closeRest = !finished && !restLater;
   const orderDone = finished || closeRest;
 
   let plan: ReturnType<typeof planBill> | null = null;
@@ -352,7 +365,7 @@ export function AdvanceBillForm({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-medium">{l.description}</p>
-                    {lineLeft && (lineLeft.delivered > 0 || groups.length > 0) ? (
+                    {lineLeft && (lineLeft.delivered > 0 || groups.length > 1) ? (
                       <p className="tabular text-xs text-muted-foreground">
                         Ordered {lineLeft.ordered}
                         {lineLeft.delivered > 0 ? ` · delivered ${lineLeft.delivered} · left ${lineLeft.remaining}` : ""}
@@ -364,7 +377,7 @@ export function AdvanceBillForm({
                 </div>
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="grid gap-1 text-xs text-muted-foreground">
-                    {unit === "kg" ? "Final weight (kg)" : `${lineLeft ? "Going now" : "Quantity"}${unit ? ` (${unit})` : ""}`}
+                    {unit === "kg" ? "Final weight (kg)" : `${lineLeft && (lineLeft.delivered > 0 || groups.length > 1) ? "Going now" : "Quantity"}${unit ? ` (${unit})` : ""}`}
                     <Input
                       className="tabular h-11 w-28 text-right"
                       inputMode="decimal"
@@ -381,7 +394,7 @@ export function AdvanceBillForm({
                       onChange={(e) => setLines((ls) => ls.map((x) => (x.line_no === l.line_no ? { ...x, price: e.target.value } : x)))}
                     />
                   </label>
-                  {left.length > 0 && !SKIP(l.quantity) ? (
+                  {(visible.length > 1 || (lineLeft?.delivered ?? 0) > 0) && !SKIP(l.quantity) ? (
                     <Button
                       type="button"
                       variant="ghost"
@@ -424,8 +437,8 @@ export function AdvanceBillForm({
         ) : null}
         {!finished ? (
           <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={closeRest} onCheckedChange={(v) => setCloseRest(v === true)} />
-            Nothing more will be delivered (close the rest of the order)
+            <Checkbox checked={restLater} onCheckedChange={(v) => setRestLaterChoice(v === true)} />
+            Deliver the rest later (it stays open on the order)
           </label>
         ) : null}
       </section>

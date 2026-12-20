@@ -228,6 +228,10 @@ export interface ReceiptDetail {
   received_by: string | null;
   customer: { id: string; name: string; phone: string | null; gstin: string | null };
   balance_now_paise: number;
+  /** Wave 2: a cheque's status (null: not a cheque, or one counted at once). */
+  cheque_status?: "pending" | "cleared" | "bounced" | null;
+  cheque_cleared_on?: string | null;
+  cheque_bounced_on?: string | null;
   settled: Array<{
     kind: OpenItemKind;
     id: string;

@@ -1797,3 +1797,55 @@ revoke execute on function public.khata_customer_summary(uuid) from public, anon
 revoke execute on function public.khata_dues_flags(uuid) from public, anon, authenticated;
 grant execute on function public.khata_customer_summary(uuid) to authenticated;
 grant execute on function public.khata_dues_flags(uuid) to authenticated;
+
+-- ── 16. Receipt print: the cheque's status ───────────────────────────────────
+-- Same as 20261219020100, plus cheque_status / cheque_cleared_on / cheque_bounced_on,
+-- so a cheque receipt never reads as money received while it has not cleared.
+create or replace function public.khata_receipt(p_receipt_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_receipt public.customer_receipts;
+  v_customer public.customers;
+begin
+  select * into v_receipt from public.customer_receipts where id = p_receipt_id;
+  if not found or not public.has_perm(v_receipt.business_id, 'customers.view') then
+    raise exception 'Not allowed' using errcode = '42501';
+  end if;
+  select * into v_customer from public.customers where id = v_receipt.customer_id;
+  return jsonb_build_object(
+    'id', v_receipt.id, 'number', v_receipt.receipt_number, 'date', v_receipt.receipt_date,
+    'created_at', v_receipt.created_at, 'mode', v_receipt.mode, 'amount_paise', v_receipt.amount_paise,
+    'advance_paise', v_receipt.unapplied_paise, 'balance_after_paise', v_receipt.balance_after_paise,
+    'reference', v_receipt.reference, 'payer_name', v_receipt.payer_name, 'note', v_receipt.note,
+    'cheque_status', v_receipt.cheque_status, 'cheque_cleared_on', v_receipt.cheque_cleared_on,
+    'cheque_bounced_on', v_receipt.cheque_bounced_on,
+    'outlet', (select jsonb_build_object('id', o.id, 'name', o.name) from public.outlets o where o.id = v_receipt.outlet_id),
+    'received_by', (select pr.full_name from public.profiles pr where pr.id = v_receipt.created_by),
+    'customer', jsonb_build_object('id', v_customer.id, 'name', v_customer.name, 'phone', v_customer.phone, 'gstin', v_customer.gstin),
+    'balance_now_paise', public.khata_balance_of(v_customer.id),
+    'settled', coalesce((select jsonb_agg(jsonb_build_object(
+                  'kind', case when a.invoice_id is not null then 'invoice' else en.kind end,
+                  'id', coalesce(a.invoice_id, a.entry_id),
+                  'label', coalesce(si.invoice_number, case when en.kind = 'opening' then 'Opening balance' else coalesce(en.note, 'Khata entry') end)
+                           || case when a.for_customer_id is not null
+                                   then ' (' || coalesce((select fc.name from public.customers fc where fc.id = a.for_customer_id), '') || ')'
+                                   else '' end,
+                  'date', coalesce(si.invoice_date, en.entry_date),
+                  'amount_paise', a.amount_paise,
+                  'reversed', a.reversed_at is not null,
+                  'due_now_paise', coalesce(si.amount_due_paise, en.amount_due_paise)) order by a.created_at)
+                from public.khata_allocations a
+                left join public.sales_invoices si on si.id = a.invoice_id
+                left join public.khata_entries en on en.id = a.entry_id
+                where a.receipt_id = v_receipt.id), '[]'::jsonb)
+  );
+end;
+$$;
+
+revoke execute on function public.khata_receipt(uuid) from public, anon, authenticated;
+grant execute on function public.khata_receipt(uuid) to authenticated;
