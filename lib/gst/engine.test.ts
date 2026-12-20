@@ -10,6 +10,8 @@ import {
   roundOffToRupee,
   splitIntraState,
   summariseByRate,
+  equalHalves,
+  halfTax,
   type LineInput,
 } from "./engine";
 
@@ -43,13 +45,16 @@ describe("line calculation: price excludes tax", () => {
     expect(r.discountPaise).toBe(100_00);
   });
 
-  it("rounds tax half-up to the paisa", () => {
-    // 33.33 × 5% = 1.6665 → 1.67
+  it("rounds each half half-up to the paisa", () => {
+    // 33.33 × 2.5% = 0.83325 → 0.83 each (CGST = SGST)
     const r = computeInvoice({ ...base, lines: [line({ unitPricePaise: 33_33, gstRate: 5 })] });
-    expect(r.lines[0].cgstPaise + r.lines[0].sgstPaise).toBe(1_67);
-    // 0.50 × 5% = 0.025 → 0.03 (exactly half rounds up)
-    const half = computeInvoice({ ...base, lines: [line({ unitPricePaise: 50, gstRate: 5 })] });
-    expect(half.lines[0].cgstPaise + half.lines[0].sgstPaise).toBe(3);
+    expect(r.lines[0]).toMatchObject({ cgstPaise: 83, sgstPaise: 83 });
+    // The old split rounded the tax once: 1.6665 → 1.67 → 0.83 + 0.84
+    const old = computeInvoice({ ...base, split: "floor", lines: [line({ unitPricePaise: 33_33, gstRate: 5 })] });
+    expect(old.lines[0]).toMatchObject({ cgstPaise: 83, sgstPaise: 84 });
+    // 0.20 × 2.5% = 0.005 → 0.01 each (exactly half rounds up)
+    const half = computeInvoice({ ...base, lines: [line({ unitPricePaise: 20, gstRate: 5 })] });
+    expect(half.lines[0]).toMatchObject({ cgstPaise: 1, sgstPaise: 1 });
   });
 });
 
@@ -83,11 +88,19 @@ describe("line calculation: price includes tax", () => {
 });
 
 describe("intra-state vs inter-state", () => {
-  it("splits odd paise without losing one: CGST floor, SGST the rest", () => {
+  it("charges CGST = SGST, each taxable × half the rate", () => {
+    // 10.05 × 9% = 0.9045 → 0.90 each
+    const r = computeInvoice({ ...base, lines: [line({ unitPricePaise: 10_05 })] });
+    expect(r.lines[0]).toMatchObject({ cgstPaise: 90, sgstPaise: 90, igstPaise: 0, totalPaise: 11_85 });
+    expect(halfTax(10_05, 18)).toBe(90);
+    expect(equalHalves(101)).toEqual({ cgstPaise: 51, sgstPaise: 51 });
+  });
+
+  it("keeps the old floor split for bills made before the change", () => {
     expect(splitIntraState(101)).toEqual({ cgstPaise: 50, sgstPaise: 51 });
     expect(splitIntraState(0)).toEqual({ cgstPaise: 0, sgstPaise: 0 });
     // 10.05 × 18% = 1.809 → 1.81 → 0.90 + 0.91
-    const r = computeInvoice({ ...base, lines: [line({ unitPricePaise: 10_05 })] });
+    const r = computeInvoice({ ...base, split: "floor", lines: [line({ unitPricePaise: 10_05 })] });
     expect(r.lines[0]).toMatchObject({ cgstPaise: 90, sgstPaise: 91, igstPaise: 0 });
   });
 
@@ -157,7 +170,8 @@ describe("round-off", () => {
 
   it("stores the adjustment and keeps the totals identity", () => {
     const r = computeInvoice({ ...base, roundOff: true, lines: [line({ unitPricePaise: 33_33, gstRate: 5 })] });
-    expect(r.taxablePaise + r.taxPaise).toBe(35_00);
+    expect(r.taxablePaise + r.taxPaise).toBe(34_99);
+    expect(r.roundOffPaise).toBe(1);
     const r2 = computeInvoice({ ...base, roundOff: true, lines: [line({ unitPricePaise: 99_99 })] });
     expect(r2.taxablePaise + r2.taxPaise).toBe(117_99);
     expect(r2.roundOffPaise).toBe(1);
@@ -229,7 +243,8 @@ describe("quantities", () => {
     expect(() => computeInvoice({ ...base, lines: [line({ quantity: 0 })] })).toThrow(/greater than zero/);
     expect(() => computeInvoice({ ...base, lines: [line({ quantity: "1.2345" })] })).toThrow(/3 decimal/);
     expect(() => computeInvoice({ ...base, lines: [line({ quantity: "abc" })] })).toThrow(/not a number/);
-    expect(() => computeInvoice({ ...base, lines: [line({ unitPricePaise: 10.5 })] })).toThrow(/whole number/);
+    expect(() => computeInvoice({ ...base, lines: [line({ unitPricePaise: -1 })] })).toThrow(/at most 2 decimals/);
+    expect(() => computeInvoice({ ...base, lines: [line({ unitPricePaise: 10.555 })] })).toThrow(/at most 2 decimals/);
     expect(() => computeInvoice({ ...base, lines: [line({ gstRate: 101 })] })).toThrow(/between 0 and 100/);
     expect(() => computeInvoice({ ...base, lines: [line({ gstRate: "x" })] })).toThrow(/not a number/);
     expect(() => computeInvoice({ ...base, lines: [line({ discountPaise: -1 })] })).toThrow(/non-negative/);
@@ -309,5 +324,79 @@ describe("helpers", () => {
     expect(formatRate("18.00")).toBe("18%");
     expect(formatRate(0.25)).toBe("0.25%");
     expect(formatRate("0")).toBe("0%");
+  });
+});
+
+describe("case conventions (30 cases)", () => {
+  const inc = (unitPricePaise: number, gstRate: number, over: Partial<LineInput> = {}): LineInput => ({
+    quantity: 1,
+    unitPricePaise,
+    priceIncludesTax: true,
+    gstRate,
+    ...over,
+  });
+
+  it("D01 Aditi: ₹270 restaurant service → taxable 257.14, CGST 6.43 = SGST 6.43", () => {
+    const r = computeInvoice({ ...base, roundOff: true, lines: [inc(180_00, 5), inc(90_00, 5)] });
+    expect(r).toMatchObject({ taxablePaise: 257_14, cgstPaise: 6_43, sgstPaise: 6_43, roundOffPaise: 0, totalPaise: 270_00 });
+  });
+
+  it("D01 Kabir: one bill, coupon spread, CGST = SGST, payable ₹915", () => {
+    const lines = [inc(180_00, 5), inc(90_00, 5), inc(60_00, 5), inc(55_00, 0), inc(150_00, 5), inc(350_00, 5), inc(40_00, 40, { quantity: 2 })];
+    const r = computeInvoice({ ...base, roundOff: true, billDiscountPaise: 50_00, lines });
+    expect(r.lines.map((l) => l.billDiscountPaise)).toEqual([9_33, 4_66, 3_11, 2_85, 7_77, 18_13, 4_15]);
+    expect(r.cgstPaise).toBe(r.sgstPaise);
+    for (const l of r.lines) expect(l.cgstPaise).toBe(l.sgstPaise);
+    // Within the 1-2 paise per rate the case allows (case: CGST 29.58), and the same rupee amount.
+    expect(Math.abs(r.cgstPaise - 29_58)).toBeLessThanOrEqual(2);
+    expect(r.lines[3]).toMatchObject({ taxablePaise: 52_15, cgstPaise: 0 });
+    expect(r.totalPaise).toBe(915_00);
+  });
+
+  it("D08 kirana: CGST = SGST per rate, payable ₹1,724", () => {
+    const lines = [
+      inc(62_00, 0, { quantity: 5 }),
+      inc(7_00, 0, { quantity: 12 }),
+      inc(66_00, 5, { quantity: 2 }),
+      inc(46_00, 5, { quantity: 2 }),
+      inc(640_00, 5, { quantity: "0.9" }),
+      inc(340_00, 5),
+      inc(30_00, 5, { quantity: 3 }),
+      inc(100_00, 40),
+    ];
+    const r = computeInvoice({ ...base, roundOff: true, lines });
+    const byRate = summariseByRate(r.lines);
+    for (const row of byRate) expect(row.cgstPaise).toBe(row.sgstPaise);
+    // Case: taxable 71.43, CGST 14.29. The half is backed out of the ₹100 MRP so the line stays ₹100.00.
+    expect(byRate.find((x) => x.gstRate === "40.00")).toMatchObject({ taxablePaise: 71_42, cgstPaise: 14_29 });
+    expect(Math.abs(byRate.find((x) => x.gstRate === "5.00")!.cgstPaise - 29_29)).toBeLessThanOrEqual(2);
+    expect(r.totalPaise).toBe(1724_00);
+  });
+
+  it("D09 Desai: taxable 730.45, CGST 18.26 = SGST 18.26, round-off +0.03, ₹767", () => {
+    const lines = [
+      inc(111_56, 5, { discountPaise: 11_16 }),
+      inc(206.27, 5, { quantity: 10, discountPaise: 2_06 }),
+      inc(160_00, 5, { quantity: 2, discountPaise: 32_00 }),
+      inc(250_00, 5),
+      inc(110_00, 5),
+    ];
+    const r = computeInvoice({ ...base, roundOff: true, lines });
+    expect(r.lines[1]).toMatchObject({ grossPaise: 20_63, totalPaise: 18_57 });
+    expect(r).toMatchObject({ taxablePaise: 730_45, cgstPaise: 18_26, sgstPaise: 18_26, roundOffPaise: 3, totalPaise: 767_00 });
+  });
+
+  it("D19 '+ GST' menu: ₹750 at 5 % → ₹788, at 18 % → ₹885", () => {
+    const menu = (gstRate: number) => [line({ unitPricePaise: 200_00, quantity: 2, gstRate }), line({ unitPricePaise: 350_00, gstRate })];
+    expect(computeInvoice({ ...base, roundOff: true, lines: menu(5) })).toMatchObject({ cgstPaise: 18_75, sgstPaise: 18_75, roundOffPaise: 50, totalPaise: 788_00 });
+    expect(computeInvoice({ ...base, roundOff: true, lines: menu(18) })).toMatchObject({ cgstPaise: 67_50, sgstPaise: 67_50, roundOffPaise: 0, totalPaise: 885_00 });
+  });
+
+  it("D28 after the switch: 18 % part ₹840 → CGST 64.07 = SGST 64.07, total ₹1,500", () => {
+    const lines = [inc(650_00, 18), inc(190_00, 18), inc(300_00, 0, { quantity: 2 }), inc(60_00, 0)];
+    const r = computeInvoice({ ...base, roundOff: true, lines });
+    expect(r.cgstPaise).toBe(64_07);
+    expect(r.sgstPaise).toBe(64_07);
+    expect(r.totalPaise).toBe(1500_00);
   });
 });

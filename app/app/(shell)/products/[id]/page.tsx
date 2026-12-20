@@ -11,7 +11,7 @@ import { ProductForm } from "@/components/products/product-form";
 import { ProductStatusActions } from "@/components/products/product-status-actions";
 import { RetailProductPanels } from "@/components/retail/product-panels";
 import { requirePage } from "@/lib/auth/context";
-import { paiseToRupees } from "@/lib/money";
+import { formatUnitPrice, paiseToRupees } from "@/lib/money";
 import { categoryOptions, loadCategories, loadGstRates, loadUnits } from "@/lib/products/queries";
 import type { Product } from "@/lib/types/db";
 
@@ -110,7 +110,11 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
           unit_code: product.unit_code,
           gst_rate: String(productRate),
           cess_rate: String(Number(product.cess_rate)),
-          sale_price: paiseToRupees(product.sale_price_paise),
+          // D09: a price kept with fractions of a paisa (2.0627) is shown exactly, so saving keeps it.
+          sale_price:
+            product.sale_price_exact_paise != null
+              ? formatUnitPrice(Number(product.sale_price_exact_paise), { symbol: false })
+              : paiseToRupees(product.sale_price_paise),
           price_includes_tax: product.price_includes_tax,
           mrp: product.mrp_paise === null ? "" : paiseToRupees(product.mrp_paise),
           purchase_price: purchasePrice,

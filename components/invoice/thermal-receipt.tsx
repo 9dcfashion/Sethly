@@ -1,7 +1,7 @@
 import { FREE_LABEL, codeLabel, isCountUnit, type InvoiceView, type InvoiceViewLine } from "@/lib/invoices/view";
-import { formatINR } from "@/lib/money";
+import { formatINR, formatUnitPrice } from "@/lib/money";
 
-const money = (paise: number) => formatINR(paise, { symbol: false });
+const money = (paise: number) => (Number.isInteger(paise) ? formatINR(paise, { symbol: false }) : formatUnitPrice(paise, { symbol: false }));
 
 function Row({ left, right, bold }: { left: React.ReactNode; right: React.ReactNode; bold?: boolean }) {
   return (

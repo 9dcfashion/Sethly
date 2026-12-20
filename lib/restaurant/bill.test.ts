@@ -135,20 +135,20 @@ describe("computeOrderBill: lines", () => {
     ]);
     expect(bill.sources.map((s) => s.kind)).toEqual(["dish", "addon"]);
     expect(bill.sources.every((s) => s.itemId === bill.sources[0].itemId)).toBe(true);
-    // 2 × ₹180 incl. 5% → taxable 342.86 + tax 17.14; 2 × ₹40 → 76.19 + 3.81.
+    // 2 × ₹180 incl. 5% → CGST = SGST 8.57, taxable 342.86; 2 × ₹40 → 1.90 + 1.90, taxable 76.20.
     expect(bill.totals).toEqual({
       subtotalPaise: 44000,
       discountPaise: 0,
-      taxablePaise: 41905,
+      taxablePaise: 41906,
       cgstPaise: 1047,
-      sgstPaise: 1048,
+      sgstPaise: 1047,
       igstPaise: 0,
       cessPaise: 0,
       roundOffPaise: 0,
       totalPaise: 44000,
     });
     expect(bill.subtotalPaise).toBe(44000);
-    expect(bill.taxPaise).toBe(2095);
+    expect(bill.taxPaise).toBe(2094);
     expect(bill.itemCount).toBe(1);
     expectServerAccepts(bill, REGULAR);
   });
@@ -300,15 +300,15 @@ describe("computeOrderBill: service charge", () => {
   it("charges the percentage on the discounted taxable food value, taxed and before tax", () => {
     const opts: OrderBillOptions = { ...REGULAR, discount: { kind: "percent", percent: 10 }, serviceChargePercent: 10 };
     const bill = computeOrderBill([cappuccinoWithShot(), sandwich()], opts);
-    // Taxable after 10% off: 308.57 + 68.57 + 180.00 = 557.14 → 10% = 55.71.
-    expect(bill.serviceChargePaise).toBe(5571);
+    // Taxable after 10% off: 308.58 + 68.58 + 180.00 = 557.16 → 10% = 55.72 (CGST = SGST halves backed out of the food).
+    expect(bill.serviceChargePaise).toBe(5572);
     expect(bill.lines[bill.lines.length - 1]).toEqual({
       product_id: null,
       description: "Service charge (10%)",
       hsn_code: SERVICE_CHARGE_SAC,
       quantity: "1",
       unit_code: "NOS",
-      unit_price_paise: 5571,
+      unit_price_paise: 5572,
       price_includes_tax: false,
       discount_paise: 0,
       gst_rate: DEFAULT_SERVICE_CHARGE_GST_RATE,
@@ -317,11 +317,11 @@ describe("computeOrderBill: service charge", () => {
     expect(bill.sources[bill.sources.length - 1]).toEqual({ kind: "service_charge", itemId: null });
     // 324 + 72 + 189 (sandwich with GST) + 58.50 (service charge with GST) = 643.50 → rounded to 644.
     expect(bill.totals).toEqual({
-      subtotalPaise: 64000 + 5571,
+      subtotalPaise: 64000 + 5572,
       discountPaise: 6400,
-      taxablePaise: 61285,
+      taxablePaise: 61288,
       cgstPaise: 1531,
-      sgstPaise: 1534,
+      sgstPaise: 1531,
       igstPaise: 0,
       cessPaise: 0,
       roundOffPaise: 50,

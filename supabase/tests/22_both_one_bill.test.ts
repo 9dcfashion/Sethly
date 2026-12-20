@@ -227,7 +227,7 @@ describe("shelf goods on a café table order (C17)", () => {
       [60_00, 1_50, 1_50],
     ]);
     expect(Number(nil.cgst_paise) + Number(nil.sgst_paise)).toBe(0);
-    expect(Number(rest[2].taxable_paise)).toBe(64_29);
+    expect(Number(rest[2].taxable_paise)).toBe(64_28); // CGST = SGST backed out of the ₹90 (40 %)
     const payments = (await db.query<Row>(`select mode, amount_paise from public.sales_payments where invoice_id = $1`, [invoiceId])).rows;
     expect(payments).toEqual([{ mode: "upi", amount_paise: 61200 }]);
 

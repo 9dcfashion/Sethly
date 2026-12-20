@@ -164,8 +164,8 @@ describe("C04 clothing exchange: sale shirt back, kurta out, one screen", () => 
     invoiceId = sale.invoice_id;
     await backdate(invoiceId, 6);
     const [line] = await itemsOf(invoiceId);
-    expect(Number(line.taxable_paise)).toBe(989_71);
-    expect(Number(line.cgst_paise) + Number(line.sgst_paise)).toBe(49_49);
+    expect(Number(line.taxable_paise)).toBe(989_72);
+    expect(Number(line.cgst_paise) + Number(line.sgst_paise)).toBe(49_48);
 
     // The screen works out the same numbers before saving.
     const bill = await returnBill(cashier, invoiceId);
@@ -178,8 +178,8 @@ describe("C04 clothing exchange: sale shirt back, kurta out, one screen", () => 
       { roundOff: true },
     );
     const plan = settleExchange({ returnPaise: note.totalPaise, amountDuePaise: 0, newBillPaise: kurtaBill.total_paise, refundMode: "cash" });
-    expect(kurtaBill.taxable_paise).toBe(2541_53);
-    expect(kurtaBill.cgst_paise + kurtaBill.sgst_paise).toBe(457_47);
+    expect(kurtaBill.taxable_paise).toBe(2541_52);
+    expect(kurtaBill.cgst_paise + kurtaBill.sgst_paise).toBe(457_48);
     expect(note.totalPaise).toBe(1039_00); // ₹1,039.20 back, the bill's own -0.20 round-off returned with it
     expect(plan.customerPaysPaise).toBe(1960_00);
 
@@ -201,8 +201,8 @@ describe("C04 clothing exchange: sale shirt back, kurta out, one screen", () => 
     const cn = (await db.query<any>(`select * from public.credit_notes where id = $1`, [r.credit_note_id])).rows[0];
     expect(cn.credit_note_number).toMatch(/^ACN\//);
     expect(cn.invoice_id).toBe(invoiceId);
-    expect(Number(cn.taxable_paise)).toBe(989_71);
-    expect(Number(cn.cgst_paise) + Number(cn.sgst_paise)).toBe(49_49);
+    expect(Number(cn.taxable_paise)).toBe(989_72);
+    expect(Number(cn.cgst_paise) + Number(cn.sgst_paise)).toBe(49_48);
     expect(Number(cn.total_paise)).toBe(1039_00);
     expect(Number(cn.adjusted_against_due_paise)).toBe(1039_00); // set against the new bill
     expect(Number(cn.refund_paise)).toBe(0);
@@ -215,7 +215,7 @@ describe("C04 clothing exchange: sale shirt back, kurta out, one screen", () => 
     // New bill: kurta at 18 %, paid by the credit note + UPI.
     const inv = (await db.query<any>(`select * from public.sales_invoices where id = $1`, [r.invoice_id])).rows[0];
     expect(Number(inv.total_paise)).toBe(2999_00);
-    expect(Number(inv.taxable_paise)).toBe(2541_53);
+    expect(Number(inv.taxable_paise)).toBe(2541_52);
     const pays = (await db.query<any>(`select mode, amount_paise, reference from public.sales_payments where invoice_id = $1 order by mode desc`, [r.invoice_id])).rows;
     expect(pays.map((p) => [p.mode, Number(p.amount_paise), p.reference])).toEqual([
       ["upi", 1960_00, null],
@@ -362,10 +362,10 @@ describe("C05 footwear: offer drops the rate, exchange moves it back up", () => 
     const inv = (await db.query<any>(`select * from public.sales_invoices where id = $1`, [sale.invoice_id])).rows[0];
     expect(Number(inv.total_paise)).toBe(4747_00);
     expect(Number(inv.round_off_paise)).toBe(-15);
-    expect(Number(inv.cgst_paise) + Number(inv.sgst_paise)).toBe(226_06);
+    expect(Number(inv.cgst_paise) + Number(inv.sgst_paise)).toBe(226_04);
     await backdate(sale.invoice_id, 7);
     const [shoeLine] = await itemsOf(sale.invoice_id);
-    expect(Number(shoeLine.taxable_paise)).toBe(2427_76);
+    expect(Number(shoeLine.taxable_paise)).toBe(2427_77);
 
     const r = await runExchange(cashier, {
       invoiceId: sale.invoice_id,
@@ -374,13 +374,13 @@ describe("C05 footwear: offer drops the rate, exchange moves it back up", () => 
       pays: [{ mode: "cash", amount_paise: 950_00 }],
     });
     const cn = (await db.query<any>(`select * from public.credit_notes where id = $1`, [r.credit_note_id])).rows[0];
-    expect(Number(cn.taxable_paise)).toBe(2427_76);
-    expect(Number(cn.cgst_paise) + Number(cn.sgst_paise)).toBe(121_39);
+    expect(Number(cn.taxable_paise)).toBe(2427_77);
+    expect(Number(cn.cgst_paise) + Number(cn.sgst_paise)).toBe(121_38);
     expect(Number(cn.round_off_paise)).toBe(-15); // ₹2,549.15 → ₹2,549
     expect(Number(cn.total_paise)).toBe(2549_00);
     const newInv = (await db.query<any>(`select * from public.sales_invoices where id = $1`, [r.invoice_id])).rows[0];
-    expect(Number(newInv.taxable_paise)).toBe(2965_25);
-    expect(Number(newInv.cgst_paise) + Number(newInv.sgst_paise)).toBe(533_75);
+    expect(Number(newInv.taxable_paise)).toBe(2965_26);
+    expect(Number(newInv.cgst_paise) + Number(newInv.sgst_paise)).toBe(533_74);
     expect(Number(r.customer_pays_paise)).toBe(950_00);
   });
 

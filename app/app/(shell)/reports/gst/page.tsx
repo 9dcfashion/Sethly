@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AlertTriangle, ChevronDown, Download, FileJson, FileSpreadsheet, Info, ReceiptText, UserPlus } from "lucide-react";
 import { CorrectionsCard } from "@/components/corrections/corrections-card";
 import { EinvoiceSwitch } from "@/components/gst-return/einvoice-switch";
+import { CompositionMeter } from "@/components/gst/composition-meter";
 import { GstLockControl } from "@/components/gst-return/lock-card";
 import { GstPeriodPicker } from "@/components/gst-return/period-picker";
 import { ReportTable } from "@/components/reports/report-table";
@@ -14,6 +15,7 @@ import { formatDate, formatDateTime } from "@/lib/dates";
 import { buildGstr1, taxTotal, type GstWarning } from "@/lib/gst-return/gstr1";
 import { buildGstr3b } from "@/lib/gst-return/gstr3b";
 import { gstinParam, loadGstReturn, loadGstSettings } from "@/lib/gst-return/load";
+import type { CompositionStatus } from "@/lib/gst/composition";
 import { hasEnded, recentPeriods, resolvePeriod, type ReturnPeriod } from "@/lib/gst-return/period";
 import { GST_TABLES, headline, tableView } from "@/lib/gst-return/tables";
 import type { GstReturnData, PeriodSnapshot } from "@/lib/gst-return/types";
@@ -92,10 +94,13 @@ export default async function GstReturnsPage({ searchParams }: { searchParams: P
 
   const knownGstins = [...new Set([business.gstin, ...ctx.outlets.map((o) => o.gstin)].filter((g): g is string => !!g))];
   const gstin = gstinParam(param(sp, "gstin"), knownGstins);
-  const [result, settings] = await Promise.all([
+  const [result, settings, cmpResult] = await Promise.all([
     loadGstReturn(ctx.supabase, business.id, period, gstin),
     loadGstSettings(ctx.supabase, business.id),
+    // D28: composition meter, and the month split at a switch to regular.
+    ctx.supabase.rpc("composition_status", { p_business_id: business.id, p_period: period.from }),
   ]);
+  const cmp = cmpResult.error ? null : (cmpResult.data as CompositionStatus | null);
   if (!result.ok) {
     if (result.forbidden) redirect("/app/no-access");
     throw new Error(`Could not load the GST pack: ${result.message}`);
@@ -121,6 +126,32 @@ export default async function GstReturnsPage({ searchParams }: { searchParams: P
     <>
       {header}
       <GstPeriodPicker months={months} month={period.key} gstins={data.gstins} gstin={data.gstin} />
+      {composition && cmp ? <CompositionMeter status={cmp} canManage={ctx.can("settings.manage")} /> : null}
+      {!composition && cmp?.switch && cmp.period_part ? (
+        <section aria-label="Composition part of the month" className="mb-4 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
+          <h2 className="mb-1 font-semibold">
+            {formatDate(cmp.period_part.from)} to {formatDate(cmp.period_part.until)}: composition (CMP-08), not in GSTR-1
+          </h2>
+          <p>
+            {cmp.period_part.invoices} {cmp.period_part.invoices === 1 ? "bill of supply" : "bills of supply"}: taxable goods {formatINR(Number(cmp.period_part.taxable_paise))}, nil-rated{" "}
+            {formatINR(Number(cmp.period_part.nil_paise))}. Composition tax at {cmp.rate}%: {formatINR(Number(cmp.period_part.tax_paise))}. Regular GST from{" "}
+            {formatDate(cmp.switch.effective_from)}: everything below.
+          </p>
+          <ul className="mt-2 list-disc pl-5">
+            <li>Tell the GST office you left composition (form GST CMP-04) by {formatDate(cmp.switch.intimation_by)}.</li>
+            {cmp.quarter ? (
+              <li>
+                CMP-08 for {formatDate(cmp.quarter.from)} to {formatDate(cmp.quarter.until)}: {formatINR(Number(cmp.quarter.tax_paise))} (half CGST, half SGST) on taxable sales of{" "}
+                {formatINR(Number(cmp.quarter.taxable_paise))}, then the yearly GSTR-4 for the composition months.
+              </li>
+            ) : null}
+            <li>
+              Claim the GST paid on stock you held on {formatDate(cmp.quarter?.until ?? cmp.switch.effective_from)} (form ITC-01) by {formatDate(cmp.switch.itc_on_stock_by)}. Leave out purchase
+              bills more than one year old.
+            </li>
+          </ul>
+        </section>
+      ) : null}
 
       {/* The month at a glance + lock */}
       <section aria-label={`${period.label} at a glance`} className="mb-4 rounded-xl border bg-card p-4">
@@ -153,6 +184,14 @@ export default async function GstReturnsPage({ searchParams }: { searchParams: P
             />
           </div>
         )}
+        {!composition && !b.itc.hidden ? (
+          <Link
+            href={`/app/reports/gst/itc?month=${period.key}${gstin ? `&gstin=${gstin}` : ""}`}
+            className="mt-2 inline-flex items-center gap-1.5 text-sm text-primary underline-offset-4 hover:underline"
+          >
+            ITC split: credit kept, given back for food at 5 % and stock thrown away →
+          </Link>
+        ) : null}
         <div className="mt-4 border-t pt-3">
           <GstLockControl month={period.key} label={period.label} locked={lock.locked} lockedText={lockedText} canLock={canLock} ended={hasEnded(period)} />
           {changed ? (

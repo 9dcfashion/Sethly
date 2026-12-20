@@ -191,6 +191,11 @@ export interface LockInfo {
 
 export interface GstReturnData {
   period: { from: string; to: string };
+  /**
+   * Month-end ITC split (itc_split, 20261221010200), read with the pack for roles that can
+   * see purchases. Its reversal goes into GSTR-3B 4(B)(1). Absent = not loaded.
+   */
+  itc_split?: import("./itc-split").ItcSplitData | null;
   business: {
     legal_name: string;
     trade_name: string | null;

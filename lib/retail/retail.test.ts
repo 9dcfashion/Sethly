@@ -214,7 +214,7 @@ describe("Weekend offers at a mini-mart (D15)", () => {
     const coke1 = lineOf(cart, ctx, "Coke 1.25 L").result;
     expect(coke1.gstRate).toBe("40.00");
     expect(coke1.totalPaise).toBe(64_56);
-    expect(coke1.taxablePaise).toBe(46_11);
+    expect(coke1.taxablePaise).toBe(46_12);
   });
 
   it("the free detergent is a price cut on the 2 packs (₹140 for both, 18 %), supplier-funded", () => {
@@ -243,7 +243,7 @@ describe("Weekend offers at a mini-mart (D15)", () => {
     expect(s.totals.totalPaise).toBe(1173_00);
     expect(s.totals.roundOffPaise).toBe(0);
     const five = s.rateSummary.find((r) => r.gstRate === "5.00");
-    expect(five?.taxablePaise).toBe(876_61);
+    expect(five?.taxablePaise).toBe(876_60);
     // Offer report: combo ₹21 + detergent ₹140 + sugar ₹47.
     expect(s.offerDiscountPaise).toBe(208_00);
     expect(cartIssues(cart, ctx)).toEqual([]);
@@ -280,20 +280,20 @@ describe("Clothing and footwear slab (D10, C05)", () => {
     const k = lineOf(cart, ctx, "Cotton kurta");
     expect(k.line.offerDiscountPaise).toBe(161_65);
     expect(k.result.gstRate).toBe("5.00");
-    expect(k.result.taxablePaise).toBe(2416_52);
+    expect(k.result.taxablePaise).toBe(2416_53);
     expect(k.line.slab).toEqual({ rate: 5, pieceValuePaise: 2416_52, deadZone: false });
     expect(slabHint(k.line.slab!)).toBe("5% (₹2,416.52 a piece, up to ₹2,500)");
 
     const sa = lineOf(cart, ctx, "Silk saree (unstitched)");
     expect(sa.line.offerDiscountPaise).toBe(389_29);
     expect(sa.result.gstRate).toBe("5.00");
-    expect(sa.result.taxablePaise).toBe(5819_72);
+    expect(sa.result.taxablePaise).toBe(5819_73);
     expect(lineOf(cart, ctx, "Women's jeans").line.offerDiscountPaise).toBe(119_72);
 
     const bl = lineOf(cart, ctx, "Blazer");
     expect(bl.line.offerDiscountPaise).toBe(329_34);
     expect(bl.result.gstRate).toBe("18.00");
-    expect(bl.result.taxablePaise).toBe(4381_07);
+    expect(bl.result.taxablePaise).toBe(4381_06);
 
     const s = computeCart(cart, ctx);
     expect(s.totals.totalPaise).toBe(15_697_00);
@@ -304,7 +304,7 @@ describe("Clothing and footwear slab (D10, C05)", () => {
     const cart = build(ctx, [[kurta, 1]]);
     const k = lineOf(cart, ctx, "Cotton kurta");
     expect(k.result.gstRate).toBe("18.00");
-    expect(k.result.taxablePaise).toBe(2287_29);
+    expect(k.result.taxablePaise).toBe(2287_28);
     expect(k.line.slab?.deadZone).toBe(true);
     expect(computeCart(cart, ctx).totals.totalPaise).toBe(2699_00);
   });
@@ -325,9 +325,9 @@ describe("Clothing and footwear slab (D10, C05)", () => {
     const cart = build(c, [[shoes, 1], [sandals, 1], [kids, 1]]);
     const s = computeCart(cart, c);
     expect(s.totals.lines[0].gstRate).toBe("5.00");
-    expect(s.totals.lines[0].taxablePaise).toBe(2427_76);
-    expect(s.totals.lines[0].cgstPaise + s.totals.lines[0].sgstPaise).toBe(121_39);
-    expect(s.totals.taxPaise).toBe(226_06);
+    expect(s.totals.lines[0].taxablePaise).toBe(2427_77);
+    expect(s.totals.lines[0].cgstPaise + s.totals.lines[0].sgstPaise).toBe(121_38);
+    expect(s.totals.taxPaise).toBe(226_04);
     expect(s.totals.totalPaise).toBe(4747_00);
     expect(s.totals.roundOffPaise).toBe(-15);
   });

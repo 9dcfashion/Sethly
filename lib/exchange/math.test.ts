@@ -97,8 +97,8 @@ describe("returnShare", () => {
 describe("creditNoteFor", () => {
   it("C04 shirt: full return gives back the bill's round-off → ₹1,039.00", () => {
     const shirt = line("s", { quantity: 1, unitPricePaise: 1299_00, gstRate: 5, discountPaise: 259_80 });
-    expect(shirt.taxablePaise).toBe(989_71);
-    expect(shirt.cgstPaise + shirt.sgstPaise).toBe(49_49);
+    expect(shirt.taxablePaise).toBe(989_72);
+    expect(shirt).toMatchObject({ cgstPaise: 24_74, sgstPaise: 24_74 });
     const note = creditNoteFor({ lines: [shirt], roundOffPaise: -20, returnedRoundOffPaise: 0 }, [{ lineId: "s", quantity: 1 }], { roundOff: true });
     expect(note.fullyReturned).toBe(true);
     expect(note.subtotalPaise).toBe(1039_20);
@@ -109,10 +109,10 @@ describe("creditNoteFor", () => {
   it("C05 sports shoes: part of a bill, rounded to the rupee → ₹2,549.00", () => {
     const shoes = line("a", { quantity: 1, unitPricePaise: 2999_00, gstRate: 5, discountPaise: 449_85 });
     const sandals = line("b", { quantity: 1, unitPricePaise: 1299_00, gstRate: 5 });
-    expect(shoes.taxablePaise).toBe(2427_76);
+    expect(shoes.taxablePaise).toBe(2427_77);
     const note = creditNoteFor({ lines: [shoes, sandals], roundOffPaise: -15, returnedRoundOffPaise: 0 }, [{ lineId: "a", quantity: 1 }], { roundOff: true });
     expect(note.fullyReturned).toBe(false);
-    expect(note.cgstPaise + note.sgstPaise).toBe(121_39);
+    expect(note.cgstPaise + note.sgstPaise).toBe(121_38);
     expect(note.roundOffPaise).toBe(-15);
     expect(note.totalPaise).toBe(2549_00);
     // No round-off when the business does not round.

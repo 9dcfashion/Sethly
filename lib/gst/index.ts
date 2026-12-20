@@ -6,3 +6,5 @@ export * from "./words";
 export * from "./numbering";
 export * from "./engine";
 export * from "./document";
+export * from "./outlet";
+export * from "./composition";

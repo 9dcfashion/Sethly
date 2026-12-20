@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { Decimal, formatINR, formatQty, roundPaise } from "@/lib/money";
+import { roundOffToRupee } from "@/lib/gst";
 import { useAction } from "@/lib/use-action";
 import { creditNoteSchema } from "@/lib/validation/sales";
 import { createCreditNoteAction } from "../../actions";
@@ -56,6 +57,7 @@ export function CreditNoteForm({
   lines,
   outletId,
   invoiceNumber,
+  roundOff = false,
 }: {
   invoiceId: string;
   amountDuePaise: number;
@@ -63,6 +65,8 @@ export function CreditNoteForm({
   /** For a manager's PIN when the return needs one (cash above the limit, an item that cannot be returned). */
   outletId?: string;
   invoiceNumber?: string;
+  /** The business rounds bills to the rupee: credit notes are rounded the same way (D12). */
+  roundOff?: boolean;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -81,10 +85,11 @@ export function CreditNoteForm({
 
   // Estimate only: each line in proportion to the quantity returned. The database works out the exact figure.
   const checks = lines.map((line, i) => checkQuantity(typed?.[i]?.quantity ?? "", line));
-  const estimate = checks.reduce(
+  const lineSum = checks.reduce(
     (sum, c, i) => (c.quantity ? sum + roundPaise(new Decimal(lines[i].totalPaise).times(c.quantity).dividedBy(lines[i].sold)) : sum),
     0,
   );
+  const estimate = roundOff ? roundOffToRupee(lineSum).roundedPaise : lineSum;
   const selected = checks.filter((c) => c.quantity).length;
   const adjusted = Math.min(amountDuePaise, estimate);
   const refund = estimate - adjusted;

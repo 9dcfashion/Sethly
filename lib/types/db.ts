@@ -105,6 +105,8 @@ export interface Outlet {
   /** Takeaway orders from the public menu without a table. */
   online_ordering: boolean;
   google_review_url: string | null;
+  /** GST on restaurant service here: null = each dish's own rate, 5, or 18 (specified premises). 20261221010100. */
+  restaurant_gst_rate?: number | string | null;
 }
 
 export interface Role {
@@ -153,6 +155,10 @@ export interface Product {
   gst_rate: number;
   cess_rate: number;
   sale_price_paise: number;
+  /** Sale price with fractions of a paisa (206.27 = ₹2.0627), when it has them. 20261221010100. */
+  sale_price_exact_paise?: number | string | null;
+  /** Menu price when this shelf item is served at a table (restaurant service). 20261221010100. */
+  served_price_paise?: number | null;
   price_includes_tax: boolean;
   mrp_paise: number | null;
   track_inventory: boolean;
@@ -460,6 +466,8 @@ export interface SalesInvoiceItem {
   total_paise: number;
   /** Printed MRP per unit when the bill was made (null: no MRP). Optional: older loaders do not select it. */
   mrp_paise?: number | null;
+  /** Unit price with fractions of a paisa (206.27 = ₹2.0627), when it had them. 20261221010100. */
+  unit_price_exact_paise?: number | string | null;
 }
 
 export interface SalesPayment {

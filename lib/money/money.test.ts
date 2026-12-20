@@ -108,3 +108,18 @@ describe("dates (IST)", () => {
     expect(addDays("2026-02-28", 1)).toBe("2026-03-01");
   });
 });
+
+describe("prices below a paisa (D09: ₹2.0627 a tablet)", () => {
+  it("reads up to 4 decimals of a rupee as paise with 2 decimals", async () => {
+    const { rupeesToExactPaise, fractionalPaise, formatUnitPrice } = await import("./index");
+    expect(rupeesToExactPaise("2.0627")).toBe(206.27);
+    expect(rupeesToExactPaise("30.94")).toBe(3094);
+    expect(rupeesToExactPaise("2.06275")).toBe(206.28);
+    expect(rupeesToExactPaise("-1")).toBeNull();
+    expect(fractionalPaise(206.27)).toBe(206.27);
+    expect(fractionalPaise(206)).toBeNull();
+    expect(formatUnitPrice(206.27)).toBe("₹2.0627");
+    expect(formatUnitPrice(206.2)).toBe("₹2.062");
+    expect(formatUnitPrice(20600)).toBe("₹206.00");
+  });
+});

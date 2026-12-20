@@ -122,6 +122,9 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "gst.period_locked": "GST month locked",
   "gst.period_unlocked": "GST month unlocked",
   "gst.settings_changed": "E-invoice setting changed",
+  "gst.outlet_food_rate": "GST on food at an outlet changed",
+  "gst.composition_opening": "Sales before Sethly entered (composition limit)",
+  "gst.scheme_switched": "Switched from composition to regular GST",
   // Khata
   "khata.payment_received": "Khata payment received",
   "khata.opening_balance": "Khata opening balance set",

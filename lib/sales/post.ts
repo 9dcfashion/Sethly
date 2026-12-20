@@ -17,7 +17,13 @@ import {
   sellerStateCode,
   TOTAL_MISMATCH_TOLERANCE_PAISE,
   UNREGISTERED_RECIPIENT_DETAILS_THRESHOLD_PAISE,
+  RESTAURANT_SERVICE_SAC,
+  crossesCompositionLimit,
+  expectedLineRate,
+  isServedLine,
+  outletRestaurantRate,
   type InvoiceTotals,
+  type TaxSplit,
 } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
 import { verifyRetailSale } from "@/lib/retail/verify";
@@ -40,6 +46,7 @@ export type PostErrorCode =
   /** Wave 2 (controls): an offline bill dated in the past needs the manager's OK / its day is closed. */
   | "backdated"
   | "backdated_closed"
+  | "composition_limit"
   | "server_error";
 
 export interface PostWarning {
@@ -167,21 +174,30 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
 
   // ── Recompute with the same engine the client used ────────────────────────
   let totals: InvoiceTotals;
+  const engineInput = (split: TaxSplit) => ({
+    lines: data.lines.map((l) => ({
+      quantity: l.quantity,
+      // A price with fractions of a paisa (₹2.0627 a tablet) is billed exactly; the line amount is whole paise.
+      unitPricePaise: l.unit_price_exact_paise ?? l.unit_price_paise,
+      priceIncludesTax: l.price_includes_tax,
+      discountPaise: l.discount_paise,
+      gstRate: l.gst_rate,
+      cessRate: l.cess_rate,
+    })),
+    billDiscountPaise: data.bill_discount_paise,
+    chargeTax: taxed,
+    isInterState: interState,
+    roundOff: business.round_off_enabled,
+    split,
+  });
   try {
-    totals = computeInvoice({
-      lines: data.lines.map((l) => ({
-        quantity: l.quantity,
-        unitPricePaise: l.unit_price_paise,
-        priceIncludesTax: l.price_includes_tax,
-        discountPaise: l.discount_paise,
-        gstRate: l.gst_rate,
-        cessRate: l.cess_rate,
-      })),
-      billDiscountPaise: data.bill_discount_paise,
-      chargeTax: taxed,
-      isInterState: interState,
-      roundOff: business.round_off_enabled,
-    });
+    totals = computeInvoice(engineInput("equal"));
+    // A till still running the app from before CGST = SGST (or an offline bill queued then)
+    // computed the old split. Its printed bill is accepted exactly as the customer got it.
+    if (diffTotals(totals, data.totals, TOTAL_MISMATCH_TOLERANCE_PAISE).length > 0 && !interState && taxed) {
+      const legacy = computeInvoice(engineInput("floor"));
+      if (diffTotals(legacy, data.totals, TOTAL_MISMATCH_TOLERANCE_PAISE).length === 0) totals = legacy;
+    }
   } catch (error) {
     if (error instanceof GstEngineError) {
       const where = error.lineIndex !== undefined ? `Line ${error.lineIndex + 1}: ` : "";
@@ -260,6 +276,20 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     }
   }
 
+  // D28: under composition, a bill that takes the year's turnover past the limit must be the first
+  // tax invoice. Refused (online only) with the way out: the owner switches to regular in 2 taps.
+  if (business.gst_scheme === "composition" && !offline) {
+    const { data: meter } = await createAdminClient().rpc("composition_turnover_for", { p_business_id: business.id });
+    const m = meter as { turnover_paise: number; limit_paise: number } | null;
+    if (m && crossesCompositionLimit(Number(m.turnover_paise), Number(m.limit_paise), totals.taxablePaise)) {
+      return {
+        ok: false,
+        code: "composition_limit",
+        message: `This bill takes this year's sales past ${formatINR(Number(m.limit_paise))}, the composition limit. From this bill on you must charge GST: ask the owner to tap "Switch to regular GST" on the home screen, then make the bill again.`,
+      };
+    }
+  }
+
   const documentType = resolveDocumentType({
     scheme: business.gst_scheme,
     lineGstRates: computedLines.map((l) => l.gstRate),
@@ -309,6 +339,9 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     );
     const activeRates = new Set(((ratesResult.data ?? []) as Array<{ rate: number; is_active: boolean }>).filter((r) => r.is_active).map((r) => Number(r.rate)));
     const units = new Set(((unitsResult.data ?? []) as Array<{ code: string }>).map((u) => u.code));
+    // GST per outlet (lib/gst/outlet.ts): restaurant service follows the outlet's rate; a shelf item
+    // served at a table (meta.restaurant_service) is restaurant service.
+    const outletRate = outletRestaurantRate(outlet);
 
     for (const [i, line] of data.lines.entries()) {
       let problem: string | null = null;
@@ -321,9 +354,15 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
         const p = products.get(line.product_id);
         // An unknown product is reported by the database with a clearer message.
         // A clothing-slab item's rate is decided per piece and checked by verifyRetailSale; its cess still must match.
-        if (p && ((!p.gst_slab && Number(p.gst_rate) !== Number(line.gst_rate)) || Number(p.cess_rate) !== Number(line.cess_rate))) {
-          problem = `The GST rate of "${p.name}" has changed. Refresh the catalog and try again.`;
+        const served = isServedLine(line.meta);
+        const want = p ? expectedLineRate({ ownRate: Number(p.gst_rate), hsn: line.hsn_code, served, outletRate }) : 0;
+        if (p && (((!p.gst_slab || served) && want !== Number(line.gst_rate)) || Number(p.cess_rate) !== Number(line.cess_rate))) {
+          problem = served
+            ? `"${p.name}" served at the table is restaurant service at ${want}% GST. Reload the bill and try again.`
+            : `The GST rate of "${p.name}" has changed. Refresh the catalog and try again.`;
         }
+      } else if (outletRate !== null && expectedLineRate({ ownRate: Number(line.gst_rate), hsn: line.hsn_code, served: false, outletRate }) !== Number(line.gst_rate)) {
+        problem = `Line ${i + 1}: food served at ${outlet.name} is billed at ${outletRate}% GST.`;
       } else if (!activeRates.has(Number(line.gst_rate))) {
         problem = `Line ${i + 1}: ${line.gst_rate}% is not a GST rate in use. Pick one from the list.`;
       } else if (Number(line.cess_rate) !== 0) {
@@ -400,10 +439,12 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
       return {
         product_id: line.product_id,
         description: line.description,
-        hsn_code: line.hsn_code,
+        // A shelf item served at a table is restaurant service on the bill (D01: the same Coke two ways).
+        hsn_code: isServedLine(line.meta) ? RESTAURANT_SERVICE_SAC : line.hsn_code,
         quantity: line.quantity,
         unit_code: line.unit_code,
         unit_price_paise: line.unit_price_paise,
+        ...(line.unit_price_exact_paise != null ? { unit_price_exact_paise: line.unit_price_exact_paise } : {}),
         price_includes_tax: line.price_includes_tax,
         discount_paise: c.discountPaise,
         taxable_paise: c.taxablePaise,

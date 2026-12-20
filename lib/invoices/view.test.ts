@@ -650,7 +650,8 @@ describe("thermal slip", () => {
     expect(text).toContain("Cappuccino (Large)\n 2 x 180.00\n360.00");
     expect(text).toContain(" + Extra shot 2 x 30.00\n60.00");
     expect(text).toContain("Masala Dosa (complimentary)\n 1\nFree");
-    expect(text).toMatch(/Service charge \(10%\)\n57\.00\n 54\.29 \+ GST 5%/);
+    // ₹54.29 + CGST 1.36 + SGST 1.36 (each half rounded on its own).
+    expect(text).toMatch(/Service charge \(10%\)\n57\.01\n 54\.29 \+ GST 5%/);
     // HSN/SAC and GST once for the bill, not under every dish; no units on counted items.
     expect(text).toContain("HSN/SAC: 9963");
     expect(text).not.toMatch(/HSN 9963|NOS|PCS|\| GST 5%|x 0\.00/);

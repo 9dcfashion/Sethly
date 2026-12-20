@@ -24,6 +24,8 @@ export interface CatalogProduct {
   gst_rate: number;
   cess_rate: number;
   sale_price_paise: number;
+  /** The price with fractions of a paisa (206.27 for ₹2.0627 a tablet, D09). Optional: older catalogs do not have it. */
+  sale_price_exact_paise?: number | null;
   price_includes_tax: boolean;
   track_inventory: boolean;
   /** Stock at the active outlet. Null when unknown (no permission, or not tracked). */
@@ -182,6 +184,8 @@ export interface PosContext {
   now?: () => Date;
   /** Offers and the weighing-scale label layout (lib/retail). Absent = no offers. */
   retail?: RetailPosData;
+  /** GST on restaurant service (SAC 996331) at this outlet: 5, 18, or null = each dish's own rate (lib/gst/outlet.ts). */
+  restaurantGstRate?: number | null;
 }
 
 /** Display settings and permissions for the POS screen (not used by the cart maths). */

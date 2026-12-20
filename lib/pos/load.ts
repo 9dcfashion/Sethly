@@ -23,6 +23,7 @@ interface ProductRow {
   gst_rate: number;
   cess_rate: number;
   sale_price_paise: number;
+  sale_price_exact_paise?: number | string | null;
   price_includes_tax: boolean;
   track_inventory: boolean;
   image_path: string | null;
@@ -48,7 +49,7 @@ async function loadProducts(ctx: AppContext): Promise<ProductRow[]> {
   for (let page = 0; page < MAX_PAGES; page++) {
     const { data, error } = await ctx.supabase
       .from("products")
-      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label, category_id, gst_slab, tare_grams, scale_code, variant_of, variant_size, variant_colour, is_style, track_serials, is_kit")
+      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, sale_price_exact_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label, category_id, gst_slab, tare_grams, scale_code, variant_of, variant_size, variant_colour, is_style, track_serials, is_kit")
       .eq("business_id", ctx.business.id)
       .eq("is_active", true)
       // Second-hand pieces are sold one by one under the margin scheme (Serials & vouchers → Old items).
@@ -128,6 +129,7 @@ export async function loadPosCatalog(ctx: AppContext, outletId: string): Promise
     gst_rate: Number(p.gst_rate),
     cess_rate: Number(p.cess_rate),
     sale_price_paise: Number(p.sale_price_paise),
+    sale_price_exact_paise: p.sale_price_exact_paise == null ? null : Number(p.sale_price_exact_paise),
     price_includes_tax: p.price_includes_tax,
     track_inventory: p.track_inventory,
     // No stock row yet means nothing has been received: zero, not unknown.
