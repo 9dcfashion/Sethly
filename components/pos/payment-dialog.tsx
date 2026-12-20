@@ -119,6 +119,8 @@ function PaymentForm({
   onConfirm,
   onCancel,
   onRefreshCatalog,
+  amountPaise,
+  submitLabel,
 }: {
   cart: CartState;
   summary: CartSummary;
@@ -128,8 +130,11 @@ function PaymentForm({
   onConfirm: (confirmation: PaymentConfirmation) => void;
   onCancel: () => void;
   onRefreshCatalog?: () => void;
+  /** What to collect when it is not the bill total (an exchange: the bill less the credit note). */
+  amountPaise?: number;
+  submitLabel?: string;
 }) {
-  const total = summary.totals.totalPaise;
+  const total = amountPaise ?? summary.totals.totalPaise;
   const customer = cart.customer;
   const hasRecord = !!customer?.id;
   const phoneOk = hasRecord && isValidMobile(customer.phone);
@@ -526,7 +531,7 @@ function PaymentForm({
         </Button>
         <Button type="submit" size="lg" className="h-11 min-w-44 text-base" disabled={posting} aria-busy={posting}>
           {posting ? <Loader2 className="animate-spin" aria-hidden /> : null}
-          {posting ? "Saving the bill…" : error ? "Try again" : "Save bill"}
+          {posting ? "Saving the bill…" : error ? "Try again" : (submitLabel ?? "Save bill")}
           {!posting ? <Kbd>Enter</Kbd> : null}
         </Button>
       </div>
@@ -552,7 +557,11 @@ export function PaymentDialog({
   error: PayError | null;
   onConfirm: (confirmation: PaymentConfirmation) => void;
   onRefreshCatalog?: () => void;
+  amountPaise?: number;
+  submitLabel?: string;
+  description?: string;
 }) {
+  const { description, ...formProps } = form;
   return (
     <Dialog open={open} onOpenChange={(next) => (form.posting ? undefined : onOpenChange(next))}>
       <DialogContent
@@ -565,9 +574,9 @@ export function PaymentDialog({
       >
         <DialogHeader>
           <DialogTitle>Take payment</DialogTitle>
-          <DialogDescription>Split across modes if needed. The amounts must add up to the bill total.</DialogDescription>
+          <DialogDescription>{description ?? "Split across modes if needed. The amounts must add up to the bill total."}</DialogDescription>
         </DialogHeader>
-        {open ? <PaymentForm {...form} onCancel={() => onOpenChange(false)} /> : null}
+        {open ? <PaymentForm {...formProps} onCancel={() => onOpenChange(false)} /> : null}
       </DialogContent>
     </Dialog>
   );

@@ -81,7 +81,7 @@ export const APPROVAL_KIND_LABELS: Record<ApprovalKind, string> = {
   cash_variance: "Cash difference",
   day_unlock: "Closed day changed",
   other: "Approval",
-  return_override: "Return after the return window",
+  return_override: "Return or refund needs a manager",
   credit_limit: "Khata over the credit limit",
 };
 

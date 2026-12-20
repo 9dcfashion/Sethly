@@ -39,14 +39,18 @@ export async function createCreditNoteAction(input: unknown): Promise<ActionResu
         );
       }
     }
+    const args = {
+      p_invoice_id: data.invoice_id,
+      p_items: data.items.map((i) => ({ invoice_item_id: i.invoice_item_id, quantity: i.quantity })),
+      p_reason: data.reason,
+      p_restock: data.restock,
+      p_refund_mode: data.refund_mode,
+    };
+    // With a manager's approval (cash above the limit, an item that cannot be returned): checked and used in the same call.
     const id = unwrap(
-      await ctx.supabase.rpc("create_credit_note", {
-        p_invoice_id: data.invoice_id,
-        p_items: data.items.map((i) => ({ invoice_item_id: i.invoice_item_id, quantity: i.quantity })),
-        p_reason: data.reason,
-        p_restock: data.restock,
-        p_refund_mode: data.refund_mode,
-      }),
+      data.approval_id
+        ? await ctx.supabase.rpc("create_credit_note_approved", { ...args, p_approval_id: data.approval_id })
+        : await ctx.supabase.rpc("create_credit_note", args),
     ) as string | null;
     if (!id) throw new ActionError("The credit note could not be created");
     refresh(data.invoice_id);

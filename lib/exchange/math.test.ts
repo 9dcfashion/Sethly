@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { computeInvoice } from "@/lib/gst";
 import {
+  cashOverLimit,
+  cashRefundLimitOf,
   creditNoteFor,
   daysBetween,
+  defaultRefundMode,
+  refundEntries,
+  splitGiveBack,
+  storeCreditToRestore,
   paidEach,
   remainingQuantity,
   returnShare,
@@ -177,5 +183,65 @@ describe("return window", () => {
     expect(returnWindowOf({ return_window_days: 7, return_window_on: null, business_type: "restaurant" })).toBeNull();
     expect(returnWindowOf({ return_window_days: 2, return_window_on: true, business_type: "restaurant" })).toBe(2);
     expect(returnWindowOf({ return_window_days: 7, return_window_on: false, business_type: "retail" })).toBeNull();
+  });
+});
+
+describe("refund split (store credit first)", () => {
+  it("D10: ₹1,200 of store credit comes back first, the rest to the card", () => {
+    const restore = storeCreditToRestore({ storeCreditPaidPaise: 1200_00, storeCreditBackPaise: 0, availablePaise: 7990_00, appliedPaise: 0 });
+    expect(restore).toBe(1200_00);
+    const mode = defaultRefundMode([
+      { mode: "store_credit", amountPaise: 1200_00 },
+      { mode: "card", amountPaise: 14497_00 },
+    ]);
+    expect(mode).toBe("card");
+    const split = splitGiveBack({ leftPaise: 7990_00, way: mode, restorePaise: restore, storeCreditPaise: null });
+    expect(split).toEqual({ storeCreditPaise: 1200_00, moneyPaise: 6790_00, moneyMode: "card" });
+    expect(refundEntries(split, " slip 1 ")).toEqual([
+      { mode: "store_credit", amount_paise: 1200_00, reference: null },
+      { mode: "card", amount_paise: 6790_00, reference: "slip 1" },
+    ]);
+  });
+
+  it("D13: ₹500 store credit + ₹1,699, and the cash limit", () => {
+    const restore = storeCreditToRestore({ storeCreditPaidPaise: 500_00, storeCreditBackPaise: 0, availablePaise: 2199_00, appliedPaise: 0 });
+    const upi = splitGiveBack({ leftPaise: 2199_00, way: "upi", restorePaise: restore, storeCreditPaise: null });
+    expect(upi).toEqual({ storeCreditPaise: 500_00, moneyPaise: 1699_00, moneyMode: "upi" });
+    const cash = splitGiveBack({ leftPaise: 2199_00, way: "cash", restorePaise: restore, storeCreditPaise: null });
+    expect(cashOverLimit(cash, 1000_00)).toBe(true);
+    expect(cashOverLimit(cash, null)).toBe(false);
+    expect(cashOverLimit(upi, 1000_00)).toBe(false);
+    expect(cashOverLimit(splitGiveBack({ leftPaise: 900_00, way: "cash", restorePaise: 0, storeCreditPaise: null }), 1000_00)).toBe(false);
+  });
+
+  it("does not restore again what an earlier return gave back, nor what pays for new items", () => {
+    expect(storeCreditToRestore({ storeCreditPaidPaise: 1200_00, storeCreditBackPaise: 1200_00, availablePaise: 6110_71, appliedPaise: 0 })).toBe(0);
+    expect(storeCreditToRestore({ storeCreditPaidPaise: 1200_00, storeCreditBackPaise: 200_00, availablePaise: 6000_00, appliedPaise: 0 })).toBe(1000_00);
+    // The new items take ₹800 of the credit: only ₹400 more has to stay store credit.
+    expect(storeCreditToRestore({ storeCreditPaidPaise: 1200_00, storeCreditBackPaise: 0, availablePaise: 2000_00, appliedPaise: 800_00 })).toBe(400_00);
+    // Less coming back than the store credit used: all of it is store credit.
+    expect(storeCreditToRestore({ storeCreditPaidPaise: 1200_00, storeCreditBackPaise: 0, availablePaise: 700_00, appliedPaise: 0 })).toBe(700_00);
+  });
+
+  it("lets the store credit part be typed, capped at what goes back, and 'all as store credit'", () => {
+    expect(splitGiveBack({ leftPaise: 2000_00, way: "cash", restorePaise: 0, storeCreditPaise: 500_00 })).toEqual({ storeCreditPaise: 500_00, moneyPaise: 1500_00, moneyMode: "cash" });
+    expect(splitGiveBack({ leftPaise: 2000_00, way: "cash", restorePaise: 0, storeCreditPaise: 9999_00 })).toEqual({ storeCreditPaise: 2000_00, moneyPaise: 0, moneyMode: null });
+    expect(splitGiveBack({ leftPaise: 2000_00, way: "store_credit", restorePaise: 500_00, storeCreditPaise: 100_00 })).toEqual({ storeCreditPaise: 2000_00, moneyPaise: 0, moneyMode: null });
+    expect(splitGiveBack({ leftPaise: 0, way: "upi", restorePaise: 500_00, storeCreditPaise: null })).toEqual({ storeCreditPaise: 0, moneyPaise: 0, moneyMode: null });
+    expect(refundEntries({ storeCreditPaise: 0, moneyPaise: 0, moneyMode: null })).toEqual([]);
+  });
+
+  it("defaults to cash when the bill had no money payment", () => {
+    expect(defaultRefundMode([{ mode: "store_credit", amountPaise: 500_00 }, { mode: "credit", amountPaise: 100_00 }])).toBe("cash");
+    expect(defaultRefundMode([{ mode: "upi", amountPaise: 100_00 }, { mode: "cash", amountPaise: 300_00 }])).toBe("cash");
+  });
+});
+
+describe("cashRefundLimitOf", () => {
+  it("the owner never has a limit; an unset limit is none", () => {
+    expect(cashRefundLimitOf({ system_key: "owner", max_cash_refund_paise: 0 })).toBeNull();
+    expect(cashRefundLimitOf({ system_key: "cashier", max_cash_refund_paise: "100000" })).toBe(1000_00);
+    expect(cashRefundLimitOf({ system_key: null, max_cash_refund_paise: null })).toBeNull();
+    expect(cashRefundLimitOf(null)).toBeNull();
   });
 });

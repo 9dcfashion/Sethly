@@ -3,7 +3,7 @@
  * functions into the screen's types. Pure, so it is unit tested.
  */
 import type { RefundMode } from "./math";
-import type { ExchangeResult, FoundBill, ReturnBill, StoreCredit } from "./types";
+import type { ExchangeResult, FoundBill, RefundRow, ReturnBill, StoreCredit } from "./types";
 
 type Json = Record<string, unknown>;
 
@@ -58,6 +58,11 @@ export function parseReturnBill(raw: unknown, decimalUnits: ReadonlySet<string>)
         discountPaise: num(l.discount_paise),
         gstRate: num(l.gst_rate),
         trackInventory: l.track_inventory === true,
+        noReturn: l.no_return === true,
+        noReturnReason: str(l.no_return_reason),
+        batch: l.batch && typeof l.batch === "object"
+          ? { id: String((l.batch as Json).id), batchNo: str((l.batch as Json).batch_no), expiryDate: str((l.batch as Json).expiry_date) }
+          : null,
         // A line sold as 0.5 kg must be returnable as 0.25 even if the unit list changed since.
         allowDecimal: decimalUnits.has(unitCode) || quantity.includes(".") || returnedQty.includes("."),
         quantity,
@@ -83,7 +88,30 @@ export function parseReturnBill(raw: unknown, decimalUnits: ReadonlySet<string>)
       date: String(c.credit_note_date),
       totalPaise: num(c.total_paise),
     })),
+    payments: ((data.payments as Json[] | null) ?? []).map((p) => ({ mode: String(p.mode), amountPaise: num(p.amount_paise) })),
+    storeCreditPaidPaise: num(data.store_credit_paid_paise),
+    storeCreditBackPaise: num(data.store_credit_back_paise),
   };
+}
+
+/** The rows of credit_note_refund_list (credit note page, exchange result, refund_failed). */
+export function parseRefundRows(rows: unknown): RefundRow[] {
+  return ((rows as Json[] | null) ?? []).map((r) => ({
+    id: String(r.id),
+    mode: String(r.mode) as RefundRow["mode"],
+    amountPaise: num(r.amount_paise),
+    status: r.status === "failed" ? "failed" : "paid",
+    reference: str(r.reference),
+    storeCreditCode: str(r.store_credit_code),
+    replacesId: str(r.replaces_id),
+    note: str(r.note),
+    failedAt: str(r.failed_at),
+    failureNote: str(r.failure_note),
+    failedByName: str(r.failed_by_name),
+    approvedByName: str(r.approved_by_name),
+    createdAt: String(r.created_at ?? ""),
+    createdByName: str(r.created_by_name),
+  }));
 }
 
 export function parseFoundBills(rows: unknown): FoundBill[] {
@@ -121,6 +149,7 @@ export function parseExchangeResult(raw: unknown): ExchangeResult {
     outsideWindow: r.outside_window === true,
     duplicate: r.duplicate === true,
     warnings: ((r.warnings as Array<{ code: string; message: string }> | null) ?? []).map((w) => ({ code: String(w.code), message: String(w.message) })),
+    refunds: parseRefundRows(r.refunds),
   };
 }
 

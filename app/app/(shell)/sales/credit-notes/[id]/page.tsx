@@ -9,6 +9,7 @@ import { amountInWords, displayHsn, formatMobile, formatRate, stateLabel, stateT
 import { formatINR, formatQty } from "@/lib/money";
 import type { CreditNote, CreditNoteItem, SalesInvoice } from "@/lib/types/db";
 import { CreditNoteSettlement } from "@/components/exchange/credit-note-settlement";
+import { cashRefundLimitOf } from "@/lib/exchange/math";
 import { PrintButton } from "./print-button";
 
 export const metadata = { title: "Credit note" };
@@ -177,7 +178,22 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
           <div className="grid content-start gap-3">
             <div>
               <h2 className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">How the customer gets the value back</h2>
-              <CreditNoteSettlement supabase={ctx.supabase} note={note} />
+              <CreditNoteSettlement
+                supabase={ctx.supabase}
+                note={note}
+                refundContext={
+                  invoice && (ctx.can("sales.exchange") || ctx.can("sales.credit_note"))
+                    ? {
+                        creditNoteId: note.id,
+                        creditNoteNumber: note.credit_note_number,
+                        invoiceId: invoice.id,
+                        invoiceNumber: invoice.invoice_number,
+                        outletId: ctx.outlet?.id ?? note.outlet_id,
+                        cashRefundLimitPaise: cashRefundLimitOf(ctx.role as { system_key?: string | null; max_cash_refund_paise?: number | null }),
+                      }
+                    : null
+                }
+              />
             </div>
             <p className="text-muted-foreground">
               {note.restock && items.some((i) => (i as CreditNoteItem & { restocked?: boolean | null }).restocked === false)

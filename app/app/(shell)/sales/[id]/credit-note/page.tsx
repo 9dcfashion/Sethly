@@ -20,12 +20,12 @@ export default async function CreditNotePage({ params }: { params: Promise<{ id:
 
   const { data: invoiceRow } = await ctx.supabase
     .from("sales_invoices")
-    .select("id, invoice_number, invoice_date, customer_name, status, amount_due_paise, total_paise")
+    .select("id, invoice_number, invoice_date, customer_name, status, amount_due_paise, total_paise, outlet_id")
     .eq("id", id)
     .eq("business_id", ctx.business.id)
     .maybeSingle();
   if (!invoiceRow) notFound();
-  const invoice = invoiceRow as Pick<SalesInvoice, "id" | "invoice_number" | "invoice_date" | "customer_name" | "status" | "amount_due_paise" | "total_paise">;
+  const invoice = invoiceRow as Pick<SalesInvoice, "id" | "invoice_number" | "invoice_date" | "customer_name" | "status" | "amount_due_paise" | "total_paise" | "outlet_id">;
   const backHref = `/app/sales/${invoice.id}`;
 
   const header = (
@@ -120,7 +120,7 @@ export default async function CreditNotePage({ params }: { params: Promise<{ id:
   return (
     <>
       {header}
-      <CreditNoteForm invoiceId={invoice.id} amountDuePaise={invoice.amount_due_paise} lines={lines} />
+      <CreditNoteForm invoiceId={invoice.id} amountDuePaise={invoice.amount_due_paise} lines={lines} outletId={invoice.outlet_id} invoiceNumber={invoice.invoice_number} />
     </>
   );
 }

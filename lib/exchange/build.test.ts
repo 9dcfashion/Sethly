@@ -3,7 +3,7 @@ import { computeInvoice } from "@/lib/gst";
 import { addProduct, buildPosContext, emptyCart } from "@/lib/pos/cart";
 import type { CartState, CatalogProduct } from "@/lib/pos/types";
 import { exchangeInputSchema } from "./schema";
-import { buildExchangeInput, cartForBill, exchangeView, picksOf } from "./build";
+import { buildExchangeInput, cartForBill, exchangeView, noReturnPicks, picksOf } from "./build";
 import type { ReturnBill, ReturnBillLine } from "./types";
 
 const ctx = buildPosContext({
@@ -52,6 +52,9 @@ function billLine(id: string, quantity: number, unitPricePaise: number, gstRate:
     gstRate,
     trackInventory: true,
     allowDecimal: false,
+    noReturn: false,
+    noReturnReason: null,
+    batch: null,
     quantity: String(quantity),
     taxablePaise: l.taxablePaise,
     cgstPaise: l.cgstPaise,
@@ -82,6 +85,9 @@ function bill(lines: ReturnBillLine[], over: Partial<ReturnBill> = {}): ReturnBi
     windowDays: 7,
     lines,
     creditNotes: [],
+    payments: [{ mode: "cash", amountPaise: rounded }],
+    storeCreditPaidPaise: 0,
+    storeCreditBackPaise: 0,
     ...over,
   };
 }
@@ -108,8 +114,10 @@ describe("buildExchangeInput", () => {
     const built = buildExchangeInput({ clientUuid: CLIENT, bill: shirtBill, choices, cart, ctx, giveBack: "cash", pay: { mode: "upi" } });
     if (!built.ok) throw new Error(built.error);
     const parsed = exchangeInputSchema.parse(built.input);
-    expect(parsed.lines).toEqual([{ invoice_item_id: LINE_ID, quantity: "1", reason: "size", restock: true }]);
-    expect(parsed.refund_mode).toBe("cash");
+    expect(parsed.lines).toEqual([{ invoice_item_id: LINE_ID, quantity: "1", reason: "size", restock: true, batch_no: null }]);
+    // Nothing goes back (the customer pays): no refund lines.
+    expect(parsed.refund_mode).toBeNull();
+    expect(parsed.refunds).toEqual([]);
     expect(parsed.sale?.client_uuid).toBe(CLIENT);
     expect(parsed.sale?.payments).toEqual([{ mode: "upi", amount_paise: 1960_00, reference: null }]);
     expect(parsed.sale?.totals.totalPaise).toBe(2999_00);
@@ -122,6 +130,7 @@ describe("buildExchangeInput", () => {
     if (!kept.ok) throw new Error(kept.error);
     expect(kept.input.sale).toBeNull();
     expect(kept.input.refund_mode).toBeNull();
+    expect(kept.input.refunds).toEqual([{ mode: "store_credit", amount_paise: 1039_00, reference: null }]);
     expect(kept.view.settlement.keptPaise).toBe(1039_00);
   });
 
@@ -140,6 +149,8 @@ describe("buildExchangeInput", () => {
     if (!built.ok) throw new Error(built.error);
     expect(built.input.sale?.payments).toEqual([]);
     expect(built.view.settlement.giveBackPaise).toBe(500_00);
+    expect(built.input.refund_mode).toBe("upi");
+    expect(built.input.refunds).toEqual([{ mode: "upi", amount_paise: 500_00, reference: null }]);
   });
 
   it("stops early with a plain message", () => {
@@ -180,5 +191,97 @@ describe("buildExchangeInput", () => {
     const cart = cartForBill(emptyCart(CLIENT), b2b);
     expect(cart.supplyType).toBe("b2b");
     expect(cart.customer?.id).toBe("55555555-5555-4555-8555-555555555555");
+  });
+});
+
+describe("refund split, several payments, hand-over and batch", () => {
+  const SC = "66666666-6666-4666-8666-666666666666";
+  const OUTLET_B = "77777777-7777-4777-8777-777777777777";
+
+  it("D10: store credit the bill used comes back first, the rest to the card", () => {
+    const b = bill([billLine(LINE_ID, 1, 1999_00, 5)], {
+      payments: [{ mode: "card", amountPaise: 14497_00 }, { mode: "store_credit", amountPaise: 1200_00 }],
+      storeCreditPaidPaise: 1200_00,
+    });
+    const choices = { [LINE_ID]: { quantity: "1", reason: null, restock: true } };
+    const view = exchangeView({ bill: b, choices, cart: emptyCart(CLIENT), ctx, giveBack: "card" });
+    expect(view.restorePaise).toBe(1200_00);
+    expect(view.split).toEqual({ storeCreditPaise: 1200_00, moneyPaise: 799_00, moneyMode: "card" });
+    const built = buildExchangeInput({ clientUuid: CLIENT, bill: b, choices, cart: emptyCart(CLIENT), ctx, giveBack: "card", refundReference: "slip 9" });
+    if (!built.ok) throw new Error(built.error);
+    const parsed = exchangeInputSchema.parse(built.input);
+    expect(parsed.refunds).toEqual([
+      { mode: "store_credit", amount_paise: 1200_00, reference: null },
+      { mode: "card", amount_paise: 799_00, reference: "slip 9" },
+    ]);
+    expect(parsed.refund_mode).toBe("card");
+    // Typed down to ₹200 of store credit (the server refuses it unless a manager allows).
+    const edited = exchangeView({ bill: b, choices, cart: emptyCart(CLIENT), ctx, giveBack: "card", storeCreditPaise: 200_00 });
+    expect(edited.split).toEqual({ storeCreditPaise: 200_00, moneyPaise: 1799_00, moneyMode: "card" });
+  });
+
+  it("D14: cash + UPI for the difference, the new pair handed over at outlet B", () => {
+    const b = bill([billLine(LINE_ID, 1, 2399_00, 5)]);
+    const shoe = { ...product(KURTA_ID, "Stride Max 10", 3299_00, 18), stock: 0 };
+    const r = addProduct(cartForBill(emptyCart(CLIENT), b), shoe, ctx);
+    if (!r.ok) throw new Error(r.error);
+    const choices = { [LINE_ID]: { quantity: "1", reason: "size" as const, restock: true } };
+    const handover = { [KURTA_ID]: { outletId: OUTLET_B, outletName: "B Vesu", stock: 2 } };
+    const built = buildExchangeInput({
+      clientUuid: CLIENT,
+      bill: b,
+      choices,
+      cart: r.cart,
+      ctx,
+      giveBack: "cash",
+      pay: { payments: [{ mode: "cash", amountPaise: 500_00, reference: "" }, { mode: "upi", amountPaise: 400_00, reference: "" }] },
+      handover,
+    });
+    if (!built.ok) throw new Error(built.error);
+    const parsed = exchangeInputSchema.parse(built.input);
+    expect(parsed.sale?.payments).toEqual([
+      { mode: "cash", amount_paise: 500_00, reference: null },
+      { mode: "upi", amount_paise: 400_00, reference: null },
+    ]);
+    expect(parsed.sale?.lines[0].meta).toEqual({ handover_outlet_id: OUTLET_B });
+    expect(parsed.sale?.notes).toBe("Hand over at B Vesu: Stride Max 10 (1)");
+    expect(parsed.refunds).toEqual([]);
+    // Amounts that do not add up to what the customer pays are stopped.
+    const short = buildExchangeInput({ clientUuid: CLIENT, bill: b, choices, cart: r.cart, ctx, giveBack: "cash", pay: { payments: [{ mode: "cash", amountPaise: 500_00, reference: "" }] } });
+    expect(short.ok).toBe(false);
+  });
+
+  it("another credit note the customer holds may pay; this return's own is applied by the server", () => {
+    const b = bill([billLine(LINE_ID, 1, 1000_00, 18)]);
+    const cart = withKurta(emptyCart(CLIENT));
+    const built = buildExchangeInput({
+      clientUuid: CLIENT,
+      bill: b,
+      choices: { [LINE_ID]: { quantity: "1", reason: null, restock: true } },
+      cart,
+      ctx,
+      giveBack: "cash",
+      pay: { payments: [{ mode: "store_credit", amountPaise: 1999_00, reference: "ACN/2627/00009" }] },
+    });
+    if (!built.ok) throw new Error(built.error);
+    const parsed = exchangeInputSchema.parse(built.input);
+    expect(parsed.sale?.payments).toEqual([{ mode: "store_credit", amount_paise: 1999_00, reference: "ACN/2627/00009" }]);
+    expect(SC).toBeTruthy();
+  });
+
+  it("D09: a strip from another batch is stopped before saving; the right one is sent", () => {
+    const line = { ...billLine(LINE_ID, 2, 144_00, 5), batch: { id: SC, batchNo: "PT9", expiryDate: "2028-05-31" } };
+    const b = bill([line]);
+    const wrong = buildExchangeInput({ clientUuid: CLIENT, bill: b, choices: { [LINE_ID]: { quantity: "1", reason: null, restock: true, batchNo: "pt8" } }, cart: emptyCart(CLIENT), ctx, giveBack: "upi" });
+    expect(wrong).toEqual({ ok: false, error: "Batch PT8 was not sold on this bill (it sold batch PT9). It cannot be returned against this bill." });
+    const right = buildExchangeInput({ clientUuid: CLIENT, bill: b, choices: { [LINE_ID]: { quantity: "1", reason: null, restock: true, batchNo: " pt9" } }, cart: emptyCart(CLIENT), ctx, giveBack: "upi" });
+    if (!right.ok) throw new Error(right.error);
+    expect(right.input.lines[0]).toMatchObject({ batch_no: "pt9" });
+  });
+
+  it("lists the ticked items that cannot be returned", () => {
+    const b = bill([{ ...billLine(LINE_ID, 1, 4380_00, 18), noReturn: true, noReturnReason: "Made to order" }]);
+    expect(noReturnPicks(b, { [LINE_ID]: { quantity: "1", reason: null, restock: true } })).toHaveLength(1);
+    expect(noReturnPicks(b, {})).toHaveLength(0);
   });
 });

@@ -7,9 +7,18 @@ import { normaliseMobile } from "@/lib/gst";
 import { postInvoice } from "@/lib/sales/post";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { uuid } from "@/lib/validation/common";
-import { parseExchangeResult, parseFoundBills, parseReturnBill, parseStoreCredits } from "./parse";
-import { exchangeInputSchema, findBillsSchema, returnWindowSchema, storeCreditLookupSchema } from "./schema";
-import type { ExchangeResult, FoundBill, ReturnBill, StoreCredit } from "./types";
+import { parseExchangeResult, parseFoundBills, parseRefundRows, parseReturnBill, parseStoreCredits } from "./parse";
+import {
+  cashRefundLimitSchema,
+  exchangeInputSchema,
+  findBillsSchema,
+  noReturnSchema,
+  outletStockSchema,
+  refundFailedSchema,
+  returnWindowSchema,
+  storeCreditLookupSchema,
+} from "./schema";
+import type { ExchangeResult, FoundBill, RefundRow, ReturnBill, StoreCredit } from "./types";
 
 const RETURNS = { perm: ["sales.exchange", "sales.credit_note"] } as const;
 
@@ -44,8 +53,19 @@ export async function postExchangeAction(input: unknown): Promise<ActionResult<E
   return runAction(exchangeInputSchema, input, RETURNS, async (data, ctx) => {
     const exchange = {
       invoice_id: data.invoice_id,
-      lines: data.lines.map((l) => ({ invoice_item_id: l.invoice_item_id, quantity: l.quantity, reason: l.reason, restock: l.restock })),
+      lines: data.lines.map((l) => ({
+        invoice_item_id: l.invoice_item_id,
+        quantity: l.quantity,
+        reason: l.reason,
+        restock: l.restock,
+        ...(l.batch_no ? { batch_no: l.batch_no } : {}),
+      })),
       refund_mode: data.refund_mode,
+      // Store credit first, then one money way (post_exchange checks the store credit rule and the cash limit).
+      ...(data.refunds ? { refunds: data.refunds } : {}),
+      // A manager's discount approval for the new items (same as a POS bill): post_exchange posts the bill
+      // through post_sales_invoice_approved with it.
+      ...(data.sale?.approval_id ? { discount_approval_id: data.sale.approval_id } : {}),
       override_reason: data.override_reason,
       note: data.note,
       // Never trusted from the client: post_exchange_approved checks the manager's approval
@@ -87,6 +107,82 @@ export async function postExchangeAction(input: unknown): Promise<ActionResult<E
     if (error) throw new ActionError("The exchange was saved, but could not be shown. Open Sales to see it.");
     refresh(data.invoice_id);
     return parseExchangeResult(result);
+  });
+}
+
+/**
+ * A UPI / card refund the bank rejected: marked failed (kept on the credit note's
+ * record) and the same amount paid another way. Cash above the person's limit needs
+ * a manager's approval for the bill (kind return_override, up to the amount).
+ */
+export async function refundFailedAction(input: unknown): Promise<ActionResult<{ refunds: RefundRow[]; mode: string; amountPaise: number; storeCreditCode: string | null }>> {
+  return runAction(refundFailedSchema, input, RETURNS, async (data, ctx) => {
+    const { data: result, error } = await createAdminClient().rpc("refund_failed", {
+      p_actor: ctx.user.id,
+      p: {
+        client_uuid: data.client_uuid,
+        credit_note_id: data.credit_note_id,
+        refund_id: data.refund_id ?? null,
+        mode: data.mode,
+        reference: data.reference,
+        note: data.note,
+        approval_id: data.approval_id ?? null,
+        outlet_id: ctx.outlet?.id ?? null,
+      },
+    });
+    if (error) throw new ActionError(error.code === "42501" ? "Credit note not found" : describeDbError(error));
+    const r = result as { refunds: unknown; mode: string; amount_paise: number; store_credit_code: string | null };
+    revalidatePath(`/app/sales/credit-notes/${data.credit_note_id}`);
+    return { refunds: parseRefundRows(r.refunds), mode: r.mode, amountPaise: Number(r.amount_paise), storeCreditCode: r.store_credit_code ?? null };
+  });
+}
+
+/** How many of these products the business's outlets have ("0 here · 2 at B Vesu"). */
+export async function outletStockAction(
+  input: unknown,
+): Promise<ActionResult<Array<{ outletId: string; outletName: string; productId: string; quantity: number }>>> {
+  return runAction(outletStockSchema, input, { perm: ["sales.create", "sales.exchange", "inventory.view"] }, async (data, ctx) => {
+    const rows = unwrap(await ctx.supabase.rpc("outlet_stock_for", { p_business_id: ctx.business.id, p_product_ids: data.product_ids }));
+    return ((rows ?? []) as Array<{ outlet_id: string; outlet_name: string; product_id: string; quantity: number | string }>).map((r) => ({
+      outletId: r.outlet_id,
+      outletName: r.outlet_name,
+      productId: r.product_id,
+      quantity: Number(r.quantity),
+    }));
+  });
+}
+
+/** Product: "cannot be returned" (made to order, tinted, cut to length) and why. */
+export async function saveNoReturnAction(input: unknown): Promise<ActionResult<null>> {
+  return runAction(noReturnSchema, input, { perm: "products.manage" }, async (data, ctx) => {
+    const rows = unwrap(
+      await ctx.supabase
+        .from("products")
+        .update({ no_return: data.no_return, no_return_reason: data.no_return ? data.reason : null })
+        .eq("id", data.product_id)
+        .eq("business_id", ctx.business.id)
+        .select("id"),
+    ) as Array<{ id: string }> | null;
+    if (!rows || rows.length === 0) throw new ActionError("Product not found");
+    revalidatePath(`/app/products/${data.product_id}`);
+    return null;
+  });
+}
+
+/** Role: the most cash one return may give back without a manager's PIN (null = no limit). */
+export async function saveCashRefundLimitAction(input: unknown): Promise<ActionResult<null>> {
+  return runAction(cashRefundLimitSchema, input, { perm: "staff.manage" }, async (data, ctx) => {
+    const { data: role } = await ctx.supabase
+      .from("roles")
+      .select("id, system_key")
+      .eq("id", data.role_id)
+      .eq("business_id", ctx.business.id)
+      .maybeSingle<{ id: string; system_key: string | null }>();
+    if (!role) throw new ActionError("Role not found");
+    if (role.system_key === "owner") throw new ActionError("The owner can always give money back");
+    unwrap(await ctx.supabase.from("roles").update({ max_cash_refund_paise: data.limit_paise }).eq("id", role.id));
+    revalidatePath(`/app/staff/roles/${role.id}`);
+    return null;
   });
 }
 

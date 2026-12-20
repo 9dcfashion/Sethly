@@ -4,6 +4,7 @@ import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { Field, NativeSelect } from "@/components/shared/field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
@@ -49,9 +50,23 @@ function checkQuantity(text: string, line: ReturnLine): { quantity: Decimal | nu
   return { quantity, error: null };
 }
 
-export function CreditNoteForm({ invoiceId, amountDuePaise, lines }: { invoiceId: string; amountDuePaise: number; lines: ReturnLine[] }) {
+export function CreditNoteForm({
+  invoiceId,
+  amountDuePaise,
+  lines,
+  outletId,
+  invoiceNumber,
+}: {
+  invoiceId: string;
+  amountDuePaise: number;
+  lines: ReturnLine[];
+  /** For a manager's PIN when the return needs one (cash above the limit, an item that cannot be returned). */
+  outletId?: string;
+  invoiceNumber?: string;
+}) {
   const router = useRouter();
   const { run, pending } = useAction();
+  const approval = useApproval();
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -74,7 +89,7 @@ export function CreditNoteForm({ invoiceId, amountDuePaise, lines }: { invoiceId
   const adjusted = Math.min(amountDuePaise, estimate);
   const refund = estimate - adjusted;
 
-  function submit(values: FormValues) {
+  function submit(values: FormValues, approvalId: string | null = null) {
     let invalid = false;
     const items: Array<{ invoice_item_id: string; quantity: string }> = [];
     lines.forEach((line, i) => {
@@ -92,18 +107,47 @@ export function CreditNoteForm({ invoiceId, amountDuePaise, lines }: { invoiceId
       return;
     }
     run(
-      () => createCreditNoteAction({ invoice_id: invoiceId, items, reason: values.reason, restock: values.restock, refund_mode: values.refund_mode }),
+      () =>
+        createCreditNoteAction({
+          invoice_id: invoiceId,
+          items,
+          reason: values.reason,
+          restock: values.restock,
+          refund_mode: values.refund_mode,
+          approval_id: approvalId,
+        }),
       {
         success: "Credit note issued",
         silentError: true,
-        onError: (message) => form.setError("root", { message }),
+        onError: (message) => {
+          form.setError("root", { message });
+          // A cash refund above the limit, or an item that cannot be returned: the manager approves on this screen.
+          if (!approvalId && outletId && /cannot be returned|need a manager/i.test(message)) {
+            void approval
+              .request("return_override", {
+                outletId,
+                reason: values.reason,
+                amountPaise: values.refund_mode === "cash" ? refund : null,
+                documentType: "bill",
+                documentId: invoiceId,
+                documentLabel: invoiceNumber ?? null,
+                summary: message,
+              })
+              .then((ok) => {
+                if (ok) {
+                  form.clearErrors("root");
+                  submit(values, ok.id);
+                }
+              });
+          }
+        },
         onSuccess: (data) => router.push(`/app/sales/credit-notes/${data.id}`),
       },
     );
   }
 
   return (
-    <form noValidate onSubmit={form.handleSubmit(submit)} className="grid gap-5">
+    <form noValidate onSubmit={form.handleSubmit((values) => submit(values))} className="grid gap-5">
       <div className="overflow-x-auto rounded-xl border bg-card">
         <Table>
           <TableHeader>
@@ -236,6 +280,7 @@ export function CreditNoteForm({ invoiceId, amountDuePaise, lines }: { invoiceId
           Issue credit note
         </SubmitButton>
       </div>
+      {approval.dialog}
     </form>
   );
 }

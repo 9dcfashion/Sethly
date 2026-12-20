@@ -1,8 +1,9 @@
 "use client";
 
-import { Check, Minus, Plus } from "lucide-react";
+import { Ban, Check, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { ReturnChoice } from "@/lib/exchange/build";
+import { batchMismatch, type ReturnChoice } from "@/lib/exchange/build";
+import { formatDate } from "@/lib/dates";
 import { RETURN_REASONS, RETURN_REASON_LABELS, paidEach, remainingQuantity, returnShare } from "@/lib/exchange/math";
 import type { ReturnBillLine } from "@/lib/exchange/types";
 import { Decimal, formatINR, formatQty } from "@/lib/money";
@@ -65,7 +66,7 @@ export function ReturnLines({
         const step = (delta: number) => {
           const current = qty ?? new Decimal(0);
           const next = Decimal.min(Decimal.max(current.plus(delta), 0), remaining);
-          onChange(line.id, next.lessThanOrEqualTo(0) ? undefined : { reason: choice?.reason ?? null, restock: choice?.restock ?? true, quantity: next.toString() });
+          onChange(line.id, next.lessThanOrEqualTo(0) ? undefined : { reason: choice?.reason ?? null, restock: choice?.restock ?? true, batchNo: choice?.batchNo, quantity: next.toString() });
         };
         const toggle = () => {
           if (done) return;
@@ -93,6 +94,18 @@ export function ReturnLines({
               <button type="button" onClick={toggle} disabled={done} className="min-w-0 flex-1 text-left outline-none">
                 <span className="block font-medium">{line.description}</span>
                 <span className="tabular block text-xs text-muted-foreground">{paidText(line)}</span>
+                {line.noReturn ? (
+                  <span className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800">
+                    <Ban className="size-3" aria-hidden />
+                    Cannot be returned{line.noReturnReason ? `: ${line.noReturnReason.toLowerCase()}` : ""}
+                  </span>
+                ) : null}
+                {line.batch ? (
+                  <span className="tabular block text-xs text-muted-foreground">
+                    Sold from batch {line.batch.batchNo ?? "?"}
+                    {line.batch.expiryDate ? ` · exp ${formatDate(line.batch.expiryDate)}` : ""}
+                  </span>
+                ) : null}
                 {new Decimal(line.returned.quantity).greaterThan(0) ? (
                   <span className="block text-xs text-amber-700">
                     {done ? "Already returned in full" : `${formatQty(line.returned.quantity)} already returned, ${formatQty(remaining.toString())} left`}
@@ -133,7 +146,7 @@ export function ReturnLines({
                         aria-label={`Quantity of ${line.description} coming back`}
                         aria-invalid={tooMany ? true : undefined}
                         value={choice?.quantity ?? ""}
-                        onChange={(e) => onChange(line.id, { reason: choice?.reason ?? null, restock: choice?.restock ?? true, quantity: e.target.value })}
+                        onChange={(e) => onChange(line.id, { reason: choice?.reason ?? null, restock: choice?.restock ?? true, batchNo: choice?.batchNo, quantity: e.target.value })}
                         className="tabular h-9 w-24 rounded-lg border border-input bg-background px-2.5 text-right text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm"
                       />
                     )}
@@ -160,6 +173,34 @@ export function ReturnLines({
                     onChange={(reason) => choice && onChange(line.id, { ...choice, reason })}
                   />
                 </div>
+                {line.noReturn ? (
+                  <p className="text-xs text-red-800" role="note">
+                    This item is not normally taken back. Give the reason below; a manager allows it with their PIN.
+                  </p>
+                ) : null}
+                {line.batch?.batchNo ? (
+                  <div className="grid gap-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="w-16 text-xs text-muted-foreground">Batch</span>
+                      <input
+                        type="text"
+                        autoCapitalize="characters"
+                        aria-label={`Batch printed on the ${line.description} coming back`}
+                        placeholder={`On the strip (sold ${line.batch.batchNo})`}
+                        value={choice?.batchNo ?? ""}
+                        maxLength={40}
+                        aria-invalid={batchMismatch(line, choice) ? true : undefined}
+                        onChange={(e) => choice && onChange(line.id, { ...choice, batchNo: e.target.value })}
+                        className="h-8 w-44 rounded-lg border border-input bg-background px-2.5 text-sm uppercase outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+                      />
+                    </div>
+                    {batchMismatch(line, choice) ? (
+                      <p className="text-xs text-destructive" role="alert">
+                        {batchMismatch(line, choice)}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="w-16 text-xs text-muted-foreground">Item is</span>
                   <ChoiceChips

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ProductTradeCard } from "@/components/trade/product-trade-card";
+import { ProductReturnCard } from "@/components/refunds/product-return-card";
 import { notFound } from "next/navigation";
 import { Barcode } from "lucide-react";
 import { navModeOf, sellsGoods } from "@/components/app/nav";
@@ -149,6 +150,15 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
       ) : null}
       {/* Specialist trades: serial numbers and warranty, kit / hamper items (when those tools are on). */}
       <ProductTradeCard ctx={ctx} product={product} />
+      {/* Refunds: made to order / tinted / cut to length items cannot be returned without a manager. */}
+      {!product.is_menu_item ? (
+        <ProductReturnCard
+          productId={product.id}
+          noReturn={!!(product as { no_return?: boolean }).no_return}
+          reason={(product as { no_return_reason?: string | null }).no_return_reason ?? null}
+          canManage={canManage}
+        />
+      ) : null}
       {canManage ? <ProductStatusActions id={product.id} name={product.name} isActive={product.is_active} /> : null}
     </div>
   );

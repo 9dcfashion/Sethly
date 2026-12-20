@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { RefundRows } from "@/components/refunds/refund-rows";
+import type { RefundFailedContext } from "@/components/refunds/refund-failed-dialog";
+import { parseRefundRows } from "@/lib/exchange/parse";
 import { formatINR } from "@/lib/money";
 import type { AppContext } from "@/lib/auth/context";
 import type { CreditNote } from "@/lib/types/db";
@@ -22,15 +25,19 @@ function Line({ label, value }: { label: React.ReactNode; value: string }) {
 export async function CreditNoteSettlement({
   supabase,
   note,
+  refundContext = null,
 }: {
   supabase: AppContext["supabase"];
   note: Pick<CreditNote, "id" | "adjusted_against_due_paise" | "refund_paise" | "refund_mode">;
+  /** Set when the viewer may take returns: "refund failed? pay another way". */
+  refundContext?: Omit<RefundFailedContext, "hasStoreCredit"> | null;
 }) {
-  const [exchangeResult, creditResult] = await Promise.all([
-    supabase.from("exchanges").select("set_against_due_paise, applied_paise, new_invoice_id").eq("credit_note_id", note.id).maybeSingle(),
+  const [exchangeResult, creditResult, refundsResult] = await Promise.all([
+    supabase.from("exchanges").select("set_against_due_paise, applied_paise, kept_paise, new_invoice_id").eq("credit_note_id", note.id).maybeSingle(),
     supabase.from("store_credits").select("id, code, balance_paise").eq("credit_note_id", note.id).maybeSingle(),
+    supabase.from("credit_note_refunds").select("id").eq("credit_note_id", note.id).limit(1),
   ]);
-  const exchange = exchangeResult.data as { set_against_due_paise: number; applied_paise: number; new_invoice_id: string | null } | null;
+  const exchange = exchangeResult.data as { set_against_due_paise: number; applied_paise: number; kept_paise: number; new_invoice_id: string | null } | null;
   const credit = creditResult.data as { id: string; code: string; balance_paise: number } | null;
 
   const { data: entryRows } = credit
@@ -51,6 +58,11 @@ export async function CreditNoteSettlement({
   const dueAdjusted = exchange ? Number(exchange.set_against_due_paise) : Number(note.adjusted_against_due_paise);
   const applied = exchange ? Number(exchange.applied_paise) : 0;
   const kept = note.refund_paise > 0 && !note.refund_mode;
+  // Every way the money went back (store credit, cash, UPI …), with refunds the bank rejected.
+  const hasRows = ((refundsResult.data ?? []) as unknown[]).length > 0;
+  const { data: refundData } = hasRows || refundContext ? await supabase.rpc("credit_note_refunds_of", { p_credit_note_id: note.id }) : { data: null };
+  const rows = parseRefundRows((refundData as { refunds?: unknown } | null)?.refunds ?? []);
+  const actions = refundContext ? { ...refundContext, hasStoreCredit: !!credit } : null;
 
   return (
     <dl className="grid gap-1">
@@ -68,7 +80,9 @@ export async function CreditNoteSettlement({
           value={formatINR(applied)}
         />
       ) : null}
-      {kept ? (
+      {rows.length > 0 ? (
+        <RefundRows rows={rows} context={actions} />
+      ) : kept ? (
         <Line label={`Kept as store credit${credit ? ` (code ${credit.code})` : ""}`} value={formatINR(note.refund_paise)} />
       ) : note.refund_paise > 0 || (dueAdjusted === 0 && applied === 0) ? (
         <Line label={note.refund_mode ? `Refunded by ${MODE_LABELS[note.refund_mode] ?? note.refund_mode}` : "Refunded"} value={formatINR(note.refund_paise)} />
@@ -87,7 +101,10 @@ export async function CreditNoteSettlement({
           value={formatINR(perBill.get(id) ?? 0)}
         />
       ))}
-      {credit && kept ? <Line label="Store credit left" value={formatINR(Number(credit.balance_paise))} /> : null}
+      {rows.length === 0 && actions && note.refund_mode && note.refund_mode !== "cash" && note.refund_paise > 0 ? (
+        <RefundRows rows={[]} context={actions} fallback={{ mode: note.refund_mode, amountPaise: note.refund_paise }} />
+      ) : null}
+      {credit && (kept || rows.some((r) => r.mode === "store_credit")) ? <Line label="Store credit left" value={formatINR(Number(credit.balance_paise))} /> : null}
     </dl>
   );
 }

@@ -9,6 +9,15 @@ export const exchangeLineSchema = z.object({
   quantity: quantityRequired,
   reason: z.enum(RETURN_REASONS).nullish().transform((v) => v ?? null),
   restock: z.boolean().default(true),
+  /** The batch printed on the returned item: refused when the bill sold another batch. */
+  batch_no: z.string().trim().max(40).nullish().transform((v) => v || null),
+});
+
+/** One way money goes back: store credit, or one money mode. */
+export const refundEntrySchema = z.object({
+  mode: z.enum(["store_credit", ...REFUND_MODES]),
+  amount_paise: z.number().int().min(0).max(99_999_999_999),
+  reference: z.string().trim().max(100).nullish().transform((v) => v || null),
 });
 
 /**
@@ -23,6 +32,8 @@ export const exchangeInputSchema = z
     lines: z.array(exchangeLineSchema).min(1, "Pick at least one item that is coming back").max(300),
     /** How money left over is given back; null = keep it as store credit. */
     refund_mode: z.enum(REFUND_MODES).nullable(),
+    /** Several ways at once (store credit first, then one money mode); replaces refund_mode when given. */
+    refunds: z.array(refundEntrySchema).max(2).optional(),
     override_reason: optionalText(200),
     /** A manager's PIN approval (kind return_override) for a bill past the return window. */
     approval_id: uuidOptional,
@@ -33,8 +44,12 @@ export const exchangeInputSchema = z
     if (v.sale && v.sale.client_uuid !== v.client_uuid) {
       ctx.addIssue({ code: "custom", path: ["sale"], message: "The new bill does not belong to this exchange" });
     }
-    if (v.sale && v.sale.payments.some((p) => p.mode === "store_credit")) {
+    // The returned items' credit note is applied by the server; another credit note the customer holds may pay too.
+    if (v.sale && v.sale.payments.some((p) => p.mode === "store_credit" && !p.reference?.trim())) {
       ctx.addIssue({ code: "custom", path: ["sale", "payments"], message: "The credit note is applied by the server" });
+    }
+    if (v.refunds && v.refunds.filter((r) => r.mode !== "store_credit" && r.amount_paise > 0).length > 1) {
+      ctx.addIssue({ code: "custom", path: ["refunds"], message: "Give the money back as store credit plus one other way" });
     }
     const ids = new Set<string>();
     for (const line of v.lines) {
@@ -55,6 +70,32 @@ export const storeCreditLookupSchema = z
     phone: z.string().trim().max(20).default(""),
   })
   .refine((v) => v.code !== "" || !!v.customer_id || v.phone !== "", "Enter the credit note number");
+
+/** A UPI / card refund the bank rejected, paid another way. */
+export const refundFailedSchema = z.object({
+  client_uuid: uuid,
+  credit_note_id: uuid,
+  refund_id: uuidOptional,
+  mode: z.enum(["store_credit", ...REFUND_MODES]),
+  reference: optionalText(100),
+  note: optionalText(200),
+  approval_id: uuidOptional,
+});
+
+export const outletStockSchema = z.object({ product_ids: z.array(uuid).min(1).max(50) });
+
+/** Product: "cannot be returned" and why. */
+export const noReturnSchema = z.object({
+  product_id: uuid,
+  no_return: z.boolean(),
+  reason: z.string().trim().max(60).nullish().transform((v) => v || null),
+});
+
+/** Role: most cash given back on one return without a manager (null = no limit). */
+export const cashRefundLimitSchema = z.object({
+  role_id: uuid,
+  limit_paise: z.number().int().min(0).max(99_999_999_999).nullable(),
+});
 
 export const returnWindowSchema = z.object({
   /** Check the window at all. */

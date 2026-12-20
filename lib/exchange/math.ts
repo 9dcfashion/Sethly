@@ -223,3 +223,89 @@ export function returnWindowOf(b: { return_window_days?: number | null; return_w
   const on = b.return_window_on ?? b.business_type !== "restaurant";
   return on ? (b.return_window_days ?? 7) : null;
 }
+
+// ── How the money goes back: store credit first, the rest one money way ─────
+
+/** A way money goes back: one of the refund modes, or as store credit. */
+export type GiveBackWay = RefundMode | "store_credit";
+
+export const GIVE_BACK_LABELS: Record<GiveBackWay, string> = {
+  cash: "Cash",
+  upi: "UPI",
+  card: "Card",
+  bank_transfer: "Bank transfer",
+  store_credit: "Store credit",
+};
+
+/**
+ * Store credit that must come back as store credit on this return: what the bill
+ * was paid with in store credit, less what earlier returns already gave back as
+ * credit, capped at what is coming back (after what was owed), less what already
+ * pays for new items. Same rule as post_exchange (hint store_credit_first).
+ */
+export function storeCreditToRestore(args: {
+  storeCreditPaidPaise: Paise;
+  storeCreditBackPaise: Paise;
+  /** Credit after what was owed on the bill: return total − set against due. */
+  availablePaise: Paise;
+  appliedPaise: Paise;
+}): Paise {
+  const due = Math.max(args.storeCreditPaidPaise - args.storeCreditBackPaise, 0);
+  return Math.max(Math.min(due, Math.max(args.availablePaise, 0)) - Math.max(args.appliedPaise, 0), 0);
+}
+
+/** The money way the bill was paid most by (card back to card, UPI to UPI); cash when none. */
+export function defaultRefundMode(payments: ReadonlyArray<{ mode: string; amountPaise: Paise }>): RefundMode {
+  let best: { mode: RefundMode; amountPaise: Paise } | null = null;
+  for (const p of payments) {
+    if (!(REFUND_MODES as readonly string[]).includes(p.mode)) continue;
+    if (!best || p.amountPaise > best.amountPaise) best = { mode: p.mode as RefundMode, amountPaise: p.amountPaise };
+  }
+  return best?.mode ?? "cash";
+}
+
+export interface RefundSplit {
+  storeCreditPaise: Paise;
+  moneyPaise: Paise;
+  /** Null when nothing goes back as money. */
+  moneyMode: RefundMode | null;
+}
+
+/**
+ * What goes back how. `way` is the main choice on the screen; `storeCreditPaise`
+ * the part typed as store credit (null = the default: what must be restored).
+ * Everything as store credit when the way is store credit.
+ */
+export function splitGiveBack(args: {
+  leftPaise: Paise;
+  way: GiveBackWay;
+  restorePaise: Paise;
+  storeCreditPaise: Paise | null;
+}): RefundSplit {
+  const left = Math.max(args.leftPaise, 0);
+  if (args.way === "store_credit") return { storeCreditPaise: left, moneyPaise: 0, moneyMode: null };
+  const wanted = args.storeCreditPaise ?? args.restorePaise;
+  const storeCreditPaise = Math.min(Math.max(wanted, 0), left);
+  const moneyPaise = left - storeCreditPaise;
+  return { storeCreditPaise, moneyPaise, moneyMode: moneyPaise > 0 ? args.way : null };
+}
+
+/** The `refunds` list post_exchange takes (zero parts left out). */
+export function refundEntries(split: RefundSplit, reference = ""): Array<{ mode: GiveBackWay; amount_paise: Paise; reference: string | null }> {
+  const out: Array<{ mode: GiveBackWay; amount_paise: Paise; reference: string | null }> = [];
+  if (split.storeCreditPaise > 0) out.push({ mode: "store_credit", amount_paise: split.storeCreditPaise, reference: null });
+  if (split.moneyPaise > 0 && split.moneyMode) out.push({ mode: split.moneyMode, amount_paise: split.moneyPaise, reference: reference.trim() || null });
+  return out;
+}
+
+/** Cash going back above the person's limit (null limit = none). */
+export function cashOverLimit(split: RefundSplit, limitPaise: Paise | null): boolean {
+  return split.moneyMode === "cash" && limitPaise !== null && split.moneyPaise > limitPaise;
+}
+
+/** A role's cash-refund limit in paise; null = none (the Owner, or no limit set). Same rule as public.cash_refund_limit_for. */
+export function cashRefundLimitOf(role: { system_key?: string | null; max_cash_refund_paise?: number | string | null } | null | undefined): Paise | null {
+  if (!role || role.system_key === "owner") return null;
+  const v = role.max_cash_refund_paise;
+  return v === null || v === undefined || v === "" ? null : Number(v);
+}

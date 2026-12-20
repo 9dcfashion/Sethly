@@ -164,6 +164,8 @@ export const creditNoteSchema = z.object({
   reason: z.string().trim().min(3, "Give a reason for the return").max(300),
   restock: z.boolean().default(true),
   refund_mode: z.enum(["cash", "upi", "card", "bank_transfer"]).default("cash"),
+  /** A manager's PIN approval (kind return_override, for this bill): cash above the limit, an item that cannot be returned. */
+  approval_id: uuidOptional,
 });
 
 export const collectionSchema = z.object({

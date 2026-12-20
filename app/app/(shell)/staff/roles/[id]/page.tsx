@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { PageHeader } from "@/components/shared/page-header";
 import { RoleEditor, type PermissionOption } from "@/components/staff/role-editor";
+import { CashRefundLimitCard } from "@/components/refunds/cash-refund-limit-card";
 import { requirePage } from "@/lib/auth/context";
 
 export const metadata = { title: "Role" };
@@ -14,7 +15,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
   const [roleRes, permissionsRes, grantedRes, membersRes] = await Promise.all([
     ctx.supabase
       .from("roles")
-      .select("id, name, is_system, system_key, max_discount_percent")
+      .select("*")
       .eq("id", id)
       .eq("business_id", ctx.business.id)
       .maybeSingle(),
@@ -30,6 +31,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
     is_system: boolean;
     system_key: string | null;
     max_discount_percent: number;
+    max_cash_refund_paise?: number | null;
   } | null;
   if (!role) notFound();
 
@@ -50,6 +52,13 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
         granted={granted}
         memberCount={membersRes.count ?? 0}
       />
+      {role.system_key === "owner" ? null : (
+        <CashRefundLimitCard
+          key={`cash:${role.max_cash_refund_paise ?? ""}`}
+          roleId={role.id}
+          limitPaise={role.max_cash_refund_paise === null || role.max_cash_refund_paise === undefined ? null : Number(role.max_cash_refund_paise)}
+        />
+      )}
     </>
   );
 }
