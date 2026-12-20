@@ -38,11 +38,13 @@ export default async function RecipePage({
             <span className="truncate">Recipe · {data.dish.name}</span>
           </span>
         }
-        backHref={`/app/menu/${data.dish.id}`}
+        backHref={data.dish.is_menu_item === false ? `/app/products/${data.dish.id}` : `/app/menu/${data.dish.id}`}
         description={
-          data.dish.has_sizes
-            ? "What goes into one portion. Give a size its own recipe, or let it use the one for every size."
-            : "What goes into one portion. Every sale takes these out of stock."
+          data.dish.is_menu_item === false
+            ? "What goes into one of these when you make or re-pack it. \"Made today\" takes these out of stock."
+            : data.dish.has_sizes
+              ? "What goes into one portion. Give a size its own recipe, or let it use the one for every size."
+              : "What goes into one portion. Every sale takes these out of stock."
         }
       />
       <RecipeEditor

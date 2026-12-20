@@ -35,7 +35,8 @@ export interface RecipeTarget {
 }
 
 export interface RecipeEditorData {
-  dish: { id: string; name: string; food_type: FoodType | null; has_sizes: boolean };
+  /** is_menu_item false: a shop's stock item made or re-packed here (D08 rice pouch), not a dish. */
+  dish: { id: string; name: string; food_type: FoodType | null; has_sizes: boolean; is_menu_item?: boolean };
   /** The dish (or "same for every size") first, then the sizes in menu order. */
   targets: RecipeTarget[];
   /** Saved lines by target id; a target without lines has no recipe of its own. */

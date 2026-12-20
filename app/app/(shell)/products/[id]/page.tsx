@@ -132,6 +132,21 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
       />
       {/* Retail: box/pack sizes and sizes/colours (components/retail). */}
       <RetailProductPanels ctx={ctx} product={product} />
+      {/* A stock item made or re-packed here (rice pouches from a sack, croissants from dough): its recipe, which "Made today" uses (D08). */}
+      {product.track_inventory && !product.is_menu_item && ctx.can("menu.manage") ? (
+        <section aria-labelledby="made-from-title" className="mt-6 rounded-xl border bg-card p-4">
+          <h2 id="made-from-title" className="text-sm font-semibold">
+            Made or re-packed here?
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Say what one {product.name} is made from, e.g. 1 kg of loose rice for a 1 kg pouch. Stock → Made today then adds these and takes
+            the ingredients out.
+          </p>
+          <Button variant="outline" className="mt-3" asChild>
+            <Link href={`/app/menu/${product.id}/recipe`}>What it is made from</Link>
+          </Button>
+        </section>
+      ) : null}
       {/* Specialist trades: serial numbers and warranty, kit / hamper items (when those tools are on). */}
       <ProductTradeCard ctx={ctx} product={product} />
       {canManage ? <ProductStatusActions id={product.id} name={product.name} isActive={product.is_active} /> : null}
