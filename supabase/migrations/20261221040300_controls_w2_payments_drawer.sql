@@ -221,7 +221,7 @@ begin
   where id = v.id;
 
   select invoice_number into v_number from public.sales_invoices where id = v.invoice_id;
-  perform public.write_audit(v.business_id, v_user, 'payment.attempt_' || p_status, 'payment_attempts', v.id,
+  perform public.write_audit(v.business_id, v_user, 'payment.attempt_updated', 'payment_attempts', v.id,
     jsonb_build_object('status', v.status),
     jsonb_build_object('status', p_status, 'mode', v.mode, 'amount_paise', v.amount_paise, 'invoice_number', v_number,
                        'refund_mode', v_refund_mode, 'note', v_note));
@@ -437,7 +437,7 @@ as $$
     join public.sales_invoices i on i.id = sp.invoice_id
     left join public.payment_corrections pc on pc.payment_id = sp.id
     where i.outlet_id = p_outlet_id and i.status = 'posted'
-      and sp.mode not in ('credit', 'advance', 'store_credit', 'exchange', 'finance', 'bank_offer', 'voucher')
+      and sp.mode not in ('credit', 'advance', 'store_credit', 'exchange', 'finance', 'bank_offer', 'voucher', 'channel')
       and public.drawer_payment_time(sp.created_at, sp.received_on) >= p_from
       and public.drawer_payment_time(sp.created_at, sp.received_on) < p_to
   ),
@@ -480,7 +480,7 @@ as $$
     from public.sales_payments sp
     join public.sales_invoices i on i.id = sp.invoice_id
     where i.outlet_id = p_outlet_id and i.status = 'posted'
-      and sp.mode in ('advance', 'store_credit', 'exchange', 'finance', 'bank_offer', 'voucher')
+      and sp.mode in ('advance', 'store_credit', 'exchange', 'finance', 'bank_offer', 'voucher', 'channel')
       and public.drawer_payment_time(sp.created_at, sp.received_on) >= p_from
       and public.drawer_payment_time(sp.created_at, sp.received_on) < p_to
     group by sp.mode
@@ -501,6 +501,7 @@ as $$
     select c.refund_mode as mode, 'refund'::text as kind, c.refund_paise as amount
     from public.credit_notes c
     where c.outlet_id = p_outlet_id and c.refund_mode is not null and c.refund_paise > 0
+      and c.refund_mode <> 'channel' -- refunded by the app from its payout: nothing left the shop
       and c.created_at >= p_from and c.created_at < p_to
     union all
     select v.mode, 'advance_refund', v.amount_paise

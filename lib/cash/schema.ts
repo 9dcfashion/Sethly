@@ -21,11 +21,13 @@ export const openShiftSchema = z.object({
 
 export const cashMovementSchema = z.object({
   outlet_id: uuid,
-  kind: z.enum(["paid_out", "pickup", "cash_in"]),
+  kind: z.enum(["paid_out", "pickup", "cash_in", "rider_float"]),
   amount_paise: positivePaise,
   category: z.string().trim().max(40).nullish(),
   note: z.string().trim().max(200, "Keep the note under 200 letters").nullish(),
   approval_id: uuidOptional,
+  /** rider_float: the rider taking the change out. */
+  rider_id: uuidOptional,
 });
 
 export const voidMovementSchema = z.object({

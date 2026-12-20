@@ -197,6 +197,7 @@ declare
   v_dupes jsonb;
   v_stock jsonb;
   v_events jsonb;
+  v_failed jsonb;
 begin
   select * into v_outlet from public.outlets where id = p_outlet_id;
   if not found or not public.can_access_outlet(v_outlet.id)
@@ -236,6 +237,17 @@ begin
   where pa.outlet_id = v_outlet.id and pa.status = 'pending'
     and (pa.invoice_id is not null or pa.created_at < now() - interval '30 minutes')
     and pa.created_at > now() - interval '3 days';
+
+  -- Marked "did not come" in the last 3 hours on a bill paid another way: if it arrives
+  -- late after all, one tap makes it money to give back (not counted in the badge).
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', pa.id, 'invoice_id', pa.invoice_id, 'invoice_number', i.invoice_number, 'mode', pa.mode,
+           'amount_paise', pa.amount_paise, 'created_at', pa.created_at, 'by_name', public.controls_person(pa.created_by))
+           order by pa.created_at desc), '[]'::jsonb)
+  into v_failed
+  from public.payment_attempts pa
+  join public.sales_invoices i on i.id = pa.invoice_id
+  where pa.outlet_id = v_outlet.id and pa.status = 'failed' and pa.created_at > now() - interval '3 hours';
 
   with b as (
     select i.id, i.invoice_number, i.total_paise, i.pos_device_id, i.created_by, i.invoice_date,
@@ -294,6 +306,7 @@ begin
     'duplicates', v_dupes,
     'negative_stock', v_stock,
     'events', v_events,
+    'recent_failed', v_failed,
     'reprints_today', (select count(*) from public.bill_prints bp
                        where bp.outlet_id = v_outlet.id and bp.print_no > 1
                          and bp.created_at >= public.ist_day_start(public.ist_today())),

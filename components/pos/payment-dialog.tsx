@@ -20,6 +20,7 @@ import { KhataCreditNote } from "@/components/khata/khata-credit-note";
 import { Kbd } from "./shortcut-legend";
 import { ExtraTenders } from "@/components/trade/extra-tenders";
 import { cashLimitWarning } from "@/lib/trade/money";
+import { PaymentWaiting } from "@/components/controls/payment-waiting";
 
 const MODES: Array<{ mode: PaymentMode; label: string; reference?: string }> = [
   { mode: "cash", label: "Cash" },
@@ -119,6 +120,7 @@ function PaymentForm({
   onConfirm,
   onCancel,
   onRefreshCatalog,
+  outletId,
 }: {
   cart: CartState;
   summary: CartSummary;
@@ -128,6 +130,8 @@ function PaymentForm({
   onConfirm: (confirmation: PaymentConfirmation) => void;
   onCancel: () => void;
   onRefreshCatalog?: () => void;
+  /** Wave 2: "UPI / card still waiting?" records the try (lib/controls). */
+  outletId?: string;
 }) {
   const total = summary.totals.totalPaise;
   const customer = cart.customer;
@@ -403,6 +407,16 @@ function PaymentForm({
 
           <div className="flex flex-row gap-3 md:w-40 md:flex-col">
             {settings.upiId ? <UpiQr uri={upiUri} /> : null}
+            {outletId && online && (upiPaise > 0 || paiseOf("card") > 0) ? (
+              <PaymentWaiting
+                outletId={outletId}
+                clientRef={cart.clientUuid}
+                tries={[
+                  ...(upiPaise > 0 ? [{ mode: "upi" as const, amountPaise: upiPaise }] : []),
+                  ...(paiseOf("card") > 0 ? [{ mode: "card" as const, amountPaise: paiseOf("card") }] : []),
+                ]}
+              />
+            ) : null}
             <div className="grid min-w-0 flex-1 content-start gap-1.5">
               <label htmlFor="pos-tendered" className="text-sm font-medium">
                 Cash received
@@ -552,6 +566,7 @@ export function PaymentDialog({
   error: PayError | null;
   onConfirm: (confirmation: PaymentConfirmation) => void;
   onRefreshCatalog?: () => void;
+  outletId?: string;
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => (form.posting ? undefined : onOpenChange(next))}>

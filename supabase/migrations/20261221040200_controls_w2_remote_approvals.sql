@@ -228,7 +228,7 @@ begin
     return;
   end if;
   update public.control_events set reviewed_at = now(), reviewed_by = auth.uid() where id = v.id;
-  perform public.write_audit(v.business_id, auth.uid(), 'control.reviewed', 'control_events', v.id, null,
+  perform public.write_audit(v.business_id, auth.uid(), 'approval.event_reviewed', 'control_events', v.id, null,
     jsonb_build_object('kind', v.kind, 'document', v.document_label, 'detail', p_detail));
 end;
 $$;
@@ -694,14 +694,14 @@ begin
     end if;
   end if;
   if v.kind = 'discount' and v_keys is not null then
-    select jsonb_agg(l order by n), coalesce(sum((l ->> 'amount_paise')::bigint), 0)
+    -- Line by line, rounded like the till rounds each line's discount.
+    select jsonb_agg(l order by n), coalesce(sum(round((l ->> 'amount_paise')::bigint * v_percent / 100.0)), 0)::bigint
     into v_lines, v_amount
     from jsonb_array_elements(v.lines) with ordinality as t (l, n)
     where v_keys is null or (l ->> 'key') = any (v_keys);
     if v_lines is null then
       raise exception 'Tick at least one item the discount is for.' using hint = 'invalid';
     end if;
-    v_amount := round(v_amount * v_percent / 100.0)::bigint;
   elsif v.kind = 'discount' and v.amount_paise is not null and coalesce(v.percent, 0) > 0 then
     v_amount := round(v.amount_paise * v_percent / v.percent)::bigint;
   end if;

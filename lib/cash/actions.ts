@@ -80,6 +80,7 @@ export async function recordCashMovementAction(input: unknown): Promise<ActionRe
           category: data.category ?? null,
           note: data.note ?? null,
           approval_id: data.approval_id ?? null,
+          ...(data.rider_id ? { rider_id: data.rider_id } : {}),
         },
       }),
     ) as string;

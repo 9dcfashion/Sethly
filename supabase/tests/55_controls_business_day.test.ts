@@ -91,7 +91,7 @@ describe("when the day ends", () => {
     await rpc(owner, "set_outlet_day_end", { p_outlet_id: biz.outletId, p_day_ends_at: "05:00" });
     const o = (await db.query<Row>(`select to_char(day_ends_at, 'HH24:MI') as t from public.outlets where id = $1`, [biz.outletId])).rows[0];
     expect(o.t).toBe("05:00");
-    const audit = await db.query(`select 1 from public.audit_log where business_id = $1 and action = 'outlet.day_end_set'`, [biz.id]);
+    const audit = await db.query(`select 1 from public.audit_log where business_id = $1 and action = 'settings.day_end_set'`, [biz.id]);
     expect(audit.rows).toHaveLength(1);
   });
 

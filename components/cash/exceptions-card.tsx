@@ -3,6 +3,7 @@ import { ShieldAlert } from "lucide-react";
 import { APPROVAL_KIND_LABELS, type ApprovalKind } from "@/lib/approvals/types";
 import { PAYMENT_MODE_WORDS } from "@/lib/cash/drawer";
 import type { Exceptions } from "@/lib/cash/types";
+import { REFUSED_ACTION_WORDS, eventLine } from "@/lib/controls/types";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -16,7 +17,10 @@ export function exceptionCount(x: Exceptions): number {
     x.reprints.count +
     x.mode_fixes.count +
     x.cash.shift_differences.length +
-    x.cash.float_gaps.length
+    x.cash.float_gaps.length +
+    (x.refused?.count ?? 0) +
+    (x.flagged_approvals?.length ?? 0) +
+    (x.events?.list.length ?? 0)
   );
 }
 
@@ -43,6 +47,32 @@ export function ExceptionsCard({ exceptions: x, className }: { exceptions: Excep
       </p>
       {n === 0 ? null : (
         <ul className="divide-y overflow-hidden rounded-xl border">
+          {(x.flagged_approvals ?? []).map((f) => (
+            <Line key={`fl-${f.id}`} danger>
+              {f.approved_by_name}&apos;s PIN typed{f.device_label ? ` on ${f.device_label}` : ""} for {f.requested_by_name}
+              {f.percent !== null && f.kind === "discount" ? ` (${Number(f.percent)}% off${f.amount_paise !== null ? `, ${formatINR(f.amount_paise)}` : ""})` : ""} at{" "}
+              {time(f.created_at)} while {f.approved_by_name} had the app open on another device.
+              <span className="block text-xs opacity-80">Flagged: a borrowed PIN? Change the PIN on Staff if so.</span>
+            </Line>
+          ))}
+          {x.refused && x.refused.count > 0 ? (
+            <Line danger={x.refused.count >= 2}>
+              Refused attempts: {x.refused.count} ({x.refused.by_person.map((p) => `${p.name ?? "Someone"} ${p.count}`).join(", ")})
+              <span className="block text-xs opacity-80">
+                {x.refused.list
+                  .slice(0, 4)
+                  .map((r) => `${time(r.created_at)} ${r.by_name ?? ""}: ${r.kind === "pin_wrong" ? "wrong PIN" : (REFUSED_ACTION_WORDS[r.action ?? ""] ?? r.action ?? "")}`)
+                  .join(" · ")}
+              </span>
+            </Line>
+          ) : null}
+          {(x.events?.list ?? []).map((e) => (
+            <Line key={`ev-${e.id}`} danger={e.kind === "alert"}>
+              {e.kind === "denied"
+                ? `${String(e.detail?.by ?? "The owner")} said no to ${e.by_name ?? "a cashier"}${e.document ? ` (${e.document})` : ""}${e.detail?.note ? `: ${String(e.detail.note)}` : ""}`
+                : eventLine({ ...e, document_label: e.document }, formatINR)}
+            </Line>
+          ))}
           {x.cash.shift_differences.map((s) => (
             <Line key={`sd-${s.shift_no}`} danger={s.difference_paise < 0}>
               Shift {s.shift_no} ({s.by_name}): {s.difference_paise < 0 ? "short" : "over"} by {formatINR(Math.abs(s.difference_paise))}
@@ -95,7 +125,9 @@ export function ExceptionsCard({ exceptions: x, className }: { exceptions: Excep
                 {APPROVAL_KIND_LABELS[a.kind as ApprovalKind] ?? a.kind}
                 {a.percent !== null && a.kind === "discount" ? ` ${Number(a.percent)}%` : ""}
                 {a.amount_paise !== null && a.kind !== "discount" ? ` ${formatINR(a.amount_paise)}` : ""}
-                {a.document ? ` · ${a.document}` : ""}: {a.requested_by_name} asked, {a.approved_by_name} approved at {time(a.created_at)}
+                {a.document ? ` · ${a.document}` : ""}: {a.requested_by_name} asked, {a.approved_by_name} approved
+                {a.via === "remote" ? " from their phone" : ""} at {time(a.created_at)}
+                {a.lines ? ` · on ${a.lines} item${a.lines === 1 ? "" : "s"} only` : ""}
                 {a.used ? "" : " (not used)"}
                 {a.reason ? <span className="block text-xs text-muted-foreground">Reason: {a.reason}</span> : null}
               </Line>

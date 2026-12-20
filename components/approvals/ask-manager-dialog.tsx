@@ -2,17 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Delete, Loader2, ShieldCheck } from "lucide-react";
+import { RemoteAsk } from "@/components/controls/remote-ask";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { grantApprovalAction, listApproversAction } from "@/lib/approvals/actions";
 import type { ApprovalKind, ApprovalRequest, ApproverOption, GrantedApproval } from "@/lib/approvals/types";
+import { logRefusalAction } from "@/lib/controls/actions";
+import { deviceInfo } from "@/lib/controls/device";
 import { cn } from "@/lib/utils";
 
 interface Pending {
   kind: ApprovalKind;
   request: ApprovalRequest;
   resolve: (approval: GrantedApproval | null) => void;
+  /** A request went to the approvers' phones (closing then is not a refused attempt). */
+  remote?: boolean;
 }
 
 /**
@@ -26,8 +31,10 @@ interface Pending {
  *   …
  *   return <>{…}{approval.dialog}</>;
  *
- * The manager picks their name and types their PIN on this device. Resolves to the
- * approval, or null when the cashier closes the dialog.
+ * The manager picks their name and types their PIN on this device, or (wave 2) the
+ * cashier taps "Ask on their phone" and the owner approves from anywhere: the screen
+ * carries on by itself. Resolves to the approval, or null when the cashier closes the
+ * dialog (recorded as a refused attempt: two in 10 minutes alert the owner).
  */
 export function useApproval() {
   const [pending, setPending] = useState<Pending | null>(null);
@@ -44,9 +51,26 @@ export function useApproval() {
   }, []);
 
   const finish = useCallback((approval: GrantedApproval | null) => {
-    pendingRef.current?.resolve(approval);
+    const current = pendingRef.current;
+    if (current && !approval && !current.remote) {
+      // The cashier could not do this without a manager: a refused attempt for the owner's log.
+      const r = current.request;
+      void logRefusalAction({
+        outlet_id: r.outletId,
+        action: current.kind,
+        document_type: r.documentType ?? null,
+        document_id: r.documentId ?? null,
+        document_label: r.documentLabel ?? r.summary.slice(0, 200),
+        device_key: deviceInfo().device_key,
+      }).catch(() => undefined);
+    }
+    current?.resolve(approval);
     pendingRef.current = null;
     setPending(null);
+  }, []);
+
+  const markRemote = useCallback(() => {
+    if (pendingRef.current) pendingRef.current.remote = true;
   }, []);
 
   const dialog = (
@@ -55,6 +79,7 @@ export function useApproval() {
       kind={pending?.kind ?? "other"}
       request={pending?.request ?? null}
       onDone={finish}
+      onRemote={markRemote}
     />
   );
 
@@ -66,11 +91,13 @@ function AskManagerDialog({
   kind,
   request,
   onDone,
+  onRemote,
 }: {
   open: boolean;
   kind: ApprovalKind;
   request: ApprovalRequest | null;
   onDone: (approval: GrantedApproval | null) => void;
+  onRemote: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onDone(null)}>
@@ -83,7 +110,7 @@ function AskManagerDialog({
           <DialogDescription>{request?.summary ?? ""}</DialogDescription>
         </DialogHeader>
         {/* A fresh form for every request: no PIN or name carries over. */}
-        {open && request ? <ApprovalForm kind={kind} request={request} onDone={onDone} /> : null}
+        {open && request ? <ApprovalForm kind={kind} request={request} onDone={onDone} onRemote={onRemote} /> : null}
       </DialogContent>
     </Dialog>
   );
@@ -95,11 +122,14 @@ function ApprovalForm({
   kind,
   request,
   onDone,
+  onRemote,
 }: {
   kind: ApprovalKind;
   request: ApprovalRequest;
   onDone: (approval: GrantedApproval | null) => void;
+  onRemote: () => void;
 }) {
+  const [remote, setRemote] = useState(false);
   const [approvers, setApprovers] = useState<ApproverOption[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [approverId, setApproverId] = useState<string | null>(null);
@@ -146,6 +176,8 @@ function ApprovalForm({
         document_id: request.documentId ?? null,
         document_ref: request.documentRef ?? null,
         document_label: request.documentLabel ?? null,
+        ...deviceInfo(),
+        lines: request.lines?.map((l) => ({ key: l.key, label: l.label, amount_paise: l.amountPaise })) ?? null,
       });
       if (result.ok) return onDone(result.data);
       setError(result.error);
@@ -165,6 +197,20 @@ function ApprovalForm({
   }
 
   const usable = (approvers ?? []).filter((a) => a.can && a.hasPin);
+  const canAskRemote = (approvers ?? []).some((a) => a.can);
+
+  if (remote) {
+    return (
+      <RemoteAsk
+        kind={kind}
+        request={request}
+        onSent={onRemote}
+        onApproved={onDone}
+        onClose={() => onDone(null)}
+        onBack={() => setRemote(false)}
+      />
+    );
+  }
 
   return (
     <form
@@ -215,7 +261,10 @@ function ApprovalForm({
                     disabled && "cursor-not-allowed opacity-50",
                   )}
                 >
-                  <span className="font-semibold">{a.name}</span>
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    {a.name}
+                    {a.online ? <span className="size-2 rounded-full bg-emerald-500" aria-label="has the app open" /> : null}
+                  </span>
                   <span className={cn("text-xs", approverId === a.userId ? "text-white/80" : "text-muted-foreground")}>{note}</span>
                 </button>
               );
@@ -274,6 +323,18 @@ function ApprovalForm({
         <p className="text-sm text-destructive" role="alert">
           {error}
         </p>
+      ) : null}
+
+      {canAskRemote ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11"
+          disabled={busy}
+          onClick={() => setRemote(true)}
+        >
+          Not here? Ask on their phone
+        </Button>
       ) : null}
 
       <DialogFooter className="gap-2">

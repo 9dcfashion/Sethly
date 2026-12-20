@@ -7,6 +7,7 @@ import { Field, MoneyInput } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { approvedDiscount } from "@/lib/controls/types";
 import { updateOrderDiscountApprovedAction } from "@/lib/approvals/actions";
 import { discountPercent, percentOf } from "@/lib/gst";
 import { formatINR, rupeesToPaise } from "@/lib/money";
@@ -197,10 +198,12 @@ function DiscountForm({
       }`,
     });
     if (!granted) return;
+    // From the owner's phone she may approve less than asked.
+    const approved = approvedDiscount(discount, Math.min(100, Math.ceil(asPercent * 100) / 100), granted);
     const action =
       scope === "bill"
-        ? () => setBillDiscountApprovedAction({ order_id: orderId, bill_no: billNo, discount, approval_id: granted.id })
-        : () => updateOrderDiscountApprovedAction({ order_id: orderId, discount, approval_id: granted.id });
+        ? () => setBillDiscountApprovedAction({ order_id: orderId, bill_no: billNo, discount: approved, approval_id: granted.id })
+        : () => updateOrderDiscountApprovedAction({ order_id: orderId, discount: approved, approval_id: granted.id });
     run(action, {
       success: `Discount approved by ${granted.approverName}`,
       onSuccess: onDone,

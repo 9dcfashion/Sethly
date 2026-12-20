@@ -137,8 +137,20 @@ export function StaffPinButton({ userId, name, hasPin, locked }: { userId: strin
 }
 
 /** Free reprints, the cash difference that needs a reason, the closed-day lock. */
-export function ControlRulesForm({ freeReprints, varianceRupees, lockClosedDays }: { freeReprints: number; varianceRupees: number; lockClosedDays: boolean }) {
+export function ControlRulesForm({
+  freeReprints,
+  varianceRupees,
+  lockClosedDays,
+  backdateHours,
+}: {
+  freeReprints: number;
+  varianceRupees: number;
+  lockClosedDays: boolean;
+  /** Wave 2: an offline bill older than this needs the manager's OK. Undefined before the migration. */
+  backdateHours?: number;
+}) {
   const router = useRouter();
+  const [hours, setHours] = useState(backdateHours === undefined ? "" : String(backdateHours));
   const [reprints, setReprints] = useState(String(freeReprints));
   const [threshold, setThreshold] = useState(String(varianceRupees));
   const [lock, setLock] = useState(lockClosedDays);
@@ -150,7 +162,12 @@ export function ControlRulesForm({ freeReprints, varianceRupees, lockClosedDays 
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
-        const result = await saveControlSettingsAction({ free_reprints: reprints, variance_reason_rupees: threshold, lock_closed_days: lock }).catch(() => null);
+        const result = await saveControlSettingsAction({
+          free_reprints: reprints,
+          variance_reason_rupees: threshold,
+          lock_closed_days: lock,
+          ...(backdateHours === undefined ? {} : { offline_backdate_hours: hours }),
+        }).catch(() => null);
         setBusy(false);
         if (!result) return setError("Could not reach the server. Try again.");
         if (!result.ok) return setError(result.error);
@@ -164,6 +181,15 @@ export function ControlRulesForm({ freeReprints, varianceRupees, lockClosedDays 
       <Field label="Cash difference that needs a reason (₹)" htmlFor="rule-variance" hint="When a shift or the day closes short or over by more than this.">
         <Input id="rule-variance" inputMode="decimal" value={threshold} onChange={(e) => setThreshold(e.target.value)} className="w-32" />
       </Field>
+      {backdateHours === undefined ? null : (
+        <Field
+          label="Offline bills older than (hours) need a manager's OK"
+          htmlFor="rule-backdate"
+          hint="A bill made on a tablet without internet and sent later. A tablet whose clock was set back always needs the OK."
+        >
+          <Input id="rule-backdate" inputMode="numeric" value={hours} onChange={(e) => setHours(e.target.value.replace(/\D/g, ""))} className="w-24" />
+        </Field>
+      )}
       <label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm">
         <span>
           <span className="block font-medium">Lock a day once it is closed</span>

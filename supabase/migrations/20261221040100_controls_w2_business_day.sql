@@ -167,7 +167,7 @@ begin
     raise exception 'Close the open shift first, then change when the day ends.' using hint = 'shift_open';
   end if;
   update public.outlets set day_ends_at = p_day_ends_at where id = v_outlet.id;
-  perform public.write_audit(v_outlet.business_id, auth.uid(), 'outlet.day_end_set', 'outlets', v_outlet.id,
+  perform public.write_audit(v_outlet.business_id, auth.uid(), 'settings.day_end_set', 'outlets', v_outlet.id,
     jsonb_build_object('day_ends_at', to_char(v_outlet.day_ends_at, 'HH24:MI')),
     jsonb_build_object('day_ends_at', to_char(p_day_ends_at, 'HH24:MI'), 'outlet_name', v_outlet.name));
 end;
@@ -267,6 +267,10 @@ begin
       left join public.manager_approvals a on a.id = m.approval_id
       left join public.riders r on r.id = m.rider_id
       where m.outlet_id = v_outlet.id and m.created_at >= v_from and m.created_at < v_to), '[]'::jsonb),
+    -- Riders of this counter, for "float to rider".
+    'riders', coalesce((
+      select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'float_paise', r.float_paise) order by r.name)
+      from public.riders r where r.outlet_id = v_outlet.id and r.is_active), '[]'::jsonb),
     'exceptions', public.controls_exceptions(v_outlet.id, v_date));
 end;
 $$;
@@ -687,7 +691,7 @@ begin
 
   with pay as (
     select sp.mode,
-           case when sp.mode in ('advance', 'store_credit', 'exchange', 'finance', 'bank_offer', 'voucher') then 'settled'
+           case when sp.mode in ('advance', 'store_credit', 'exchange', 'finance', 'bank_offer', 'voucher', 'channel') then 'settled'
                 when sp.mode = 'credit' then 'credit'
                 when sp.is_collection then 'collection' else 'bill' end as kind,
            sp.amount_paise, sp.invoice_id, false as adj

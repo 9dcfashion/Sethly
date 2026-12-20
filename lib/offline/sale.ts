@@ -18,7 +18,7 @@ import type { SaleInput } from "@/lib/validation/sales";
 import { bumpPast, NumberingError, reconcileCounters } from "./numbering";
 import { stockDeltas } from "./queue";
 import { buildLocalBill, offlineInvoiceId, type SellerSnapshot } from "./receipt";
-import type { OfflineRepo, QueueRow } from "./types";
+import { META_LAST_SYNC, type OfflineRepo, type QueueRow } from "./types";
 
 export const NOT_REGISTERED_MESSAGE = "Register this device in Settings → POS devices to bill offline.";
 
@@ -70,10 +70,18 @@ export async function submitSale(deps: SaleDeps, input: SaleInput): Promise<Subm
     if (input.payments?.some((p) => p.mode === "store_credit")) {
       return blocked("Paying with a credit note needs internet. Try again, or take the payment another way.");
     }
+    // When the bill was made and when this tablet last reached the server: the server refuses a
+    // back-dated bill (a clock set back) without the manager's OK (lib/controls, wave 2).
+    const lastSync = await repo.getMeta<number>(META_LAST_SYNC).catch(() => undefined);
+    const offlineFacts = {
+      made_at: at.toISOString(),
+      ...(typeof lastSync === "number" && Number.isFinite(lastSync) ? { last_sync_at: new Date(lastSync).toISOString() } : {}),
+    };
     let saved: { row: QueueRow; created: boolean };
     try {
       saved = await repo.enqueueBill(outletId, input.client_uuid, date, (issue) => {
-        const full = withNumber(issue.number);
+        const numbered = withNumber(issue.number);
+        const full: SaleInput = { ...numbered, meta: { ...(numbered.meta ?? {}), offline: offlineFacts } };
         const bill = buildLocalBill(full, deps.context, deps.seller, at);
         if (!bill.ok) throw new LocalBillError(bill.code, bill.message);
         return {

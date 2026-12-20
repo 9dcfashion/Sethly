@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Printer, Store } from "lucide-react";
 import { CloseCountForm } from "@/components/cash/close-count-form";
+import { AttentionCard } from "@/components/controls/attention-card";
+import { DayEndForm } from "@/components/controls/day-end-form";
 import { DrawerPanel } from "@/components/cash/drawer-panel";
 import { ExceptionsCard } from "@/components/cash/exceptions-card";
 import { CloseDayForm } from "@/components/day-close/close-day-form";
@@ -13,6 +15,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { requirePage } from "@/lib/auth/context";
 import { loadClosedDrawer, loadDrawerDay } from "@/lib/cash/queries";
+import { loadAttention, loadBusinessDay } from "@/lib/controls/queries";
+import { dayEndLabel } from "@/lib/controls/types";
 import { istDateString } from "@/lib/dates";
 import { loadDayClose, loadDaySummary, loadRecentCloses } from "@/lib/day-close/queries";
 import { changesSinceClose, formatDayLabel, reportRecipients, resolveCloseDate } from "@/lib/day-close/summary";
@@ -32,9 +36,12 @@ function recipientsText(r: { email: string | null; whatsapp: string | null }): s
 export default async function DayClosePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const ctx = await requirePage("day.close");
   const sp = await searchParams;
-  const today = istDateString();
-  const date = resolveCloseDate(param(sp, "date"), today);
   const outlet = ctx.outlet;
+  // The outlet's business day (a night shift past midnight is still "today"; after Day close,
+  // the next day). Falls back to the calendar day.
+  const businessDay = outlet ? await loadBusinessDay(ctx, outlet.id) : null;
+  const today = businessDay?.today ?? istDateString();
+  const date = resolveCloseDate(param(sp, "date"), today);
 
   if (!outlet) {
     return (
@@ -50,13 +57,15 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
   }
 
   const ref = { id: outlet.id, name: outlet.name };
-  const [close, history, baseLive, drawer, closedDrawer] = await Promise.all([
+  const [close, history, baseLive, drawer, closedDrawer, attention] = await Promise.all([
     loadDayClose(ctx, ref, date),
     loadRecentCloses(ctx, outlet.id),
     loadDaySummary(ctx, ref, date),
     // The cash drawer (shifts, float, paid-outs, pickups, exceptions). Null: the screen works as before.
     loadDrawerDay(ctx, outlet.id, date),
     loadClosedDrawer(ctx, outlet.id, date),
+    // UPI to verify, duplicates, stock below zero, back-dated bills … (wave 2). Null: not shown.
+    loadAttention(ctx, outlet.id),
   ]);
   // Expected cash counts the float, paid-outs and pickups too (a day closed before the
   // drawer existed keeps its own numbers).
@@ -103,6 +112,26 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
           </div>
         }
       />
+
+      {businessDay?.afterClose && isToday && businessDay.closedDate ? (
+        <p className="mb-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          {formatDayLabel(businessDay.closedDate)} is closed. Bills and cash from now on go to {dateLabel}, never into the closed day.
+        </p>
+      ) : null}
+      {ctx.can("settings.manage") || (businessDay && businessDay.dayEndsAt !== "00:00") ? (
+        <div className="mb-4">
+          {ctx.can("settings.manage") ? (
+            <DayEndForm outletId={outlet.id} dayEndsAt={businessDay?.dayEndsAt ?? "00:00"} />
+          ) : (
+            <p className="text-sm text-muted-foreground">The business day ends at {dayEndLabel(businessDay?.dayEndsAt ?? "00:00")}.</p>
+          )}
+        </div>
+      ) : null}
+      {attention && isToday ? (
+        <div className="mb-4">
+          <AttentionCard outletId={outlet.id} attention={attention} canApprove={ctx.can("approvals.grant")} />
+        </div>
+      ) : null}
 
       {close ? null : <RunningOrdersAlert summary={summary} canOpenOrders={ctx.can("orders.take")} />}
 

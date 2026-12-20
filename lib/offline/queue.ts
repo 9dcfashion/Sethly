@@ -68,6 +68,38 @@ export async function retryBill(repo: OfflineRepo, clientUuid: string): Promise<
   await repo.patchQueueRows([{ clientUuid, patch: { status: "pending", nextAttemptAt: 0 } }]);
 }
 
+/** Codes of a bill the server will take only with the manager's OK (wave 2 back-dating guard). */
+export const BACKDATE_CODES = ["backdated", "backdated_closed"] as const;
+
+/**
+ * The manager OK'd a back-dated bill (approval kind backdated_bill for this bill): send it
+ * again carrying the approval. `redateToday`: the day it is dated has been closed, so post it
+ * dated today instead (the printed slip keeps its date; the server records the original).
+ */
+export async function approveBackdatedBill(
+  repo: OfflineRepo,
+  clientUuid: string,
+  approvalId: string,
+  opts: { redateToday?: string } = {},
+): Promise<void> {
+  const row = await repo.getQueueRow(clientUuid);
+  if (!row) throw new QueueActionError("This bill is no longer on this device");
+  if (row.status === "synced") return;
+  const meta = (row.input.meta ?? {}) as Record<string, unknown>;
+  const offline = (meta.offline && typeof meta.offline === "object" ? meta.offline : {}) as Record<string, unknown>;
+  const redate = opts.redateToday && row.input.invoice_date && opts.redateToday !== row.input.invoice_date;
+  const input = {
+    ...row.input,
+    ...(redate ? { invoice_date: opts.redateToday } : {}),
+    meta: {
+      ...meta,
+      backdate_approval_id: approvalId,
+      offline: { ...offline, ...(redate ? { redated_from: row.input.invoice_date } : {}) },
+    },
+  };
+  await repo.patchQueueRows([{ clientUuid, patch: { input, status: "pending", nextAttemptAt: 0, lastError: null, lastCode: null } }]);
+}
+
 /**
  * Give a bill whose number was already taken the device's next number.
  * Explicit only: the printed copy carries the old number and must be reprinted.

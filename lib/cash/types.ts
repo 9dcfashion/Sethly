@@ -36,6 +36,17 @@ export interface DrawerModes {
   modes: ModeTotal[];
   /** Paid with an advance or a credit note: no money came in for these. Missing in older snapshots. */
   settled?: ModeTotal[];
+  // Wave 2 (missing in older snapshots):
+  /** Tips by mode (not part of the bills). */
+  tips?: ModeTotal[];
+  /** Payments that came in after the bill was paid another way, and what happened to them. */
+  late_payments?: { in_paise: number; refunded_paise: number; kept_paise: number; open_paise: number };
+  /** Money out by mode: refunds, advance refunds, supplier payments, paid-outs, late payments given back. */
+  out?: Array<{ mode: string; kind: string; amount_paise: number }>;
+  /** In − out per mode, each rupee once. */
+  net?: ModeTotal[];
+  /** Offline UPI not checked yet, and UPI checked and never received (already off "modes"). */
+  checks?: { to_verify_paise: number; to_verify_count: number; not_received_paise: number };
   bill_count: number;
   bills_paise: number;
   credit_paise: number;
@@ -64,7 +75,7 @@ export interface ShiftReport {
 
 export interface CashMovement {
   id: string;
-  kind: "paid_out" | "pickup" | "cash_in";
+  kind: "paid_out" | "pickup" | "cash_in" | "rider_float";
   amount_paise: number;
   category: string | null;
   note: string | null;
@@ -75,6 +86,8 @@ export interface CashMovement {
   voided: boolean;
   void_reason: string | null;
   shift_id: string | null;
+  /** Float handed to a rider (wave 2). */
+  rider_name?: string | null;
 }
 
 export interface ApprovalLogItem {
@@ -88,9 +101,41 @@ export interface ApprovalLogItem {
   document: string | null;
   used: boolean;
   created_at: string;
+  /** Wave 2: "remote" = approved on the approver's phone; flags e.g. approver_elsewhere. */
+  via?: "pin" | "remote";
+  device_label?: string | null;
+  flags?: string[];
+  lines?: number | null;
 }
 
-export interface Exceptions {
+/** Wave 2 additions to a day's exceptions (missing in older snapshots). */
+export interface ExceptionsW2 {
+  refused?: {
+    count: number;
+    by_person: Array<{ name: string | null; count: number }>;
+    list: Array<{ id: string; kind: string; action: string | null; by_name: string | null; document: string | null; created_at: string }>;
+  };
+  flagged_approvals?: Array<{
+    id: string;
+    kind: string;
+    approved_by_name: string | null;
+    requested_by_name: string | null;
+    percent: number | null;
+    amount_paise: number | null;
+    document: string | null;
+    device_label: string | null;
+    created_at: string;
+  }>;
+  events?: {
+    alerts: number;
+    denied: number;
+    backdated: number;
+    after_close: number;
+    list: Array<{ id: string; kind: string; action: string | null; by_name: string | null; document: string | null; document_id: string | null; detail: Record<string, unknown>; created_at: string }>;
+  };
+}
+
+export interface Exceptions extends ExceptionsW2 {
   approvals: { count: number; list: ApprovalLogItem[] };
   discounts_approved: number;
   bills_cancelled: {
@@ -143,6 +188,10 @@ export interface Exceptions {
 
 export interface DrawerDay {
   date: string;
+  /** Wave 2: the outlet's business day now, and this day's window (missing before the migration). */
+  business_today?: string;
+  window?: { from: string; to: string; day_ends_at: string };
+  riders?: Array<{ id: string; name: string; float_paise: number }>;
   closed: boolean;
   settings: { variance_reason_paise: number; free_reprints: number; lock_closed_days: boolean };
   float: { float_paise: number; source: "shift" | "carried" | "none"; carried_paise: number | null };

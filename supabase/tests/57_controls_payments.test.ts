@@ -71,6 +71,10 @@ describe("D01: the ₹915 UPI that came in late", () => {
     invoice = await bill(915, "card", { clientUuid: cart });
     const a = (await db.query<Row>(`select status, invoice_id from public.payment_attempts where id = $1`, [attempt])).rows[0];
     expect(a).toEqual({ status: "failed", invoice_id: invoice });
+    // Listed (not counted) in case it comes in late after all.
+    const attention = await rpc<Row>(owner, "controls_attention", { p_outlet_id: biz.outletId });
+    expect((attention.recent_failed as Row[]).map((x) => x.id)).toEqual([attempt]);
+    expect(Number(attention.count)).toBe(0);
   });
 
   it("marks a waiting attempt received when the bill is paid in that mode", async () => {
