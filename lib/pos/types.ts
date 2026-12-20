@@ -172,6 +172,8 @@ export interface PosContext {
   now?: () => Date;
   /** Offers and the weighing-scale label layout (lib/retail). Absent = no offers. */
   retail?: RetailPosData;
+  /** GST on restaurant service (SAC 996331) at this outlet: 5, 18, or null = each dish's own rate (lib/gst/outlet.ts). */
+  restaurantGstRate?: number | null;
 }
 
 /** Display settings and permissions for the POS screen (not used by the cart maths). */

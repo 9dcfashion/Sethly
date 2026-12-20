@@ -179,10 +179,12 @@ describe("the month's GST pack, end to end", () => {
     const inter5 = g.b2cs.find((r) => r.pos === "24" && r.rate === 5)!;
     expect(inter5).toMatchObject({ interState: true, taxablePaise: 4_571_43, igstPaise: 228_57 });
     const intra5 = g.b2cs.find((r) => r.pos === "27" && r.rate === 5)!;
-    // 5 biscuits (2,285.71 + 114.29) + 4 sandwiches (571.43 + 28.57) − 1 biscuit (457.14 + 22.86).
-    expect(intra5.taxablePaise).toBe(2_285_71 + 571_43 - 457_14);
-    expect(intra5.cgstPaise + intra5.sgstPaise).toBe(114_29 + 28_57 - 22_86);
-    expect(g.b2cs.find((r) => r.rate === 40)).toMatchObject({ pos: "27", taxablePaise: 71_43, cgstPaise: 14_28, sgstPaise: 14_29 });
+    // CGST = SGST, each half backed out of the price: 5 biscuits (2,285.72 + 57.14 × 2) + 4 sandwiches
+    // (571.42 + 14.29 × 2) − 1 biscuit returned (457.14 + 11.43 × 2, worked out like a bill line).
+    expect(intra5.taxablePaise).toBe(2_285_72 + 571_42 - 457_14);
+    expect(intra5.cgstPaise).toBe(57_14 + 14_29 - 11_43);
+    expect(intra5.sgstPaise).toBe(intra5.cgstPaise);
+    expect(g.b2cs.find((r) => r.rate === 40)).toMatchObject({ pos: "27", taxablePaise: 71_42, cgstPaise: 14_29, sgstPaise: 14_29 });
 
     expect(Object.fromEntries(g.nil.map((r) => [r.supplyType, r.nilPaise]))).toEqual({ INTRB2B: 0, INTRAB2B: 500_00, INTRB2C: 0, INTRAB2C: 100_00 });
 
@@ -194,7 +196,7 @@ describe("the month's GST pack, end to end", () => {
     // HSN at 4 digits: laptops net of the return; the sandwich is a service (SAC) with UQC NA.
     expect(g.hsnB2b.find((h) => h.hsn === "8471")).toMatchObject({ uqc: "PCS", quantity: 5, taxablePaise: 50_000_00 });
     expect(g.hsnB2b.find((h) => h.hsn === "1905")).toMatchObject({ rate: 0, quantity: 10, taxablePaise: 500_00 });
-    expect(g.hsnB2c.find((h) => h.hsn === "9963")).toMatchObject({ uqc: "NA", quantity: 0, rate: 5, taxablePaise: 571_43 });
+    expect(g.hsnB2c.find((h) => h.hsn === "9963")).toMatchObject({ uqc: "NA", quantity: 0, rate: 5, taxablePaise: 571_42 });
     expect(g.hsnB2c.find((h) => h.hsn === "8471")).toMatchObject({ quantity: 10, taxablePaise: 1_00_000_00 });
 
     // Six bills issued in the series (one cancelled), two credit notes.
@@ -240,7 +242,7 @@ describe("the month's GST pack, end to end", () => {
     expect(b.outward[0].taxablePaise).toBe(Number(sql.taxable));
     expect(b.outward.find((r) => r.key === "3.1c")!.taxablePaise).toBe(600_00);
     expect(b.interStateUnregistered).toEqual([{ pos: "24", taxablePaise: 1_00_000_00 + 4_571_43, igstPaise: 18_000_00 + 228_57 }]);
-    expect(b.turnover.restaurantPaise).toBe(571_43);
+    expect(b.turnover.restaurantPaise).toBe(571_42);
   });
 
   it("is read only for the accountant role and refused to others", async () => {

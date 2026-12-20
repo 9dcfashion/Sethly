@@ -6,7 +6,7 @@
  *   advanceTax   ↔ advance_tax_split    (tax inside a tax-inclusive advance)
  *   taxPortion   ↔ advance_tax_portion  (the share of a receipt a refund or bill takes)
  */
-import { computeInvoice, splitIntraState } from "@/lib/gst";
+import { computeInvoice } from "@/lib/gst";
 import { Decimal, roundPaise } from "@/lib/money";
 import type { AdjustmentRow, AdvanceItemRow, AdvanceMoney, VoucherRow } from "./types";
 
@@ -41,14 +41,15 @@ export function advanceTax(amountPaise: number, ratePercent: number | string, in
  */
 export function taxPortion(leftPaise: number, left: TaxParts, partPaise: number): TaxParts {
   if (leftPaise <= 0 || partPaise >= leftPaise) return { ...left };
-  const tax = roundPaise(new Decimal(left.cgstPaise + left.sgstPaise + left.igstPaise).times(partPaise).dividedBy(leftPaise));
   if (left.igstPaise > 0) {
+    const tax = roundPaise(new Decimal(left.cgstPaise + left.sgstPaise + left.igstPaise).times(partPaise).dividedBy(leftPaise));
     const igstPaise = Math.min(left.igstPaise, tax);
     return { taxablePaise: partPaise - igstPaise, cgstPaise: 0, sgstPaise: 0, igstPaise };
   }
-  const split = splitIntraState(tax);
-  const cgstPaise = Math.min(left.cgstPaise, split.cgstPaise);
-  const sgstPaise = Math.min(left.sgstPaise, tax - cgstPaise);
+  // Each half in proportion, so equal halves stay equal (20261221010000 advance_tax_portion).
+  const share = (paise: number) => Math.min(paise, roundPaise(new Decimal(paise).times(partPaise).dividedBy(leftPaise)));
+  const cgstPaise = share(left.cgstPaise);
+  const sgstPaise = share(left.sgstPaise);
   return { taxablePaise: partPaise - cgstPaise - sgstPaise, cgstPaise, sgstPaise, igstPaise: 0 };
 }
 

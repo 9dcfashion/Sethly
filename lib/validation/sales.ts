@@ -30,6 +30,16 @@ export const saleLineSchema = z.object({
   quantity: quantityRequired,
   unit_code: z.string().trim().min(2).max(4).default("PCS"),
   unit_price_paise: paise,
+  /**
+   * The unit price with 2 decimals of a paisa when it has them (₹2.0627 a tablet = 206.27);
+   * unit_price_paise is then that price rounded. Absent for every ordinary price.
+   */
+  unit_price_exact_paise: z
+    .number()
+    .min(0)
+    .max(99_99_99_99_999)
+    .refine((v) => Math.round(v * 100) === Number((v * 100).toFixed(6)), "Prices can have at most 2 decimals of a paisa")
+    .nullish(),
   price_includes_tax: z.boolean(),
   /** Line discount as an amount in paise (percentages are resolved on the client). */
   discount_paise: paise.default(0),

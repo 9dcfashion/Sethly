@@ -105,6 +105,8 @@ export interface Outlet {
   /** Takeaway orders from the public menu without a table. */
   online_ordering: boolean;
   google_review_url: string | null;
+  /** GST on restaurant service here: null = each dish's own rate, 5, or 18 (specified premises). 20261221010100. */
+  restaurant_gst_rate?: number | string | null;
 }
 
 export interface Role {

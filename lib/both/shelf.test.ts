@@ -177,7 +177,8 @@ describe("one bill for table food and shelf goods (C17)", () => {
     const byRate = Object.fromEntries(bill.computed.lines.map((l, i) => [i, l.cgstPaise + l.sgstPaise]));
     expect(byRate[0] + byRate[1]).toBe(22_00);
     expect(byRate[2]).toBe(0);
-    expect(byRate[3]).toBe(25_71);
+    // ₹90 of cola at 40 %: CGST = SGST = 12.86 (each half backed out of the price).
+    expect(byRate[3]).toBe(25_72);
   });
 });
 

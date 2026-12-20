@@ -33,9 +33,9 @@ describe("advanceTax", () => {
 describe("taxPortion (mirrors advance_tax_portion in SQL)", () => {
   const receipt = { taxablePaise: 4761_90, cgstPaise: 119_05, sgstPaise: 119_05, igstPaise: 0 };
 
-  it("half of a ₹5,000 service advance takes half the tax as a whole", () => {
+  it("half of a ₹5,000 service advance takes half of each half (CGST = SGST)", () => {
     const half = taxPortion(5000_00, receipt, 2500_00);
-    expect(half.cgstPaise + half.sgstPaise).toBe(119_05);
+    expect(half).toMatchObject({ cgstPaise: 59_53, sgstPaise: 59_53 });
     expect(half.taxablePaise + half.cgstPaise + half.sgstPaise).toBe(2500_00);
   });
 

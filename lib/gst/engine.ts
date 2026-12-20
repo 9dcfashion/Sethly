@@ -21,6 +21,17 @@ export interface LineInput {
   cessRate?: string | number;
 }
 
+/**
+ * How a line's intra-state tax is split between CGST and SGST.
+ *  - "equal" (default, from 21 Dec 2026): CGST = SGST = taxable × half the rate, each
+ *    rounded to the paisa. On a price that includes GST the half is backed out of the
+ *    amount the customer pays, so the line still adds up to that amount exactly.
+ *  - "floor": the old split (tax rounded once, CGST = half rounded down, SGST = the
+ *    rest). Only for checking bills made by an app version from before the change
+ *    (a till left open, a queued offline bill): `postInvoice` accepts those as they are.
+ */
+export type TaxSplit = "equal" | "floor";
+
 export interface InvoiceCalcInput {
   lines: LineInput[];
   /** Bill-level discount, spread across lines in proportion to their value before tax. */
@@ -31,6 +42,8 @@ export interface InvoiceCalcInput {
   isInterState: boolean;
   /** Round the grand total to the nearest rupee. */
   roundOff: boolean;
+  /** CGST/SGST split. Default "equal". */
+  split?: TaxSplit;
 }
 
 export interface LineResult {
@@ -107,10 +120,28 @@ export function discountPercent(discountPaise: Paise, subtotalPaise: Paise): num
   return new Decimal(discountPaise).times(100).dividedBy(subtotalPaise).toDecimalPlaces(2).toNumber();
 }
 
-/** Intra-state split: CGST takes the floor, SGST the rest, so an odd paisa is never lost. */
+/**
+ * Old intra-state split of a tax amount: CGST takes the floor, SGST the rest. Kept for
+ * bills made before the equal split (TaxSplit "floor"); new tax uses `halfTax`.
+ */
 export function splitIntraState(taxPaise: Paise): { cgstPaise: Paise; sgstPaise: Paise } {
   const cgstPaise = Math.floor(taxPaise / 2);
   return { cgstPaise, sgstPaise: taxPaise - cgstPaise };
+}
+
+/** CGST (= SGST) on a taxable value: taxable × half the rate, rounded half-up to the paisa. */
+export function halfTax(taxablePaise: Paise, gstRate: string | number): Paise {
+  return roundPaise(new Decimal(taxablePaise).times(gstRate).dividedBy(200));
+}
+
+/**
+ * Equal CGST/SGST halves for a tax amount worked out elsewhere (an advance, a receipt):
+ * each half is half the tax rounded half-up, so an odd paisa becomes one more paisa of tax
+ * (CGST = SGST always; the round-off line absorbs it).
+ */
+export function equalHalves(taxPaise: Paise): { cgstPaise: Paise; sgstPaise: Paise } {
+  const half = roundPaise(new Decimal(taxPaise).dividedBy(2));
+  return { cgstPaise: half, sgstPaise: half };
 }
 
 /** Round a total to the nearest rupee (half-up) and return the adjustment. */
@@ -139,8 +170,14 @@ export function computeInvoice(input: InvoiceCalcInput): InvoiceTotals {
     if (qty.decimalPlaces() > 3) {
       throw new GstEngineError("Quantity can have at most 3 decimal places", index);
     }
-    if (!Number.isInteger(line.unitPricePaise) || line.unitPricePaise < 0) {
-      throw new GstEngineError("Unit price must be a non-negative whole number of paise", index);
+    // A unit price may carry up to 2 decimals of a paisa (₹2.0627 a tablet); every line amount is whole paise.
+    if (
+      typeof line.unitPricePaise !== "number" ||
+      !Number.isFinite(line.unitPricePaise) ||
+      line.unitPricePaise < 0 ||
+      new Decimal(line.unitPricePaise).decimalPlaces() > 2
+    ) {
+      throw new GstEngineError("Unit price must be a non-negative amount in paise (at most 2 decimals)", index);
     }
     const lineDiscountPaise = line.discountPaise ?? 0;
     if (!Number.isInteger(lineDiscountPaise) || lineDiscountPaise < 0) {
@@ -179,6 +216,36 @@ export function computeInvoice(input: InvoiceCalcInput): InvoiceTotals {
     let taxablePaise: Paise;
     let gstPaise: Paise;
     let cessPaise: Paise;
+
+    if (input.split !== "floor" && !input.isInterState) {
+      // CGST = SGST: each half is worked out and rounded on its own (case conventions).
+      let half: Paise;
+      if (s.line.priceIncludesTax) {
+        // Back each half out of what the customer pays, so taxable + CGST + SGST + cess = net.
+        const divisor = new Decimal(1).plus(s.gstRate.plus(s.cessRate).dividedBy(hundred));
+        half = roundPaise(new Decimal(net).times(s.gstRate).dividedBy(200).dividedBy(divisor));
+        cessPaise = roundPaise(new Decimal(net).times(s.cessRate).dividedBy(hundred).dividedBy(divisor));
+        taxablePaise = net - 2 * half - cessPaise;
+      } else {
+        taxablePaise = net;
+        half = halfTax(net, s.gstRate.toString());
+        cessPaise = roundPaise(new Decimal(net).times(s.cessRate).dividedBy(hundred));
+      }
+      return {
+        grossPaise: s.grossPaise,
+        lineDiscountPaise: s.lineDiscountPaise,
+        billDiscountPaise,
+        discountPaise: s.lineDiscountPaise + billDiscountPaise,
+        taxablePaise,
+        gstRate: s.gstRate.toFixed(2),
+        cessRate: s.cessRate.toFixed(2),
+        cgstPaise: half,
+        sgstPaise: half,
+        igstPaise: 0,
+        cessPaise,
+        totalPaise: taxablePaise + 2 * half + cessPaise,
+      };
+    }
 
     if (s.line.priceIncludesTax) {
       // net already contains GST (+ cess). Back the tax out so taxable + tax = net exactly.

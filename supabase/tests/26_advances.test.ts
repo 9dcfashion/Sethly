@@ -405,7 +405,7 @@ describe("cancelling with a partial refund (refund voucher, rest kept)", () => {
     expect(Number(out.kept_paise)).toBe(2500_00);
     const rf = (await db.query<any>(`select * from public.advance_vouchers where order_id = $1 and kind = 'refund'`, [r.id])).rows[0];
     expect(Number(rf.amount_paise)).toBe(2500_00);
-    expect(Number(rf.cgst_paise) + Number(rf.sgst_paise)).toBe(119_05);
+    expect(Number(rf.cgst_paise) + Number(rf.sgst_paise)).toBe(119_06); // CGST = SGST 59.53, each half in proportion
     expect(Number(rf.taxable_paise) + Number(rf.cgst_paise) + Number(rf.sgst_paise)).toBe(2500_00);
     const kept = (await db.query<any>(`select * from public.advance_adjustments where order_id = $1 and kind = 'kept'`, [r.id])).rows[0];
     expect(Number(kept.amount_paise)).toBe(2500_00);

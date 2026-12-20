@@ -9,8 +9,10 @@ import {
   computeInvoice,
   discountPercent,
   isInterState,
+  isRestaurantServiceCode,
   lineGross,
   normaliseMobile,
+  outletRestaurantRate,
   percentOf,
   resolveDocumentType,
   resolvePlaceOfSupply,
@@ -62,7 +64,7 @@ export function buildPosContext(args: {
     bos_for_exempt_only: boolean;
     allow_negative_stock: boolean;
   };
-  outlet: { id: string; gstin: string | null; state_code: string };
+  outlet: { id: string; gstin: string | null; state_code: string; restaurant_gst_rate?: number | string | null };
   canDiscount: boolean;
   maxDiscountPercent: number;
   canOverridePrice: boolean;
@@ -82,6 +84,7 @@ export function buildPosContext(args: {
     canDiscount: args.canDiscount,
     maxDiscountPercent: args.canDiscount ? Number(args.maxDiscountPercent) || 0 : 0,
     canOverridePrice: args.canOverridePrice,
+    restaurantGstRate: outletRestaurantRate(outlet),
   };
 }
 
@@ -237,7 +240,10 @@ export function addProduct(cart: CartState, product: CatalogProduct, ctx: PosCon
   }
 
   if (cart.lines.length >= MAX_LINES) return fail(`A bill can have at most ${MAX_LINES} lines`);
-  const line = lineFromProduct(product, parsed.quantity, clearanceFor(ctx.clearance, product.id, ctx.now?.() ?? new Date()));
+  let line = lineFromProduct(product, parsed.quantity, clearanceFor(ctx.clearance, product.id, ctx.now?.() ?? new Date()));
+  // Food (SAC 996331) is taxed at this outlet's restaurant rate when it has one (D19).
+  const outletRate = ctx.restaurantGstRate ?? null;
+  if (outletRate !== null && isRestaurantServiceCode(product.hsn_code)) line = { ...line, gstRate: outletRate, baseGstRate: outletRate };
   const error = stockError(line, ctx);
   return error ? fail(error) : ok({ ...cart, lines: [...cart.lines, line] });
 }

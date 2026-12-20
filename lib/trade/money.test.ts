@@ -25,8 +25,8 @@ describe("margin scheme (Rule 32(5))", () => {
       [500_00, 18, "margin"],
     ]);
     expect(plan.marginPaise).toBe(500_00);
-    expect(plan.taxablePaise).toBe(423_73);
-    expect(plan.taxPaise).toBe(76_27);
+    expect(plan.taxablePaise).toBe(423_72); // CGST = SGST = 38.14 backed out of the ₹500 margin
+    expect(plan.taxPaise).toBe(76_28);
     expect(plan.totalPaise).toBe(6_500_00);
   });
 
@@ -61,7 +61,7 @@ describe("exchange and bank offers do not lower the taxable value", () => {
       isInterState: false,
       roundOff: true,
     });
-    expect(totals.taxablePaise).toBe(41_669_49);
+    expect(totals.taxablePaise).toBe(41_669_50); // case 41,669.49: within the 1-2 paise per rate the case allows
     expect(totals.totalPaise).toBe(49_170_00);
     // A shop-funded discount of the same ₹3,000 WOULD lower it: that is the difference the payment dialog explains.
     const discounted = computeInvoice({
@@ -144,7 +144,7 @@ describe("jewellery", () => {
       roundOff: true,
     });
     expect(totals.taxablePaise).toBe(2_78_205_00);
-    expect(totals.cgstPaise + totals.sgstPaise).toBe(8_346_15);
+    expect(totals.cgstPaise + totals.sgstPaise).toBe(8_346_16); // 1.5 % each: 4,173.08 + 4,173.08
     expect(totals.totalPaise).toBe(2_86_551_00);
   });
 
