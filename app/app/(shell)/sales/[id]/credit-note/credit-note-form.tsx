@@ -31,6 +31,8 @@ export interface ReturnLine {
   totalPaise: number;
   /** After a price drop on the line: what is left of it and the pieces it belongs to. */
   valueBase?: { totalPaise: number; quantity: string };
+  /** The product is marked "Cannot be returned": the reason (tinted / mixed, made to order …). */
+  noReturn?: string;
 }
 
 const formSchema = z.object({
@@ -173,7 +175,12 @@ export function CreditNoteForm({
               return (
                 <TableRow key={line.id} className={done ? "text-muted-foreground" : undefined}>
                   <TableCell className="tabular text-muted-foreground">{line.lineNo}</TableCell>
-                  <TableCell className="min-w-40">{line.description}</TableCell>
+                  <TableCell className="min-w-40">
+                    {line.description}
+                    {line.noReturn ? (
+                      <span className="block text-xs font-medium text-red-700">Cannot be returned ({line.noReturn.toLowerCase()}): only with a manager&apos;s OK</span>
+                    ) : null}
+                  </TableCell>
                   <TableCell className="tabular text-right whitespace-nowrap">
                     {formatQty(line.sold)} <span className="text-xs text-muted-foreground">{line.unitCode}</span>
                   </TableCell>
