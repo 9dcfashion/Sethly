@@ -526,7 +526,11 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
     notes: [clean(invoice.notes), invoiceOperatorNote(invoice)].filter(Boolean).join(" · ") || null,
     terms: splitLines(business.invoice_terms),
     footer: clean(business.invoice_footer),
-    declaration: business.gst_scheme === "composition" ? COMPOSITION_DECLARATION : null,
+    // Bills of supply only, including those made before the business left composition (reprints after the switch).
+    declaration:
+      invoice.document_type === "bill_of_supply" && (business.gst_scheme === "composition" || bundle.madeUnderComposition)
+        ? COMPOSITION_DECLARATION
+        : null,
     signatoryFor: `For ${sellerName}`,
     signatoryLabel: clean(business.signatory_label) ?? DEFAULT_SIGNATORY_LABEL,
     irn:

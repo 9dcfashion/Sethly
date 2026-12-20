@@ -69,6 +69,8 @@ export function errorHelp(code: string): { hint: string; refresh?: boolean } {
       return { hint: "Reduce the quantity or remove the item, then try again.", refresh: true };
     case "discount_over_limit":
       return { hint: "Lower the discount, or ask someone with a higher limit to make this bill." };
+    case "composition_limit":
+      return { hint: "Nothing is lost. The owner taps Switch to regular GST on the home screen (2 taps), then save this bill again: it becomes the first tax invoice." };
     case "series_missing":
       return { hint: "Bill numbers are not set up for this outlet. Ask the owner to add a series in Settings." };
     case "offline_unavailable":

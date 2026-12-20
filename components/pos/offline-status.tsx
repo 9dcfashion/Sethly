@@ -22,7 +22,17 @@ import { useCatalogMeta, useDevice, useLastSync, useNow, useOnline, useQueueRows
  * queued bills: on load, when the connection returns, every minute while
  * anything is waiting, and on demand. Opens the "Pending and conflicts" panel.
  */
-export function PosStatus({ businessId, outletId, canDiscard }: { businessId: string; outletId: string | null; canDiscard: boolean }) {
+export function PosStatus({
+  businessId,
+  outletId,
+  canDiscard,
+  canAcceptOwn = false,
+}: {
+  businessId: string;
+  outletId: string | null;
+  canDiscard: boolean;
+  canAcceptOwn?: boolean;
+}) {
   const online = useOnline();
   const now = useNow();
   const rows = useQueueRows(businessId);
@@ -267,6 +277,7 @@ export function PosStatus({ businessId, outletId, canDiscard }: { businessId: st
               rows={rows}
               device={activeDevice}
               canDiscard={canDiscard}
+              canAcceptOwn={canAcceptOwn}
               onChanged={() => void sync(true)}
             />
           </div>

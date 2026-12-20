@@ -362,7 +362,9 @@ function PayoutForm({
             onClick={() => {
               const e = estimatePayout({
                 ordersPaise: amounts.orders_gross_paise,
-                taxablePaise: oursTaxable,
+                // TDS/TCS are on the app's own figure. Only a marketplace's order value includes GST, so only
+                // there our bills' value before GST stands in for it (and only when we found our bills).
+                taxablePaise: channel.kind === "marketplace" && oursTaxable ? oursTaxable : null,
                 commissionPercent: channel.commission_percent,
                 tdsPercent: channel.tds_percent,
                 tcsPercent: channel.kind === "marketplace" ? channel.tcs_percent : 0,

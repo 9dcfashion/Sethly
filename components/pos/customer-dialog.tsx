@@ -436,6 +436,13 @@ export function CustomerDialog({
                 </Field>
               </div>
             ) : null}
+            {/* A local registered buyer keyed to another state gets IGST it cannot use; it can only be undone by an amendment later. */}
+            {override && gstin?.valid && !cart.deliveryStateCode && override.stateCode !== gstin.stateCode ? (
+              <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+                The buyer&apos;s GSTIN is from {stateLabel(gstin.stateCode)}. If the goods are handed over here or delivered there, the place of supply is{" "}
+                {stateLabel(gstin.stateCode)}: changing it puts the tax in the wrong head, and that can only be fixed later as an amendment.
+              </p>
+            ) : null}
             <p className="text-sm" aria-live="polite">
               Place of supply: <span className="font-medium">{summary.placeOfSupply.label}</span>
               {summary.chargeTax ? (

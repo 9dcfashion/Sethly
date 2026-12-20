@@ -38,7 +38,12 @@ export default async function PosLayout({ children }: { children: React.ReactNod
               </Link>
             </Button>
           ) : null}
-          <PosStatus businessId={ctx.business.id} outletId={ctx.outlet?.id ?? null} canDiscard={ctx.can("sales.cancel")} />
+          <PosStatus
+            businessId={ctx.business.id}
+            outletId={ctx.outlet?.id ?? null}
+            canDiscard={ctx.can("sales.cancel")}
+            canAcceptOwn={ctx.can("approvals.grant") && ctx.can("day.close")}
+          />
           <span className="hidden min-w-0 items-center gap-1.5 text-sm text-muted-foreground lg:flex">
             <UserRound className="size-4 shrink-0" aria-hidden />
             <span className="truncate">{ctx.profile.full_name || ctx.user.email}</span>

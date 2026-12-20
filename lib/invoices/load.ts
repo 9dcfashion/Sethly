@@ -89,6 +89,19 @@ export async function loadInvoiceBundle(client: AnyClient, by: InvoiceLookup): P
   if (failed) throw new Error(`Could not load the invoice: ${failed.message}`);
   if (!business.data) return null;
 
+  // A bill of supply made before the business left composition keeps its composition legend on every reprint.
+  let madeUnderComposition = false;
+  if (invoice.document_type === "bill_of_supply" && business.data.gst_scheme !== "composition") {
+    const change = await client
+      .from("gst_scheme_changes")
+      .select("id")
+      .eq("business_id", invoice.business_id)
+      .eq("from_scheme", "composition")
+      .gt("effective_at", invoice.created_at)
+      .limit(1);
+    madeUnderComposition = !change.error && (change.data?.length ?? 0) > 0;
+  }
+
   return {
     invoice,
     items: items.data ?? [],
@@ -97,5 +110,6 @@ export async function loadInvoiceBundle(client: AnyClient, by: InvoiceLookup): P
     outlet: outlet.data ?? null,
     trade: trade.error ? null : parseTradeExtras(trade.data),
     irn: irn.error ? null : (irn.data ?? null),
+    madeUnderComposition,
   };
 }

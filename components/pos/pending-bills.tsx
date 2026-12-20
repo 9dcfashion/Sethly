@@ -43,6 +43,7 @@ export function PendingBills({
   rows,
   device,
   canDiscard,
+  canAcceptOwn = false,
   onChanged,
 }: {
   businessId: string;
@@ -51,6 +52,8 @@ export function PendingBills({
   device: DeviceRecord | null;
   /** Owners and managers only (sales.cancel). */
   canDiscard: boolean;
+  /** Owner / manager (approvals + day close): accepts a back-dated bill without asking anyone. */
+  canAcceptOwn?: boolean;
   onChanged: () => void;
 }) {
   const [receipt, setReceipt] = useState<QueueRow | null>(null);
@@ -96,6 +99,15 @@ export function PendingBills({
   // their phone); a bill for a closed day is posted dated today instead.
   async function okBackdated(row: QueueRow) {
     const closed = row.lastCode === "backdated_closed";
+    // An owner or manager at the till accepts their own bill: nobody else can approve it for them.
+    if (canAcceptOwn) {
+      const ok = await act(
+        () => approveBackdatedBill(repo(), row.clientUuid, null, closed ? { redateToday: istDateString() } : {}),
+        closed ? `Bill ${row.number} will be sent again, dated today` : `Bill ${row.number} will be sent again on its own date`,
+      );
+      if (ok) onChanged();
+      return;
+    }
     const granted = await approval.request("backdated_bill", {
       outletId: row.outletId,
       amountPaise: row.totalPaise,
@@ -208,7 +220,13 @@ export function PendingBills({
           ) : null}
           {row.status === "conflict" && (row.lastCode === "backdated" || row.lastCode === "backdated_closed") ? (
             <Button type="button" size="sm" disabled={busy} onClick={() => void okBackdated(row)}>
-              {row.lastCode === "backdated_closed" ? "Post dated today (manager)" : "Ask manager to accept"}
+              {row.lastCode === "backdated_closed"
+                ? canAcceptOwn
+                  ? "Post dated today"
+                  : "Post dated today (manager)"
+                : canAcceptOwn
+                  ? "Accept on its date"
+                  : "Ask manager to accept"}
             </Button>
           ) : null}
           {row.status === "conflict" && row.lastCode === "number_conflict" ? (

@@ -79,7 +79,8 @@ export const BACKDATE_CODES = ["backdated", "backdated_closed"] as const;
 export async function approveBackdatedBill(
   repo: OfflineRepo,
   clientUuid: string,
-  approvalId: string,
+  /** Null: the person at the till can accept it themselves (owner / manager); the server checks that. */
+  approvalId: string | null,
   opts: { redateToday?: string } = {},
 ): Promise<void> {
   const row = await repo.getQueueRow(clientUuid);
@@ -93,7 +94,7 @@ export async function approveBackdatedBill(
     ...(redate ? { invoice_date: opts.redateToday } : {}),
     meta: {
       ...meta,
-      backdate_approval_id: approvalId,
+      ...(approvalId ? { backdate_approval_id: approvalId } : {}),
       offline: { ...offline, ...(redate ? { redated_from: row.input.invoice_date } : {}) },
     },
   };

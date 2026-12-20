@@ -92,4 +92,6 @@ export interface InvoiceBundle {
   trade?: InvoiceTradeExtras | null;
   /** The e-invoice IRN, when one is saved and not cancelled (lib/corrections). */
   irn?: { irn: string; ack_no: string; ack_date: string; signed_qr: string | null } | null;
+  /** A bill of supply made while the business was under composition (it has switched to regular since). */
+  madeUnderComposition?: boolean;
 }
