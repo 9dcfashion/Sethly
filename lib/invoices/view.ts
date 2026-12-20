@@ -208,6 +208,7 @@ export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = {
   finance: "Finance (EMI)",
   bank_offer: "Bank offer",
   voucher: "Gift voucher",
+  channel: "Paid on the app (payout)",
 };
 
 function clean(value: string | null | undefined): string | null {

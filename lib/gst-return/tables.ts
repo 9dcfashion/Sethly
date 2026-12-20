@@ -266,9 +266,11 @@ export const GST_TABLES: readonly GstTable[] = [
     key: "eco",
     table: "14",
     title: "Sales through e-commerce operators",
-    description: "Food sold through Swiggy, Zomato and other apps that pay the GST on it (section 9(5)), by the app's GSTIN.",
+    description:
+      "14(a): your sales through Amazon, Flipkart, ONDC and other operators that collect TCS (section 52), with their GST (also in the tables above). 14(b): food sold through Swiggy, Zomato and other apps that pay the GST on it (section 9(5)). By the operator's GSTIN.",
     sheet: "eco",
     columns: [
+      { key: "nature", header: "Nature of supply", type: "text" },
       { key: "etin", header: "GSTIN of operator", type: "text" },
       money("value_paise", "Net value of supplies"),
       money("igst_paise", "IGST"),
@@ -276,7 +278,10 @@ export const GST_TABLES: readonly GstTable[] = [
       money("sgst_paise", "SGST"),
       money("cess_paise", "Cess"),
     ],
-    rows: (g) => g.eco.map((e) => ({ etin: e.etin, value_paise: e.valuePaise, ...taxCells(e) })),
+    rows: (g) => [
+      ...(g.ecoTcs ?? []).map((e) => ({ nature: "14(a) TCS u/s 52", etin: e.etin, value_paise: e.valuePaise, ...taxCells(e) })),
+      ...g.eco.map((e) => ({ nature: "14(b) Tax paid by operator u/s 9(5)", etin: e.etin, value_paise: e.valuePaise, ...taxCells(e) })),
+    ],
   },
   {
     key: "gstr3b",

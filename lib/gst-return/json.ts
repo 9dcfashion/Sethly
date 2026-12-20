@@ -42,7 +42,12 @@ export interface Gstr1Json {
   at?: Array<{ pos: string; sply_ty: "INTER" | "INTRA"; itms: Array<{ rt: Num; ad_amt: Num; iamt?: Num; camt?: Num; samt?: Num; csamt: Num }> }>;
   txpd?: Array<{ pos: string; sply_ty: "INTER" | "INTRA"; itms: Array<{ rt: Num; ad_amt: Num; iamt?: Num; camt?: Num; samt?: Num; csamt: Num }> }>;
   nil?: { inv: Array<{ sply_ty: string; expt_amt: Num; nil_amt: Num; ngsup_amt: Num }> };
-  supeco?: { paytx: Array<{ etin: string; suppval: Num; igst: Num; cgst: Num; sgst: Num; cess: Num; flag: "N" }> };
+  supeco?: {
+    /** 14(a): the operator collects TCS u/s 52. */
+    clttx?: Array<{ etin: string; suppval: Num; igst: Num; cgst: Num; sgst: Num; cess: Num; flag: "N" }>;
+    /** 14(b): the operator pays the tax u/s 9(5). */
+    paytx?: Array<{ etin: string; suppval: Num; igst: Num; cgst: Num; sgst: Num; cess: Num; flag: "N" }>;
+  };
   hsn: { hsn_b2b: HsnJson[]; hsn_b2c: HsnJson[] };
   doc_issue: { doc_det: Array<{ doc_num: number; docs: Array<{ num: number; from: string; to: string; totnum: number; cancel: number; net_issue: number }> }> };
 }
@@ -197,10 +202,27 @@ export function buildGstr1Json(gstr1: Gstr1, period: ReturnPeriod): Gstr1Json {
     }));
   json.hsn = { hsn_b2b: hsn(gstr1.hsnB2b), hsn_b2c: hsn(gstr1.hsnB2c) };
 
-  // Table 14(b): supplies through an operator who pays the tax u/s 9(5) (Swiggy, Zomato).
-  if (gstr1.eco.length > 0) {
+  // Table 14(a): supplies through an operator who collects TCS u/s 52 (Amazon, ONDC);
+  // 14(b): through an operator who pays the tax u/s 9(5) (Swiggy, Zomato).
+  const ecoTcs = gstr1.ecoTcs ?? [];
+  if (gstr1.eco.length > 0 || ecoTcs.length > 0) {
     json.supeco = {
-      paytx: gstr1.eco.map((e) => ({ etin: e.etin, suppval: rupees(e.valuePaise), igst: 0, cgst: 0, sgst: 0, cess: 0, flag: "N" as const })),
+      ...(ecoTcs.length > 0
+        ? {
+            clttx: ecoTcs.map((e) => ({
+              etin: e.etin,
+              suppval: rupees(e.valuePaise),
+              igst: rupees(e.igstPaise),
+              cgst: rupees(e.cgstPaise),
+              sgst: rupees(e.sgstPaise),
+              cess: rupees(e.cessPaise),
+              flag: "N" as const,
+            })),
+          }
+        : {}),
+      ...(gstr1.eco.length > 0
+        ? { paytx: gstr1.eco.map((e) => ({ etin: e.etin, suppval: rupees(e.valuePaise), igst: 0, cgst: 0, sgst: 0, cess: 0, flag: "N" as const })) }
+        : {}),
     };
   }
 

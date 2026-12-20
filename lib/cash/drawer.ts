@@ -123,4 +123,6 @@ export const PAYMENT_MODE_WORDS: Record<string, string> = {
   finance: "Finance (EMI)",
   bank_offer: "Bank offer",
   voucher: "Gift voucher",
+  // An app / marketplace order: the app pays it in its payout.
+  channel: "Paid on the app",
 };

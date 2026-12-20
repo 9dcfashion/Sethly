@@ -1,7 +1,7 @@
 import "server-only";
 import type { AppContext } from "@/lib/auth/context";
 import type { ChannelPricing } from "./prices";
-import type { BrandRow, ChannelPayoutLineRow, ChannelPayoutRow, PayoutOrder, SalesChannelRow } from "./types";
+import type { BrandRow, ChannelPayoutLineRow, ChannelPayoutRow, ChannelRefundRow, PayoutOrder, SalesChannelRow } from "./types";
 
 /**
  * Server loaders for online channels, brands and payouts. They read with the
@@ -13,12 +13,13 @@ type Ctx = Pick<AppContext, "supabase" | "business" | "can">;
 
 const CHANNEL_COLUMNS =
   "id, business_id, name, tax_by_operator, operator_name, operator_gstin, price_markup_percent, packing_charge_paise, " +
-  "commission_percent, is_active, sort_order";
+  "commission_percent, is_active, sort_order, kind, tcs_percent, tds_percent, fees_itc";
 const BRAND_COLUMNS = "id, business_id, name, color, is_active, sort_order";
 const PAYOUT_COLUMNS =
   "id, business_id, channel_id, outlet_id, period_from, period_to, paid_on, reference, orders_gross_paise, commission_paise, " +
   "commission_gst_paise, pg_fee_paise, pg_fee_gst_paise, ads_paise, ads_gst_paise, tds_paise, tcs_paise, refunds_paise, " +
-  "other_deductions_paise, compensation_paise, net_paid_paise, status, settled_at, note, created_at";
+  "other_deductions_paise, compensation_paise, net_paid_paise, status, settled_at, note, created_at, shipping_paise, " +
+  "shipping_gst_paise, penalty_paise, penalty_gst_paise, fee_invoice_number, fee_bill_id";
 
 const num = (v: unknown): number => {
   const n = Number(v ?? 0);
@@ -33,6 +34,10 @@ function toChannel(r: Record<string, unknown>): SalesChannelRow {
     packing_charge_paise: num(row.packing_charge_paise),
     commission_percent: num(row.commission_percent),
     sort_order: num(row.sort_order),
+    kind: row.kind === "marketplace" ? "marketplace" : "food_app",
+    tcs_percent: num(row.tcs_percent),
+    tds_percent: num(row.tds_percent),
+    fees_itc: row.fees_itc === true,
   };
 }
 
@@ -201,19 +206,92 @@ export async function loadPayoutOrders(
   if (error) throw new Error(error.message || "Could not load the orders. Please try again.");
   return ((data ?? []) as PayoutOrder[]).map((o) => ({
     ...o,
-    order_no: num(o.order_no),
+    order_no: o.order_no === null || o.order_no === undefined ? null : num(o.order_no),
     total_paise: num(o.total_paise),
+    billed_paise: num(o.billed_paise),
+    credited_paise: num(o.credited_paise),
+    app_refunded_paise: num(o.app_refunded_paise),
+    taxable_paise: num(o.taxable_paise),
     expected_compensation_paise: num(o.expected_compensation_paise),
   }));
+}
+
+/** App refunds (and claims) recorded on one bill. */
+export async function loadChannelRefunds(ctx: Ctx, opts: { invoiceId?: string; openClaims?: boolean } = {}): Promise<ChannelRefundRow[]> {
+  let query = ctx.supabase
+    .from("channel_refunds")
+    .select("id, channel_id, invoice_id, credit_note_id, condition, claim_paise, claim_status, claim_paid_paise, claim_note, created_at")
+    .eq("business_id", ctx.business.id);
+  if (opts.invoiceId) query = query.eq("invoice_id", opts.invoiceId);
+  if (opts.openClaims) query = query.eq("claim_status", "open");
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(200);
+  if (error) return [];
+  return ((data ?? []) as unknown as ChannelRefundRow[]).map((r) => ({ ...r, claim_paise: num(r.claim_paise), claim_paid_paise: num(r.claim_paid_paise) }));
+}
+
+export interface OpenClaim extends ChannelRefundRow {
+  invoice_number: string;
+  channel_order_ref: string | null;
+  credit_note_number: string;
+}
+
+/** Claims against an app or a courier still waiting (damaged returns and the like). */
+export async function loadOpenClaims(ctx: Ctx): Promise<OpenClaim[]> {
+  const rows = await loadChannelRefunds(ctx, { openClaims: true });
+  if (rows.length === 0) return [];
+  const [bills, notes] = await Promise.all([
+    ctx.supabase.from("sales_invoices").select("id, invoice_number, channel_order_ref").in("id", rows.map((r) => r.invoice_id)),
+    ctx.supabase.from("credit_notes").select("id, credit_note_number").in("id", rows.map((r) => r.credit_note_id)),
+  ]);
+  const bill = new Map(((bills.data ?? []) as Array<{ id: string; invoice_number: string; channel_order_ref: string | null }>).map((b) => [b.id, b]));
+  const note = new Map(((notes.data ?? []) as Array<{ id: string; credit_note_number: string }>).map((n) => [n.id, n.credit_note_number]));
+  return rows.map((r) => ({
+    ...r,
+    invoice_number: bill.get(r.invoice_id)?.invoice_number ?? "",
+    channel_order_ref: bill.get(r.invoice_id)?.channel_order_ref ?? null,
+    credit_note_number: note.get(r.credit_note_id) ?? "",
+  }));
+}
+
+/** Switched-on marketplaces, for the billing screen's "Online order" button. */
+export async function loadMarketplaces(ctx: Ctx): Promise<Array<{ id: string; name: string }>> {
+  try {
+    return (await loadChannels(ctx)).filter((c) => c.kind === "marketplace").map((c) => ({ id: c.id, name: c.name }));
+  } catch {
+    return [];
+  }
+}
+
+export interface ChannelPayoutTotals {
+  count: number;
+  covered_paise: number;
+  fees_paise: number;
+  fees_gst_paise: number;
+  tds_paise: number;
+  tcs_paise: number;
+  other_paise: number;
+  compensation_paise: number;
+  received_paise: number;
 }
 
 export interface ChannelSalesRow {
   channel_id: string | null;
   name: string;
+  kind?: "food_app" | "marketplace" | null;
   bills: number;
+  /** Bills before credit notes. */
+  gross_paise?: number;
+  /** Credit notes dated in the period (returns, app refunds). */
+  credit_paise?: number;
+  app_refund_paise?: number;
+  /** Net of credit notes. */
   total_paise: number;
   operator_paise: number;
   taxed_paise: number;
+  /** Payouts paid in the period: what they covered, kept and paid. */
+  payouts?: ChannelPayoutTotals | null;
+  /** All outlets: sales not yet covered by a recorded payout (negative: the app will take it back). */
+  unpaid_paise?: number | null;
 }
 
 export interface BrandSalesRow {
@@ -238,7 +316,20 @@ export async function loadChannelBrandSales(
   if (error) throw new Error(error.message || "Could not load the report. Please try again.");
   const r = (data ?? {}) as { channels?: ChannelSalesRow[]; brands?: BrandSalesRow[] };
   return {
-    channels: (r.channels ?? []).map((c) => ({ ...c, bills: num(c.bills), total_paise: num(c.total_paise), operator_paise: num(c.operator_paise), taxed_paise: num(c.taxed_paise) })),
+    channels: (r.channels ?? []).map((c) => ({
+      ...c,
+      bills: num(c.bills),
+      gross_paise: num(c.gross_paise ?? c.total_paise),
+      credit_paise: num(c.credit_paise),
+      app_refund_paise: num(c.app_refund_paise),
+      total_paise: num(c.total_paise),
+      operator_paise: num(c.operator_paise),
+      taxed_paise: num(c.taxed_paise),
+      payouts: c.payouts
+        ? (Object.fromEntries(Object.entries(c.payouts).map(([k, v]) => [k, num(v)])) as unknown as ChannelPayoutTotals)
+        : null,
+      unpaid_paise: c.unpaid_paise === null || c.unpaid_paise === undefined ? null : num(c.unpaid_paise),
+    })),
     brands: (r.brands ?? []).map((b) => ({ ...b, quantity: num(b.quantity), sales_paise: num(b.sales_paise), cost_paise: b.cost_paise === null ? null : num(b.cost_paise) })),
   };
 }

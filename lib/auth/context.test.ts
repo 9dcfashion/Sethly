@@ -110,6 +110,9 @@ describe("shell navigation", () => {
     expect(restaurant).toContain("/app/transfers");
     expect(shop).toContain("/app/shipments");
     expect(restaurant).not.toContain("/app/shipments");
+    // Online orders: Swiggy / Zomato for a restaurant, Amazon / ONDC marketplaces for a shop.
+    expect(shop).toContain("/app/channels");
+    expect(restaurant).toContain("/app/channels");
     // The default stays the shop navigation.
     expect(hrefs(allowedItems(ROLES.owner))).toEqual(shop);
   });

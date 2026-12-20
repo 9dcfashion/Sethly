@@ -120,6 +120,23 @@ export interface EcoRow {
   value_paise: number;
 }
 
+/**
+ * Table 14(a): our taxed supplies through an operator who collects TCS u/s 52 (Amazon,
+ * Flipkart, ONDC, packed goods on a food app), by the operator's GSTIN, net of credit
+ * notes. They are also in B2B / B2CL / B2CS as usual (lib/gst-return/eco.ts).
+ */
+export interface EcoTcsRow {
+  operator_gstin: string;
+  operator_name: string | null;
+  value_paise: number;
+  igst_paise: number;
+  cgst_paise: number;
+  sgst_paise: number;
+  cess_paise: number;
+  /** Value of the month's credit notes in it (already taken off value_paise). */
+  returned_paise: number;
+}
+
 /** Goods returned to suppliers: their credit notes lower the month's ITC (as GSTR-2B shows them). */
 export interface SupplierCreditNotes {
   count: number;
@@ -203,5 +220,7 @@ export interface GstReturnData {
   advance_docs: AdvanceDocRow[];
   /** Table 14(b): food on which an app (Swiggy, Zomato) pays the GST u/s 9(5), by its GSTIN. */
   eco: EcoRow[];
+  /** Table 14(a), added by applyEcoDetails (gst_eco_details). Absent: none. */
+  eco_tcs?: EcoTcsRow[];
   lock: LockInfo;
 }

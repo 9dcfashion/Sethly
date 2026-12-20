@@ -13,8 +13,11 @@ const blankToNull = (max: number) =>
     .nullish()
     .transform((v) => (v ? v : null));
 
-/** "advance" must name a receipt voucher with that much advance left (the database checks it). */
-export const PAYMENT_MODES = ["cash", "upi", "card", "bank_transfer", "credit", "advance", "store_credit", ...TRADE_PAYMENT_MODES] as const;
+/**
+ * "advance" must name a receipt voucher with that much advance left (the database checks it).
+ * "channel": an app / marketplace order paid by its payout (only on a bill that carries the app).
+ */
+export const PAYMENT_MODES = ["cash", "upi", "card", "bank_transfer", "credit", "advance", "store_credit", ...TRADE_PAYMENT_MODES, "channel"] as const;
 
 /** Small free-form object carried to sales_invoices.meta / sales_invoice_items.meta (feature triggers read it). */
 const metaObject = z

@@ -94,6 +94,7 @@ const SETTLED_WORDS: Readonly<Record<string, string>> = {
   finance: "finance (EMI): the company pays later",
   bank_offer: "a bank offer: the bank pays later",
   voucher: "a gift voucher sold earlier",
+  channel: "the app's payout (an app or marketplace order)",
 };
 
 /**

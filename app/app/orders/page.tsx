@@ -45,7 +45,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     loadTables(ctx, outlet.id),
     loadGuestUnsent(ctx, outlet.id),
     loadBoardBookings(ctx, outlet.id),
-    loadChannels(ctx),
+    // Food apps only: marketplace orders (Amazon, ONDC store) are billed on the billing screen.
+    loadChannels(ctx).then((list) => list.filter((c) => c.kind !== "marketplace")),
     loadBrands(ctx),
   ]);
   const waiting = await loadWaitingOrders(

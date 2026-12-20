@@ -3,7 +3,14 @@ import { formatINR } from "@/lib/money";
 import type { AppContext } from "@/lib/auth/context";
 import type { CreditNote } from "@/lib/types/db";
 
-const MODE_LABELS: Record<string, string> = { cash: "cash", upi: "UPI", card: "card", bank_transfer: "bank transfer" };
+const MODE_LABELS: Record<string, string> = {
+  cash: "cash",
+  upi: "UPI",
+  card: "card",
+  bank_transfer: "bank transfer",
+  // The app refunded the customer and takes it back from its payout (lib/channels): nothing left the shop.
+  channel: "the app (taken back from its payout)",
+};
 
 function Line({ label, value }: { label: React.ReactNode; value: string }) {
   return (

@@ -39,6 +39,7 @@ export const PAYMENT_MODE_LABELS: Readonly<Record<string, string>> = {
   finance: "Finance (EMI)",
   bank_offer: "Bank offer",
   voucher: "Gift voucher",
+  channel: "Paid on the app",
 };
 
 const DOCUMENT_STATUS_LABELS = { posted: "Posted", cancelled: "Cancelled", draft: "Draft" } as const;
@@ -256,7 +257,7 @@ export const REPORTS: readonly ReportDefinition[] = [
     emptyTitle: "No payments in this period",
     // An advance, credit note, old item, finance, bank offer or gift voucher paid the bill:
     // that money came in earlier, later, or never.
-    totalsInclude: (row) => !["advance", "store_credit", "exchange", "finance", "bank_offer", "voucher"].includes(String(row.mode)),
+    totalsInclude: (row) => !["advance", "store_credit", "exchange", "finance", "bank_offer", "voucher", "channel"].includes(String(row.mode)),
     totalsLabel: "Money received",
     columns: [
       { key: "received_on", header: "Date", type: "date" },
@@ -272,6 +273,7 @@ export const REPORTS: readonly ReportDefinition[] = [
           finance: "Finance (EMI) (no money in today)",
           bank_offer: "Bank offer (no money in today)",
           voucher: "Gift voucher (no money in)",
+          channel: "Paid on the app (comes in its payout)",
         },
       },
       { key: "kind", header: "Kind", type: "text", labels: { sale: "At sale", collection: "Collection" } },

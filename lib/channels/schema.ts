@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MAX_BILL_NO } from "@/lib/restaurant/types";
 import { gstinOptional, optionalText, uuid, uuidOptional } from "@/lib/validation/common";
-import { CANCEL_FOOD } from "./types";
+import { CANCEL_FOOD, CHANNEL_KINDS } from "./types";
 
 /**
  * Inputs of the online-channel actions (lib/channels/actions.ts). The database
@@ -70,7 +70,13 @@ export const channelSchema = z
     packing_charge_paise: paise(10_000_00, "Packing charge"),
     commission_percent: z.coerce.number({ message: "Commission must be a number" }).min(0).max(60, "Commission can be at most 60%"),
     is_active: z.boolean().default(true),
-  });
+    kind: z.enum(CHANNEL_KINDS).default("food_app"),
+    tcs_percent: z.coerce.number({ message: "TCS must be a number" }).min(0, "TCS cannot be negative").max(5, "TCS can be at most 5%").default(0),
+    tds_percent: z.coerce.number({ message: "TDS must be a number" }).min(0, "TDS cannot be negative").max(5, "TDS can be at most 5%").default(0.1),
+    fees_itc: z.boolean().default(false),
+  })
+  // A marketplace order is the shop's own taxed sale: the app never pays its GST.
+  .transform((v) => (v.kind === "marketplace" ? { ...v, tax_by_operator: false, price_markup_percent: 0, packing_charge_paise: 0 } : v));
 
 export const channelPricesSchema = z.object({
   channel_id: uuid,
@@ -119,6 +125,18 @@ export const payoutSchema = z
     other_deductions_paise: paise(1_000_000_000_00),
     compensation_paise: paise(1_000_000_000_00),
     net_paid_paise: paise(1_000_000_000_00),
+    shipping_paise: paise(1_000_000_000_00).default(0),
+    shipping_gst_paise: paise(1_000_000_000_00).default(0),
+    penalty_paise: paise(1_000_000_000_00).default(0),
+    penalty_gst_paise: paise(1_000_000_000_00).default(0),
+    /** The app's own invoice number for its fees, when its statement gives one. */
+    fee_invoice_number: z
+      .string()
+      .nullish()
+      .transform((v) => (v ? v.replace(/\s/g, "").toUpperCase() : null))
+      .refine((v) => v === null || /^[A-Z0-9/-]{1,16}$/.test(v), "Letters, digits, / and - only (up to 16)"),
+    /** Book the fees (and their GST) as a purchase bill from the app. */
+    book_fees: z.boolean().default(false),
     lines: z
       .array(z.object({ channel_order_ref: z.string().trim().min(1).max(40), amount_paise: z.number().int() }))
       .max(5000, "Paste at most 5,000 order lines")
@@ -134,6 +152,44 @@ export const payoutPeriodSchema = z.object({
 });
 
 export const settlePayoutSchema = z.object({ payout_id: uuid, settled: z.boolean() });
+
+export const deletePayoutSchema = z.object({ payout_id: uuid });
+
+/** "Refunded by the app": a credit note with nothing paid out by the shop. */
+export const refundChannelBillSchema = z.object({
+  invoice_id: uuid,
+  condition: z.enum(["restocked", "damaged", "not_returned"], { message: "Say what came back" }),
+  reason: optionalText(200),
+  /** Empty: everything on the bill not yet returned. */
+  items: z
+    .array(z.object({ invoice_item_id: uuid, quantity: z.coerce.number().positive("Quantity must be more than zero").max(999999) }))
+    .max(300)
+    .default([]),
+  claim_paise: paise(1_000_000_000_00, "Claim").default(0),
+});
+
+/** A bill entered twice (not in the app's statement): cancel it, or credit it when too old to cancel. */
+export const enteredTwiceSchema = z.object({ invoice_id: uuid });
+
+/** A marketplace order cancelled before it was billed (the last piece was sold at the counter). */
+export const channelCancelSchema = z.object({
+  outlet_id: uuid,
+  channel_id: uuid,
+  channel_order_ref: channelRef.refine((v) => v !== null, "Type the order number"),
+  reason: z.enum(["out_of_stock", "customer", "price", "other"]).default("out_of_stock"),
+  note: optionalText(200),
+  items: z
+    .array(z.object({ product_id: uuidOptional, name: z.string().trim().min(1).max(120), quantity: z.coerce.number().positive().max(999999) }))
+    .max(100)
+    .default([]),
+});
+
+export const claimSchema = z.object({
+  refund_id: uuid,
+  status: z.enum(["open", "paid", "refused"]),
+  paid_paise: paise(1_000_000_000_00, "Amount").nullish(),
+  note: optionalText(300),
+});
 
 export type ChannelInput = z.input<typeof channelSchema>;
 export type PayoutInput = z.input<typeof payoutSchema>;

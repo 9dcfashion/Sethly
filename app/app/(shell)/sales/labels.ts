@@ -18,6 +18,7 @@ export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = {
   finance: "Finance (EMI)",
   bank_offer: "Bank offer",
   voucher: "Gift voucher",
+  channel: "Paid on the app",
 };
 
 /** Modes money can actually arrive or leave by (credit is not one of them). */

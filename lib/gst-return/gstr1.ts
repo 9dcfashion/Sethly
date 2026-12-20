@@ -147,6 +147,8 @@ export interface Gstr1 {
   docs: DocOut[];
   /** Table 14(b): supplies through an operator who pays the tax u/s 9(5) (no tax on our side). */
   eco: Array<{ etin: string; name: string | null; valuePaise: number } & Tax>;
+  /** Table 14(a): our taxed supplies through an operator who collects TCS u/s 52 (marketplaces). */
+  ecoTcs?: Array<{ etin: string; name: string | null; valuePaise: number } & Tax>;
   warnings: GstWarning[];
 }
 
@@ -535,6 +537,16 @@ export function buildGstr1(data: GstReturnData, opts: BuildOptions = {}): Gstr1 
       valuePaise: n(e.value_paise),
       ...zeroTax(),
       taxablePaise: n(e.value_paise),
+    })),
+    ecoTcs: (data.eco_tcs ?? []).map((e) => ({
+      etin: e.operator_gstin,
+      name: e.operator_name ?? null,
+      valuePaise: n(e.value_paise),
+      taxablePaise: n(e.value_paise),
+      igstPaise: n(e.igst_paise),
+      cgstPaise: n(e.cgst_paise),
+      sgstPaise: n(e.sgst_paise),
+      cessPaise: n(e.cess_paise),
     })),
     warnings,
   };

@@ -142,6 +142,16 @@ export interface CartState {
   offerHints?: OfferHint[];
   /** A manager's PIN approval for a discount above the cashier's limit (this cart only). */
   discountApproval?: CartDiscountApproval | null;
+  /** An order from a marketplace (Amazon, ONDC …): billed for it and paid on it (lib/channels/marketplace). */
+  channelOrder?: CartChannelOrder | null;
+}
+
+/** See lib/channels/marketplace.ts (ChannelOrder). */
+export interface CartChannelOrder {
+  channelId: string;
+  channelName: string;
+  ref: string;
+  shipToState: string | null;
 }
 
 /** See lib/approvals/types.ts. Lets this cart carry a discount up to `percent`. */
@@ -193,6 +203,8 @@ export interface PosSettings {
   quickItems: QuickItem[];
   /** Specialist trades (lib/trade): tools turned on, finance companies, gold rates. Absent offline and when none is on. */
   trade?: PosTrade;
+  /** Switched-on marketplaces (lib/channels): the "Online order" button. Absent offline and when there are none. */
+  marketplaces?: Array<{ id: string; name: string }>;
 }
 
 /**

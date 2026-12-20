@@ -9,6 +9,7 @@ import { loadClearanceRules } from "@/lib/clearance/server";
 import { buildPosContext } from "@/lib/pos/cart";
 import { loadPosCatalog } from "@/lib/pos/load";
 import { loadPosTrade } from "@/lib/trade/pos-load";
+import { loadMarketplaces } from "@/lib/channels/queries";
 import { POS_SHELL_HEADER } from "@/lib/offline/protocol";
 import { loadLiveOffers, loadScaleSettings } from "@/lib/retail/queries";
 import type { SellerSnapshot } from "@/lib/offline/receipt";
@@ -30,7 +31,7 @@ export default async function PosPage() {
 
   // The offline shell (the service worker asks for it with a header) carries no products: the till then runs from its saved catalog.
   const shell = (await headers()).get(POS_SHELL_HEADER) === "1";
-  const [seriesResult, catalog, ratesResult, unitsResult, quickResult, clearance, offers, scale, trade] = await Promise.all([
+  const [seriesResult, catalog, ratesResult, unitsResult, quickResult, clearance, offers, scale, trade, marketplaces] = await Promise.all([
     ctx.supabase
       .from("invoice_series")
       .select("id")
@@ -59,6 +60,8 @@ export default async function PosPage() {
     loadScaleSettings(ctx),
     // Specialist trades: tools on, finance companies, gold rates (nothing is loaded when no tool is on).
     shell ? Promise.resolve(undefined) : loadPosTrade(ctx),
+    // Marketplaces (Amazon, ONDC …) for the "Online order" button (lib/channels). Needs the internet, so not in the shell.
+    shell ? Promise.resolve([]) : loadMarketplaces(ctx),
   ]);
   if (seriesResult.error) throw new Error(`Could not check the bill number series: ${seriesResult.error.message}`);
 
@@ -148,6 +151,7 @@ export default async function PosPage() {
     units,
     quickItems,
     ...(trade ? { trade } : {}),
+    ...(marketplaces.length > 0 ? { marketplaces } : {}),
   };
 
   const b = ctx.business;
