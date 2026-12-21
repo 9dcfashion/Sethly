@@ -1,6 +1,6 @@
 import { RidersScreen } from "@/components/delivery/riders-screen";
 import { requirePage } from "@/lib/auth/context";
-import { loadDeliveryBoard, loadDeliveryCharge, loadRecentHandovers, loadRiders } from "@/lib/delivery/queries";
+import { loadDeliveryBoard, loadDeliveryCharge, loadFloatsOut, loadRecentHandovers, loadRiders } from "@/lib/delivery/queries";
 
 export const metadata = { title: "Riders" };
 
@@ -15,6 +15,7 @@ export default async function RidersPage() {
     loadRecentHandovers(ctx, outlet.id),
     loadDeliveryCharge(ctx, outlet.id),
   ]);
+  const floatsOut = await loadFloatsOut(ctx, outlet.id, handovers);
 
   return (
     <RidersScreen
@@ -22,6 +23,7 @@ export default async function RidersPage() {
       riders={riders}
       cards={cards}
       handovers={handovers}
+      floatsOut={floatsOut}
       deliveryChargePaise={deliveryCharge}
       can={{ manageCharge: ctx.can("menu.manage"), settle: ctx.can("sales.create") }}
     />

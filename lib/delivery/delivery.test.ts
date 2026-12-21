@@ -4,6 +4,7 @@ import {
   changeDue,
   deliveryStage,
   floatWarning,
+  floatsOutSince,
   handoverShort,
   handoverTotals,
   riderCollects,
@@ -110,5 +111,22 @@ describe("rider slip", () => {
     expect(slip.collect).toBe("PAID: collect nothing");
     expect(slip.change).toBeNull();
     expect(buildRiderSlip({ ...base, collectMode: "rider_upi" }).collect).toBe("Collect ₹1,050.00 by UPI to your phone");
+  });
+});
+
+describe("float taken from the drawer (D24)", () => {
+  const h = [{ rider_id: "raju", created_at: "2026-12-21T18:00:00.000+00:00" }];
+  it("counts only floats given after the rider's last hand-over", () => {
+    const moves = [
+      { rider_id: "raju", amount_paise: 50000, created_at: "2026-12-21T12:00:00.000+00:00" },
+      { rider_id: "raju", amount_paise: 30000, created_at: "2026-12-21T19:00:00.000+00:00" },
+      { rider_id: "bittu", amount_paise: "20000", created_at: "2026-12-21T19:05:00.000+00:00" },
+      { rider_id: null, amount_paise: 100, created_at: "2026-12-21T19:06:00.000+00:00" },
+    ];
+    expect(floatsOutSince(moves, h)).toEqual({ raju: 30000, bittu: 20000 });
+  });
+  it("a rider who took no float owes none back (not his usual float)", () => {
+    expect(floatsOutSince([], h)).toEqual({});
+    expect(handoverTotals([{ id: "o1", order_no: 1, total_paise: 192000, collect_mode: "cash", refused: false }], floatsOutSince([], h).raju ?? 0).cashToHandOverPaise).toBe(192000);
   });
 });

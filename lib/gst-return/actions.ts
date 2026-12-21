@@ -30,12 +30,22 @@ export async function unlockMonthAction(input: unknown): Promise<ActionResult<{ 
   });
 }
 
-/** Owner: turn e-invoicing (turnover above ₹5 crore) on or off. */
-export async function saveGstSettingsAction(input: unknown): Promise<ActionResult<null>> {
+/**
+ * Owner: turn e-invoicing (turnover above ₹5 crore) on or off. That turnover also needs 6-digit HSN
+ * codes on every tax invoice (notification 78/2020-CT), so bills printing 4 digits move to 6 (D26).
+ * Returns the new digits when they changed.
+ */
+export async function saveGstSettingsAction(input: unknown): Promise<ActionResult<{ hsnDigits: number | null }>> {
   return runAction(gstSettingsSchema, input, { perm: "settings.manage" }, async (data, ctx) => {
     unwrap(await ctx.supabase.rpc("save_gst_settings", { p_business_id: ctx.business.id, p_einvoice_enabled: data.einvoice_enabled }));
+    let hsnDigits: number | null = null;
+    if (data.einvoice_enabled && (ctx.business.hsn_digits ?? 4) < 6) {
+      unwrap(await ctx.supabase.from("businesses").update({ hsn_digits: 6 }).eq("id", ctx.business.id));
+      hsnDigits = 6;
+      revalidatePath("/app", "layout");
+    }
     revalidatePath(PACK_PATH);
-    return null;
+    return { hsnDigits };
   });
 }
 

@@ -254,6 +254,17 @@ describe("customer, B2B and place of supply", () => {
     expect(cartIssues(patchCustomer(cart, { name: " " }), ctx).map((i) => i.code)).toEqual(["b2b_customer"]);
   });
 
+  it("a valid GSTIN typed on the bill makes it B2B once; the cashier can switch it back (D26)", () => {
+    let cart = patchCustomer(base(), { name: "Patel Traders" });
+    expect(cart.supplyType).toBe("b2c");
+    cart = patchCustomer(cart, { gstin: "27AAPFU0939F1ZX" }); // check digit wrong: still B2C
+    expect(cart.supplyType).toBe("b2c");
+    cart = patchCustomer(cart, { gstin: GSTIN_MH });
+    expect(cart.supplyType).toBe("b2b");
+    cart = patchCustomer(setSupplyType(cart, "b2c"), { name: "Patel Traders (walk-in)" });
+    expect(cart.supplyType).toBe("b2c");
+  });
+
   it("charges CGST+SGST in the same state and IGST for a B2B customer in another state", () => {
     const local = computeCart(base(), ctx);
     expect(local.interState).toBe(false);

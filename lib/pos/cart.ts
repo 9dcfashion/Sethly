@@ -522,7 +522,12 @@ export function attachCustomerRecord(cart: CartState, record: PosCustomer): Cart
 
 /** Edit fields of the customer on the bill (creates a walk-in snapshot when there is none). */
 export function patchCustomer(cart: CartState, patch: Partial<Omit<CartCustomer, "id">>): CartState {
-  return setCustomer(cart, { ...(cart.customer ?? walkInCustomer()), ...patch });
+  const next = setCustomer(cart, { ...(cart.customer ?? walkInCustomer()), ...patch });
+  // A GSTIN typed on the bill makes it B2B, as when the buyer is picked from the list (D26: a registered buyer
+  // left on B2C lands in B2CS and loses the input tax credit). Only when the GSTIN turns valid, so the cashier
+  // can still switch the bill back to B2C.
+  const becameValid = patch.gstin !== undefined && validateGstin(patch.gstin).valid && !validateGstin(cart.customer?.gstin ?? "").valid;
+  return cart.supplyType === "b2c" && becameValid ? setSupplyType(next, "b2b") : next;
 }
 
 export function setSupplyType(cart: CartState, supplyType: "b2c" | "b2b"): CartState {
