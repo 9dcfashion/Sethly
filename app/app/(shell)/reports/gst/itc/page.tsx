@@ -102,7 +102,13 @@ export default async function ItcSplitPage({ searchParams }: { searchParams: Pro
         <Stat
           label="GST to pay in cash"
           value={b.payable ? formatINR(Math.max(taxTotal(b.payable), 0)) : "Hidden"}
-          hint={b.payable ? `CGST ${formatINR(b.payable.cgstPaise)} · SGST ${formatINR(b.payable.sgstPaise)}` : undefined}
+          hint={
+            !b.payable
+              ? undefined
+              : taxTotal(b.payable) < 0
+                ? `Nothing to pay: ${formatINR(-taxTotal(b.payable))} of credit carries to next month`
+                : `CGST ${formatINR(b.payable.cgstPaise)} · SGST ${formatINR(b.payable.sgstPaise)}`
+          }
         />
       </section>
 

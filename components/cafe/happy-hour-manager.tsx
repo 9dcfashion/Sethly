@@ -67,6 +67,10 @@ export function HappyHourManager({
   const router = useRouter();
   const { run, pending } = useAction();
   const [draft, setDraft] = useState<Draft | null>(null);
+  // On/off as last tapped: until the page refreshes the rule still has its old value, and an
+  // edit opened in that moment saved it back, switching the happy hour off again (run 3, D03).
+  const [switched, setSwitched] = useState<Record<string, boolean>>({});
+  const isOn = (r: HappyHourRule) => switched[r.id] ?? r.is_active;
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const dishName = new Map(dishes.map((d) => [d.id, d.name]));
@@ -102,9 +106,11 @@ export function HappyHourManager({
   }
 
   function toggle(rule: HappyHourRule, active: boolean) {
+    setSwitched((m) => ({ ...m, [rule.id]: active }));
     run(() => saveHappyHourAction({ ...ruleInput(rule), is_active: active }), {
       success: active ? `${rule.name} is on` : `${rule.name} is off`,
       onSuccess: () => router.refresh(),
+      onError: () => setSwitched((m) => ({ ...m, [rule.id]: rule.is_active })),
     });
   }
 
@@ -144,8 +150,8 @@ export function HappyHourManager({
                     {r.outlet_id ? ` · ${outlets.find((o) => o.id === r.outlet_id)?.name ?? ""}` : ""}
                   </p>
                 </div>
-                <Switch checked={r.is_active} disabled={pending} aria-label={`${r.name} on or off`} onCheckedChange={(v) => toggle(r, v)} />
-                <Button variant="ghost" size="icon" aria-label={`Change ${r.name}`} onClick={() => setDraft(fromRule(r))}>
+                <Switch checked={isOn(r)} disabled={pending} aria-label={`${r.name} on or off`} onCheckedChange={(v) => toggle(r, v)} />
+                <Button variant="ghost" size="icon" aria-label={`Change ${r.name}`} onClick={() => setDraft({ ...fromRule(r), active: isOn(r) })}>
                   <Pencil aria-hidden />
                 </Button>
                 <Button
