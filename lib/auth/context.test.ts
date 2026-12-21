@@ -123,6 +123,13 @@ describe("shell navigation", () => {
     expect(hrefs(allowedItems(ROLES.captain, "restaurant"))).toEqual(["/app/orders", "/app/preorders", "/app/menu", "/app/products", "/app/guests", "/app/customers"]);
   });
 
+  it("shows Rooms only at an outlet with rooms (D19 hotel folio)", () => {
+    expect(hrefs(allowedItems(ROLES.owner, "restaurant"))).not.toContain("/app/rooms");
+    expect(hrefs(allowedItems(ROLES.owner, "restaurant", 2, true))).toContain("/app/rooms");
+    expect(hrefs(allowedItems(ROLES.cashier, "restaurant", 1, true))).toContain("/app/rooms");
+    expect(hrefs(allowedItems(ROLES.kitchen, "restaurant", 1, true))).not.toContain("/app/rooms");
+  });
+
   it("puts New order in the middle on a restaurant outlet and New bill on a shop", () => {
     expect(primaryActionFor(ROLES.cashier, "restaurant")?.href).toBe("/app/orders/new");
     expect(primaryActionFor(ROLES.cashier, "shop")?.href).toBe("/app/pos");

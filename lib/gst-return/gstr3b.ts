@@ -162,7 +162,7 @@ export function buildGstr3b(data: GstReturnData, gstr1: Gstr1): Gstr3b {
     : zeroTax();
   const reversal = addTax({ ...ineligible }, splitTax);
   const splitNote = split && taxTotal(splitTax) > 0
-    ? `Includes the month-end ITC split: ${split.itemsReversed} ${split.itemsReversed === 1 ? "item" : "items"} used at tables, sold exempt, written off or eaten by staff, and ${shareLabel(split.reverseShare)} of common credit (turnover with no ITC). See "ITC split".`
+    ? `Includes the month-end ITC split: ${split.itemsReversed} ${split.itemsReversed === 1 ? "item" : "items"} used at tables, sold exempt, written off or eaten by staff, and ${shareLabel(split.reverseShare)} of common credit (turnover with no ITC)${split.outletReversePaise > 0 ? ", and credit tagged to outlets whose sales earn none" : ""}. See "ITC split".`
     : undefined;
   const reversed: Row3b[] = [
     row("4B1", "(1) As per Rules 38, 42 & 43 of CGST Rules and section 17(5)", reversal,

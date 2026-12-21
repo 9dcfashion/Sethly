@@ -104,6 +104,7 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
         outletServiceChargePercent: Number(outlet.service_charge_percent) || 0,
         restaurantGstRate: outletRestaurantRate(outlet),
         kotPrintEnabled: outlet.kot_print_enabled,
+        roomsOutletId: outlet.has_rooms ? outlet.id : null,
       }}
       perms={{
         editOrder: ctx.can("orders.take"),

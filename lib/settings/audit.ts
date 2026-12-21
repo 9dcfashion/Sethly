@@ -31,6 +31,7 @@ export const AUDIT_GROUPS = [
   { value: "partner_due", label: "Finance and bank dues" },
   { value: "voucher", label: "Gift vouchers" },
   { value: "metal_rate", label: "Gold and silver rates" },
+  { value: "folio", label: "Rooms and guest folios" },
 ] as const;
 
 export const STAFF_AUDIT_GROUPS = ["member", "role"] as const;
@@ -76,6 +77,12 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "order.shelf_served": "Shelf item switched between table and take-away",
   "order.offline_kot_synced": "Offline KOT sent from a tablet",
   "settings.shelf_served_default": "Shelf items at a table: default changed",
+  "settings.outlet_rooms": "Rooms at an outlet turned on / off",
+  "folio.check_in": "Guest checked in",
+  "folio.updated": "Stay changed (room, price or guest)",
+  "folio.cancelled": "Stay cancelled (opened by mistake)",
+  "folio.check_out": "Guest checked out",
+  "folio.payment": "Payment taken for a stay",
   "product.served_prices": "Table prices of shelf items changed",
   "order.cancelled": "Order cancelled",
   "order.merged": "Orders merged",
@@ -269,6 +276,7 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   gst_period_locks: "GST month",
   business_gst_settings: "GST settings",
   outlets: "Outlet",
+  folios: "Guest folio (room stay)",
   channel_payouts: "App payout",
   channel_cancelled_orders: "Cancelled marketplace order",
   channel_refunds: "App refund",

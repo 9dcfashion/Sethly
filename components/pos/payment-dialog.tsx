@@ -22,6 +22,7 @@ import { ExtraTenders } from "@/components/trade/extra-tenders";
 import { cashLimitWarning } from "@/lib/trade/money";
 import { PaymentWaiting } from "@/components/controls/payment-waiting";
 import { CompositionSwitchInline } from "@/components/gst/composition-switch-inline";
+import { ChargeToRoom, roomGuest } from "@/components/folio/charge-to-room";
 
 const MODES: Array<{ mode: PaymentMode; label: string; reference?: string }> = [
   { mode: "cash", label: "Cash" },
@@ -47,6 +48,8 @@ export interface PaymentConfirmation {
    * `record`: a saved customer found by mobile number (or just added). `phone`: the number only, on this bill.
    */
   customer?: CustomerChoice;
+  /** "Charge to room" (lib/folio): the bill goes on this hotel guest's room, paid at check-out. */
+  folio?: { folioId: string; roomNo: string; customer: PosCustomer };
 }
 
 export type CustomerChoice = { kind: "record"; record: PosCustomer } | { kind: "phone"; phone: string };
@@ -239,6 +242,20 @@ function PaymentForm({
     });
   }
 
+  /** Two taps: "Charge to room", then the room. No money now; the guest pays at check-out. */
+  const roomsOutletId = settings.roomsOutletId && online && amountPaise === undefined && total > 0 ? settings.roomsOutletId : null;
+  function chargeToRoom(room: { folioId: string; roomNo: string; guestName: string; guestPhone: string | null; customerId: string }) {
+    if (posting) return;
+    setFormError(null);
+    onConfirm({
+      payments: [{ mode: "credit", amountPaise: total, reference: `Room ${room.roomNo}` }],
+      options: { notifyEmail: false, notifyWhatsapp: false, whatsappOptIn: false },
+      email: "",
+      changePaise: 0,
+      folio: { folioId: room.folioId, roomNo: room.roomNo, customer: roomGuest(room) },
+    });
+  }
+
   const help = error ? errorHelp(error.code) : null;
   const balanceText =
     check.remainingPaise === 0 ? "Fully covered" : check.remainingPaise > 0 ? `${formatINR(check.remainingPaise)} still to add` : `${formatINR(-check.remainingPaise)} too much`;
@@ -274,6 +291,8 @@ function PaymentForm({
             ) : null}
           </div>
         </div>
+
+        {roomsOutletId ? <ChargeToRoom outletId={roomsOutletId} totalPaise={total} busy={posting} onPick={chargeToRoom} /> : null}
 
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
           <div className="grid content-start gap-2">

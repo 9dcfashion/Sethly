@@ -14,8 +14,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/shared/field";
+import { billInProgress } from "@/lib/pos/bill-in-progress";
 
-/** Outlet picker in the POS top bar. Switching starts a fresh bill for the other outlet, so it asks first. */
+/** Outlet picker in the POS top bar. Switching starts a fresh bill for the other outlet, so it asks first when a bill is on screen. */
 export function PosOutletSwitcher({
   outlets,
   activeId,
@@ -30,11 +31,11 @@ export function PosOutletSwitcher({
   const [pending, startTransition] = useTransition();
   const targetName = outlets.find((o) => o.id === target)?.name ?? "";
 
-  function confirm() {
-    if (!target) return;
+  function confirm(to: string | null = target) {
+    if (!to) return;
     startTransition(async () => {
       try {
-        const result = await switchOutlet(target);
+        const result = await switchOutlet(to);
         if (!result.ok) {
           toast.error(result.error ?? "Could not switch outlet");
           return;
@@ -53,7 +54,12 @@ export function PosOutletSwitcher({
         aria-label="Outlet"
         value={activeId}
         disabled={pending}
-        onChange={(e) => e.target.value !== activeId && setTarget(e.target.value)}
+        onChange={(e) => {
+          if (e.target.value === activeId) return;
+          // Nothing on the screen to lose: switch straight away.
+          if (billInProgress()) setTarget(e.target.value);
+          else confirm(e.target.value);
+        }}
         className="h-7 w-auto max-w-40 font-medium sm:max-w-56"
       >
         {outlets.map((o) => (
@@ -72,7 +78,7 @@ export function PosOutletSwitcher({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>Stay here</AlertDialogCancel>
-            <Button onClick={confirm} disabled={pending}>
+            <Button onClick={() => confirm()} disabled={pending}>
               Switch outlet
             </Button>
           </AlertDialogFooter>

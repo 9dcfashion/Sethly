@@ -8,6 +8,8 @@
  *    held on what is still in stock (claimed now, looked at again next month).
  *  - Common inputs (rent, software; any line tagged "common"): reversed in the share of
  *    turnover that earns no ITC (restaurant service at 5 % + exempt) in total turnover.
+ *  - Inputs tagged to outlets (D19, 20261223030100): each outlet's share is reversed in the
+ *    no-ITC share of THAT outlet's turnover (beans for the hotel café keep their credit).
  */
 
 export interface TaxHeads {
@@ -55,9 +57,28 @@ export interface ItcSplitLine {
   taxable_paise: number;
   tax_paise: number;
   eligible: boolean;
-  tag: "common" | "by_use";
+  tag: "common" | "by_use" | "outlet";
   /** True when someone chose the tag; false for the default (no product → common). */
   tagged: boolean;
+  /** tag "outlet": each outlet's share of this purchase, in percent (adds up to 100). */
+  outlet_shares?: Array<{ outlet_id: string; percent: number | string }> | null;
+}
+
+/** Lines tagged to outlets (itc_split "outlets"): each outlet's turnover and its part of each line. */
+export interface ItcSplitOutlets {
+  turnover: Array<{ outlet_id: string; name: string; total_paise: number; no_itc_paise: number; exempt_paise: number; reverse_share: number | string }>;
+  parts: Array<{
+    line_id: string;
+    description: string;
+    outlet_id: string;
+    name: string;
+    percent: number | string;
+    tax_paise: number;
+    reverse_paise: number;
+    reverse_share: number | string;
+  }>;
+  itc: TaxHeads;
+  reverse: TaxHeads;
 }
 
 export interface ItcSplitData {
@@ -65,6 +86,8 @@ export interface ItcSplitData {
   gstin: string | null;
   turnover: { total_paise: number; no_itc_paise: number; exempt_paise: number; with_itc_paise: number; reverse_share: number | string };
   common: { itc: TaxHeads; reverse: TaxHeads };
+  /** Absent from a database without 20261223030100. */
+  outlets?: ItcSplitOutlets | null;
   items: ItcSplitItem[];
   lines: ItcSplitLine[];
 }
@@ -75,6 +98,9 @@ export interface ItcSplitSummary {
   tracedReversePaise: number;
   commonReversePaise: number;
   commonItcPaise: number;
+  /** Lines tagged to outlets: their ITC and the part given back. */
+  outletItcPaise: number;
+  outletReversePaise: number;
   writtenOffPaise: number;
   heldPaise: number;
   /** Share of turnover that earns no ITC, 0..1. */
@@ -106,15 +132,29 @@ function addHeads(a: TaxHeads, b: TaxHeads): TaxHeads {
 /** The month's reversal and the figures shown on the ITC split screen. */
 export function summariseItcSplit(data: ItcSplitData | null | undefined): ItcSplitSummary {
   if (!data) {
-    return { reverse: { ...ZERO }, tracedReversePaise: 0, commonReversePaise: 0, commonItcPaise: 0, writtenOffPaise: 0, heldPaise: 0, reverseShare: 0, itemsReversed: 0 };
+    return {
+      reverse: { ...ZERO },
+      tracedReversePaise: 0,
+      commonReversePaise: 0,
+      commonItcPaise: 0,
+      outletItcPaise: 0,
+      outletReversePaise: 0,
+      writtenOffPaise: 0,
+      heldPaise: 0,
+      reverseShare: 0,
+      itemsReversed: 0,
+    };
   }
   const traced = data.items.reduce((sum, i) => addHeads(sum, i.reverse), { ...ZERO });
   const common = data.common?.reverse ?? ZERO;
+  const outlets = data.outlets?.reverse ?? ZERO;
   return {
-    reverse: addHeads(traced, common),
+    reverse: addHeads(addHeads(traced, common), outlets),
     tracedReversePaise: headsTotal(traced),
     commonReversePaise: headsTotal(common),
     commonItcPaise: headsTotal(data.common?.itc ?? ZERO),
+    outletItcPaise: headsTotal(data.outlets?.itc ?? ZERO),
+    outletReversePaise: headsTotal(outlets),
     writtenOffPaise: data.items.reduce((s, i) => s + num(i.written_off_paise), 0),
     heldPaise: data.items.reduce((s, i) => s + num(i.held_paise), 0),
     reverseShare: Math.min(Math.max(num(data.turnover?.reverse_share), 0), 1),

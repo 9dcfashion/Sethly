@@ -291,7 +291,10 @@ function groupAdvances(rows: GstReturnData["advances"], kind: "received" | "adju
 function buildHsn(data: GstReturnData, section: "b2b" | "b2c", digits: 4 | 6 | 8): HsnOut[] {
   const rows = new Map<string, Omit<HsnOut, "num">>();
   for (const src of data.hsn.filter((h) => h.section === section)) {
-    const hsn = displayHsn(src.hsn_code, digits);
+    // Services keep their 6-digit SAC (D19): rooms 996311, food 996331 and catering 996334 are
+    // different services that a 4-digit "9963" would add together at the same rate.
+    const sac = (src.hsn_code ?? "").trim().startsWith("99") && digits === 4;
+    const hsn = displayHsn(src.hsn_code, sac ? 6 : digits);
     const uqc = uqcFor(hsn, src.unit_code);
     const rate = rateOf(src.gst_rate);
     const key = `${hsn}|${uqc}|${rate}`;

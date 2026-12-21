@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Store } from "lucide-react";
 import { OutletGstSettings, type OutletGstRow } from "@/components/gst/outlet-gst-settings";
+import { OutletRoomsSettings } from "@/components/folio/turn-on-rooms";
 import { RestaurantSettingsCard, type RestaurantOutletSettings } from "@/components/settings/restaurant-settings-form";
 import { InfoBox, SettingsSection } from "@/components/settings/section";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -11,11 +12,12 @@ export const metadata = { title: "Restaurant settings" };
 
 const COLUMNS =
   "id, name, city, kind, service_mode, fssai_number, service_charge_percent, kot_print_enabled, kds_alert_minutes, " +
-  "public_slug, menu_public, qr_ordering, online_ordering, google_review_url, restaurant_gst_rate";
+  "public_slug, menu_public, qr_ordering, online_ordering, google_review_url, restaurant_gst_rate, has_rooms";
 
 type Row = Omit<RestaurantOutletSettings, "service_charge_percent" | "kds_alert_minutes" | "kind"> & {
   kind: string;
   restaurant_gst_rate?: number | string | null;
+  has_rooms?: boolean;
   service_charge_percent: number | string;
   kds_alert_minutes: number | string;
 };
@@ -78,6 +80,7 @@ export default async function RestaurantSettingsPage() {
             />
           ))}
           {gstRows.length > 0 ? <OutletGstSettings outlets={gstRows} /> : null}
+          <OutletRoomsSettings outlets={rows.map((o) => ({ id: o.id, name: o.name, hasRooms: !!o.has_rooms }))} />
         </div>
       )}
       <InfoBox className="mt-5" title="Good to know">

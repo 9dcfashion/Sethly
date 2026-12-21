@@ -47,6 +47,15 @@ async function advance(ctx: AppContext, completedStep: number) {
   revalidatePath("/onboarding");
 }
 
+/** The name of a business this user already belongs to with this GSTIN, or null. */
+async function businessWithGstin(ctx: Pick<AppContext, "memberships" | "supabase">, gstin: string): Promise<string | null> {
+  const mine = ctx.memberships.map((m) => m.businessId);
+  if (mine.length === 0) return null;
+  const { data } = await ctx.supabase.from("businesses").select("legal_name, trade_name").eq("gstin", gstin).in("id", mine).limit(1);
+  const row = ((data ?? []) as Array<{ legal_name: string; trade_name: string | null }>)[0];
+  return row ? row.trade_name?.trim() || row.legal_name : null;
+}
+
 /** Step 1. Creates the business on first save, updates it afterwards. */
 export async function saveBusinessDetailsAction(
   input: unknown,
@@ -81,6 +90,13 @@ export async function saveBusinessDetailsAction(
   } else {
     // create_business reads only the details it knows; the FSSAI number is saved right after.
     const { fssai_number, ...details } = data;
+    // One GSTIN is one business: a second business with a GSTIN you already have would bill
+    // from two separate series under one registration. A second place goes in as an outlet.
+    const sameGstin = details.gstin ? await businessWithGstin(ctx, details.gstin) : null;
+    if (sameGstin) {
+      const message = `You already have ${sameGstin} with GSTIN ${details.gstin}. Open it from the business switcher and add this place as another outlet (Settings → Outlets).`;
+      return fail(message, { gstin: [message] });
+    }
     const { data: businessId, error } = await ctx.supabase.rpc("create_business", { p: details });
     if (error) return fail(describeDbError(error));
     const cookieStore = await cookies();

@@ -17,6 +17,8 @@ import { cn } from "@/lib/utils";
 import { KhataCreditNote } from "@/components/khata/khata-credit-note";
 import { CompositionSwitchInline } from "@/components/gst/composition-switch-inline";
 import { UpiQr, errorHelp, type CustomerChoice, type PayError, type PaymentConfirmation } from "./payment-dialog";
+import { ChargeToRoom, roomGuest } from "@/components/folio/charge-to-room";
+import { useOnline } from "@/components/settle/use-online";
 import { useKeyboardInset } from "./use-quick-bill";
 
 type QuickMode = Extract<PaymentMode, "cash" | "upi" | "card" | "credit">;
@@ -61,6 +63,9 @@ function QuickPayForm({
   onRefreshCatalog?: () => void;
 }) {
   const total = summary.totals.totalPaise;
+  // "Charge to room" (lib/folio): only at an outlet with rooms, and online (the stays are read live).
+  const online = useOnline();
+  const roomsOutletId = settings.roomsOutletId && online && total > 0 ? settings.roomsOutletId : null;
   const customer = cart.customer;
   // A saved customer, or a B2B bill, is managed in the customer dialog; otherwise just a mobile number here.
   const showSummary = !!customer?.id || cart.supplyType === "b2b";
@@ -248,6 +253,22 @@ function QuickPayForm({
               <Wallet aria-hidden /> Credit (udhaar)
             </Button>
           </div>
+          {roomsOutletId ? (
+            <ChargeToRoom
+              outletId={roomsOutletId}
+              totalPaise={total}
+              busy={posting}
+              onPick={(room) =>
+                onConfirm({
+                  payments: [{ mode: "credit", amountPaise: total, reference: `Room ${room.roomNo}` }],
+                  options: { notifyEmail: false, notifyWhatsapp: false, whatsappOptIn: false },
+                  email: "",
+                  changePaise: 0,
+                  folio: { folioId: room.folioId, roomNo: room.roomNo, customer: roomGuest(room) },
+                })
+              }
+            />
+          ) : null}
         </div>
 
         {mode === "cash" ? (

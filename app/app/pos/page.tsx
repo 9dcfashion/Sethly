@@ -154,6 +154,7 @@ export default async function PosPage() {
     ...(marketplaces.length > 0 ? { marketplaces } : {}),
     // D28: the owner can switch a composition business to regular GST right on the refused pay screen.
     ...(ctx.business.gst_scheme === "composition" && ctx.can("settings.manage") ? { canSwitchScheme: true } : {}),
+    ...(outlet.has_rooms ? { roomsOutletId: outlet.id } : {}),
   };
 
   const b = ctx.business;

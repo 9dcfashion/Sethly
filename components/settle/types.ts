@@ -45,6 +45,8 @@ export interface SettleSettings {
   kotPrintEnabled: boolean;
   /** The outlet's restaurant GST rate (18 at specified premises, null = each dish's own): a served shelf item is billed at it. */
   restaurantGstRate?: number | null;
+  /** The outlet has rooms (lib/folio): "Charge to room" for room service. */
+  roomsOutletId?: string | null;
 }
 
 export interface SettlePerms {

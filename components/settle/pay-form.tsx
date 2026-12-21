@@ -12,7 +12,8 @@ import { Input } from "@/components/ui/input";
 import { isValidMobile, normaliseMobile, upiPaymentUri } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
 import { shortINR } from "@/lib/pos/quick-bill";
-import { settleOrderBillAction } from "@/lib/settle/actions";
+import { settleOrderBillAction, settleOrderToRoomAction } from "@/lib/settle/actions";
+import { ChargeToRoom } from "@/components/folio/charge-to-room";
 import {
   REFERENCE_HINTS,
   SETTLE_MODES,
@@ -233,6 +234,22 @@ export function PayForm({
     });
   }
 
+  /** Room service at a hotel (lib/folio): two taps, no money now; paid at the guest's check-out. */
+  const roomsOutletId = settings.roomsOutletId && online && !nothingToPay && advancePaise === 0 ? settings.roomsOutletId : null;
+  function chargeToRoom(folioId: string) {
+    if (pending) return;
+    if (blockedReason) return setError(blockedReason);
+    setError(null);
+    run(() => settleOrderToRoomAction({ order_id: orderId, bill_no: billNo, expected_total_paise: total, folio_id: folioId }), {
+      silentError: true,
+      onSuccess: (result) => onPaid(result, 0),
+      onError: (message) => {
+        setError(message);
+        router.refresh();
+      },
+    });
+  }
+
   const payLabel = nothingToPay
     ? "Close bill · nothing to pay"
     : method === "cash"
@@ -416,6 +433,18 @@ export function PayForm({
                   </button>
                 ))}
               </div>
+
+              {roomsOutletId ? (
+                <ChargeToRoom
+                  className="mt-3"
+                  outletId={roomsOutletId}
+                  totalPaise={total}
+                  busy={pending}
+                  disabled={!!blockedReason}
+                  disabledReason={blockedReason}
+                  onPick={(room) => chargeToRoom(room.folioId)}
+                />
+              ) : null}
 
               <div className="mt-4 grid gap-4">
                 {method === "split" ? (
