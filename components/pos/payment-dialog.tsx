@@ -21,6 +21,7 @@ import { Kbd } from "./shortcut-legend";
 import { ExtraTenders } from "@/components/trade/extra-tenders";
 import { cashLimitWarning } from "@/lib/trade/money";
 import { PaymentWaiting } from "@/components/controls/payment-waiting";
+import { CompositionSwitchInline } from "@/components/gst/composition-switch-inline";
 
 const MODES: Array<{ mode: PaymentMode; label: string; reference?: string }> = [
   { mode: "cash", label: "Cash" },
@@ -70,7 +71,7 @@ export function errorHelp(code: string): { hint: string; refresh?: boolean } {
     case "discount_over_limit":
       return { hint: "Lower the discount, or ask someone with a higher limit to make this bill." };
     case "composition_limit":
-      return { hint: "Nothing is lost. The owner taps Switch to regular GST on the home screen (2 taps), then save this bill again: it becomes the first tax invoice." };
+      return { hint: "Nothing is lost: once the owner switches to regular GST, this same bill is saved as the first tax invoice." };
     case "series_missing":
       return { hint: "Bill numbers are not set up for this outlet. Ask the owner to add a series in Settings." };
     case "offline_unavailable":
@@ -531,6 +532,7 @@ function PaymentForm({
             <div className="min-w-0 flex-1">
               <p className="font-medium text-destructive">{error.message}</p>
               <p className="text-muted-foreground">{help.hint}</p>
+              {error.code === "composition_limit" ? <CompositionSwitchInline canSwitch={!!settings.canSwitchScheme} taxOn={summary.chargeTax} onReady={submit} /> : null}
             </div>
             {help.refresh && onRefreshCatalog ? (
               <Button type="button" variant="outline" size="sm" onClick={onRefreshCatalog} disabled={posting}>

@@ -285,7 +285,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
       return {
         ok: false,
         code: "composition_limit",
-        message: `This bill takes this year's sales past ${formatINR(Number(m.limit_paise))}, the composition limit. From this bill on you must charge GST: ask the owner to tap "Switch to regular GST" on the home screen, then make the bill again.`,
+        message: `This bill takes this year's sales past ${formatINR(Number(m.limit_paise))}, the composition limit. From this bill on you must charge GST: switch to regular GST (owner) and this same bill is saved as the first tax invoice.`,
       };
     }
   }

@@ -15,6 +15,7 @@ import type { CartState, PosCustomer, PosServices, PosSettings } from "@/lib/pos
 import type { PaymentMode } from "@/lib/types/db";
 import { cn } from "@/lib/utils";
 import { KhataCreditNote } from "@/components/khata/khata-credit-note";
+import { CompositionSwitchInline } from "@/components/gst/composition-switch-inline";
 import { UpiQr, errorHelp, type CustomerChoice, type PayError, type PaymentConfirmation } from "./payment-dialog";
 import { useKeyboardInset } from "./use-quick-bill";
 
@@ -485,6 +486,7 @@ function QuickPayForm({
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-destructive">{error.message}</p>
                 <p className="text-muted-foreground">{help.hint}</p>
+                {error.code === "composition_limit" ? <CompositionSwitchInline canSwitch={!!settings.canSwitchScheme} taxOn={summary.chargeTax} onReady={save} /> : null}
               </div>
               {help.refresh && onRefreshCatalog ? (
                 <Button type="button" variant="outline" className="h-10" onClick={onRefreshCatalog} disabled={posting}>

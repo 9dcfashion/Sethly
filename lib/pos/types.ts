@@ -229,6 +229,8 @@ export interface PosSettings {
   trade?: PosTrade;
   /** Switched-on marketplaces (lib/channels): the "Online order" button. Absent offline and when there are none. */
   marketplaces?: Array<{ id: string; name: string }>;
+  /** D28: a composition business whose user may switch it to regular GST from the pay screen (the owner). */
+  canSwitchScheme?: boolean;
 }
 
 /**
