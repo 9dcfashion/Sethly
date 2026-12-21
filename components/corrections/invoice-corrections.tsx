@@ -40,12 +40,27 @@ export async function InvoiceCorrections({
   items: SalesInvoiceItem[];
   payments: SalesPayment[];
 }) {
-  const [data, settings] = await Promise.all([loadInvoiceCorrections(ctx, invoice, items), loadGstSettings(ctx.supabase, ctx.business.id)]);
+  const [data, settings, switchedAfter] = await Promise.all([
+    loadInvoiceCorrections(ctx, invoice, items),
+    loadGstSettings(ctx.supabase, ctx.business.id),
+    // D28: a bill of supply made before the business left composition stays one.
+    invoice.document_type === "bill_of_supply" && ctx.business.gst_scheme !== "composition"
+      ? ctx.supabase
+          .from("gst_scheme_changes")
+          .select("effective_from")
+          .eq("business_id", ctx.business.id)
+          .eq("from_scheme", "composition")
+          .gt("effective_at", invoice.created_at)
+          .order("effective_at", { ascending: false })
+          .limit(1)
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  const compositionSwitch = ((switchedAfter.data ?? []) as Array<{ effective_from: string }>)[0] ?? null;
   const posted = invoice.status === "posted";
   const taxInvoice = invoice.document_type === "tax_invoice";
   const tax = invoice.cgst_paise + invoice.sgst_paise + invoice.igst_paise + invoice.cess_paise;
   const today = istDateString();
-  const canChange = posted && !data.replacedBy && (ctx.can("sales.cancel") || ctx.can("sales.create"));
+  const canChange = posted && !data.replacedBy && !compositionSwitch && (ctx.can("sales.cancel") || ctx.can("sales.create"));
   const canCredit = posted && ctx.can("sales.credit_note");
   const canAmend = posted && taxInvoice && data.monthLocked && ctx.can("settings.manage");
   const showIrn = taxInvoice && (data.irn !== null || (posted && invoice.supply_type === "b2b" && settings.einvoice_enabled));
@@ -56,7 +71,7 @@ export async function InvoiceCorrections({
   const rates = new Map<number, number>();
   for (const i of items) rates.set(Number(i.gst_rate), (rates.get(Number(i.gst_rate)) ?? 0) + i.taxable_paise);
 
-  if (!canChange && !canCredit && !canAmend && !showIrn && !data.replacedBy && !data.replaces && data.amendments.length === 0 && data.commercial.length === 0) {
+  if (!canChange && !canCredit && !canAmend && !showIrn && !data.replacedBy && !data.replaces && data.amendments.length === 0 && data.commercial.length === 0 && !compositionSwitch) {
     return null;
   }
 
@@ -113,6 +128,12 @@ export async function InvoiceCorrections({
         </div>
       ) : null}
 
+      {compositionSwitch && posted ? (
+        <p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
+          Made under the composition scheme, before regular GST from {formatDate(compositionSwitch.effective_from)}. It stays a bill of supply: it cannot be turned into
+          a tax invoice or made again in the new bill series, so the buyer gets no GST credit on it.
+        </p>
+      ) : null}
       {canChange || canCredit || canAmend ? (
         <div className="flex flex-wrap items-center gap-2">
           {canChange ? (
@@ -132,6 +153,7 @@ export async function InvoiceCorrections({
               }}
               khata={!!invoice.customer_id && (invoice.amount_due_paise > 0 || payments.some((p) => p.mode === "credit"))}
               canSearchCustomers={ctx.can("customers.view")}
+              billOfSupply={invoice.document_type === "bill_of_supply" && ctx.business.gst_scheme === "composition"}
             />
           ) : null}
           {canCredit ? (

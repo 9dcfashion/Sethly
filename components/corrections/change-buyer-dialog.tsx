@@ -32,12 +32,17 @@ export interface ChangeBuyerProps {
   /** A khata bill: the button says "Move to another customer". */
   khata: boolean;
   canSearchCustomers: boolean;
+  /** D28: a bill of supply under composition: the new bill is a bill of supply too (no GST bill for the buyer). */
+  billOfSupply?: boolean;
 }
 
 const REASONS = ["Wrong GSTIN", "Wrong customer", "Wants a GST bill (B2B)", "Name or address wrong"] as const;
+/** Under composition there is no GST bill to give: the chip says what really changes. */
+const BOS_REASONS = ["Wrong GSTIN", "Wrong customer", "Add the buyer's GSTIN", "Name or address wrong"] as const;
 
 function defaultReason(p: ChangeBuyerProps): string {
   if (p.khata) return "Wrong customer";
+  if (p.billOfSupply) return p.current.supplyType === "b2b" ? "Wrong GSTIN" : "Add the buyer's GSTIN";
   return p.current.supplyType === "b2b" ? "Wrong GSTIN" : "Wants a GST bill (B2B)";
 }
 
@@ -431,7 +436,7 @@ export function ChangeBuyerDialog(props: ChangeBuyerProps) {
                 <div className="grid gap-2">
                   <p className="text-sm font-medium">Why</p>
                   <div className="flex flex-wrap gap-2">
-                    {REASONS.map((r) => (
+                    {(props.billOfSupply ? BOS_REASONS : REASONS).map((r) => (
                       <button
                         key={r}
                         type="button"
@@ -449,6 +454,11 @@ export function ChangeBuyerDialog(props: ChangeBuyerProps) {
                   <Input value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} aria-label="Reason" />
                 </div>
                 {plan ? <Summary plan={plan} buyerName={buyerName} /> : null}
+                {props.billOfSupply ? (
+                  <p className="text-sm text-muted-foreground">
+                    Under the composition scheme the new bill is a bill of supply too: no GST is shown and the buyer gets no input tax credit.
+                  </p>
+                ) : null}
                 {error ? (
                   <p className="text-sm text-destructive" role="alert">
                     {error}

@@ -27,7 +27,16 @@ export interface CompositionStatus {
     intimation_by: string;
     itc_on_stock_by: string;
   } | null;
-  period_part: { from: string; until: string; invoices: number; taxable_paise: number; nil_paise: number; tax_paise: number } | null;
+  period_part: {
+    from: string;
+    until: string;
+    /** The moment of the switch when it falls in this month (wave 3). */
+    until_at?: string | null;
+    invoices: number;
+    taxable_paise: number;
+    nil_paise: number;
+    tax_paise: number;
+  } | null;
   quarter: { from: string; until: string; taxable_paise: number; tax_paise: number } | null;
   today: string;
 }
