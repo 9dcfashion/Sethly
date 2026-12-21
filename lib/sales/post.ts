@@ -26,6 +26,7 @@ import {
   type TaxSplit,
 } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
+import { chargedNoTax, decideCompositionSync, loadSwitchFacts, madeAtOf, planMeta, planWarning, type CompositionSyncPlan } from "@/lib/gst/composition-sync";
 import { verifyRetailSale } from "@/lib/retail/verify";
 import { verifySaleCoupon } from "@/lib/coupons/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -152,8 +153,25 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     return { ok: false, code: "invalid", message: "Select a customer to give credit" };
   }
 
+  // D28 (lib/gst/composition-sync.ts): a bill from a till or tablet that may not know the shop left composition.
+  const noTax = business.gst_scheme === "regular" && chargedNoTax(data, opts.operatorTaxedLines);
+  const plan: CompositionSyncPlan =
+    business.gst_scheme === "regular" && (noTax || data.device)
+      ? decideCompositionSync({
+          offline,
+          noTax,
+          hasDevice: !!data.device,
+          madeAt: madeAtOf(data.meta),
+          invoiceDate: data.invoice_date,
+          ...(await loadSwitchFacts(createAdminClient(), business.id, data.device?.id ?? null, noTax)),
+        })
+      : { kind: "none" };
+  if (plan.kind === "refuse") return { ok: false, code: "totals_mismatch", message: plan.message };
+  const carveOut = plan.kind === "tax" && plan.carveOut;
+  const renumber = plan.kind === "tax" && plan.renumber;
+
   // ── Tax position ──────────────────────────────────────────────────────────
-  const taxed = chargesTax(business.gst_scheme);
+  const taxed = plan.kind === "composition" ? false : chargesTax(business.gst_scheme);
   const sellerState = sellerStateCode({ gstin: taxed || business.gst_scheme === "composition" ? (outlet.gstin ?? business.gstin) : null, state_code: outlet.state_code });
   const placeOfSupply = resolvePlaceOfSupply({
     sellerState,
@@ -180,7 +198,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
       quantity: l.quantity,
       // A price with fractions of a paisa (₹2.0627 a tablet) is billed exactly; the line amount is whole paise.
       unitPricePaise: l.unit_price_exact_paise ?? l.unit_price_paise,
-      priceIncludesTax: l.price_includes_tax,
+      priceIncludesTax: carveOut || l.price_includes_tax,
       discountPaise: l.discount_paise,
       gstRate: l.gst_rate,
       cessRate: l.cess_rate,
@@ -208,7 +226,15 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
   }
 
   const { lines: computedLines, ...serverTotals } = totals;
-  const differences = diffTotals(serverTotals, data.totals, TOTAL_MISMATCH_TOLERANCE_PAISE);
+  // A bill printed without GST after the switch: the GST comes out of the same price, so only the total must match.
+  if (carveOut && serverTotals.totalPaise !== data.totals.totalPaise) {
+    return {
+      ok: false,
+      code: "invalid",
+      message: `This bill was printed as a bill of supply after the shop switched to regular GST. With GST worked out of the price it comes to ${formatINR(serverTotals.totalPaise)}, not ${formatINR(data.totals.totalPaise)}. Make it again on the till.`,
+    };
+  }
+  const differences = carveOut ? [] : diffTotals(serverTotals, data.totals, TOTAL_MISMATCH_TOLERANCE_PAISE);
   if (differences.length > 0) {
     return {
       ok: false,
@@ -302,7 +328,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
   }
 
   const documentType = resolveDocumentType({
-    scheme: business.gst_scheme,
+    scheme: plan.kind === "composition" ? "composition" : business.gst_scheme,
     lineGstRates: computedLines.map((l) => l.gstRate),
     bosForExemptOnly: business.bos_for_exempt_only,
   });
@@ -416,13 +442,15 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     return { ok: false, code: "device_invalid", message: "Offline bills can only come from a registered POS device" };
   }
 
+  // The coupon check (wave 3) may make the coupon keys exact or drop them; the composition plan adds its own keys.
+  const billMeta = planMeta(coupon.meta, plan, { number: data.invoice_number ?? null, deviceId: data.device?.id ?? null });
   const payload = {
     business_id: business.id,
     outlet_id: outlet.id,
     client_uuid: data.client_uuid,
     source,
-    device_id: deviceId,
-    invoice_number: deviceId ? data.invoice_number : null,
+    device_id: renumber ? null : deviceId,
+    invoice_number: deviceId && !renumber ? data.invoice_number : null,
     invoice_date: offline ? (data.invoice_date ?? istDateString()) : null,
     document_type: documentType,
     supply_type: data.supply_type,
@@ -456,7 +484,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
         unit_code: line.unit_code,
         unit_price_paise: line.unit_price_paise,
         ...(line.unit_price_exact_paise != null ? { unit_price_exact_paise: line.unit_price_exact_paise } : {}),
-        price_includes_tax: line.price_includes_tax,
+        price_includes_tax: carveOut || line.price_includes_tax,
         discount_paise: c.discountPaise,
         taxable_paise: c.taxablePaise,
         gst_rate: c.gstRate,
@@ -484,7 +512,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     })),
     notify: data.notify,
     whatsapp_opt_in: data.whatsapp_opt_in,
-    ...(coupon.meta ? { meta: coupon.meta } : {}),
+    ...(billMeta ? { meta: billMeta } : {}),
   };
 
   // post_sales_invoice_trade wraps post_sales_invoice (same payload) and, in the same transaction,
@@ -512,7 +540,8 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
   }
 
   const r = result as { invoice_id: string; invoice_number: string; public_token: string; duplicate: boolean; warnings: PostWarning[] };
-  const warnings = [...(r.warnings ?? []), ...(r.duplicate ? [] : [...taxWarnings, ...retailWarnings])];
+  const switched = planWarning(plan, data.invoice_number ?? null);
+  const warnings = [...(r.warnings ?? []), ...(r.duplicate ? [] : [...taxWarnings, ...retailWarnings, ...(switched ? [switched] : [])])];
   if (needsRecipientDetails && !r.duplicate) {
     warnings.push({
       code: "recipient_details_missing",

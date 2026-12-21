@@ -5,6 +5,7 @@ import type { AppContext } from "@/lib/auth/context";
 import { AMENDMENT_LABELS } from "@/lib/corrections/gst";
 import { IRN_CANCEL_REASONS, irnCancelLeft, irnCancelOpen } from "@/lib/corrections/irn";
 import { loadInvoiceCorrections } from "@/lib/corrections/load";
+import { switchNoteOf } from "@/lib/gst/composition-sync";
 import { formatDate, formatDateTime, istDateString } from "@/lib/dates";
 import { loadGstSettings } from "@/lib/gst-return/load";
 import { formatINR } from "@/lib/money";
@@ -56,6 +57,8 @@ export async function InvoiceCorrections({
       : Promise.resolve({ data: null, error: null }),
   ]);
   const compositionSwitch = ((switchedAfter.data ?? []) as Array<{ effective_from: string }>)[0] ?? null;
+  // D28: a tablet that had not heard of the switch printed this bill differently.
+  const printedNote = switchNoteOf((invoice as { meta?: unknown }).meta);
   const posted = invoice.status === "posted";
   const taxInvoice = invoice.document_type === "tax_invoice";
   const tax = invoice.cgst_paise + invoice.sgst_paise + invoice.igst_paise + invoice.cess_paise;
@@ -71,7 +74,7 @@ export async function InvoiceCorrections({
   const rates = new Map<number, number>();
   for (const i of items) rates.set(Number(i.gst_rate), (rates.get(Number(i.gst_rate)) ?? 0) + i.taxable_paise);
 
-  if (!canChange && !canCredit && !canAmend && !showIrn && !data.replacedBy && !data.replaces && data.amendments.length === 0 && data.commercial.length === 0 && !compositionSwitch) {
+  if (!canChange && !canCredit && !canAmend && !showIrn && !data.replacedBy && !data.replaces && data.amendments.length === 0 && data.commercial.length === 0 && !compositionSwitch && !printedNote) {
     return null;
   }
 
@@ -132,6 +135,14 @@ export async function InvoiceCorrections({
         <p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
           Made under the composition scheme, before regular GST from {formatDate(compositionSwitch.effective_from)}. It stays a bill of supply: it cannot be turned into
           a tax invoice or made again in the new bill series, so the buyer gets no GST credit on it.
+        </p>
+      ) : null}
+      {printedNote ? (
+        <p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
+          A billing tablet printed this bill as {printedNote.printedAs === "bill_of_supply" ? "a bill of supply" : "a bill"}
+          {printedNote.printedNumber ? ` ${printedNote.printedNumber}` : ""} before it picked up regular GST. It is saved as this tax invoice
+          {printedNote.renumbered ? " in the regular series" : ""}
+          {printedNote.printedAs === "bill_of_supply" ? ", with the GST worked out of the same price" : ""}. Give the customer this bill if they ask.
         </p>
       ) : null}
       {canChange || canCredit || canAmend ? (
