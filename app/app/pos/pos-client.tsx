@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { CloudOff, PackageSearch } from "lucide-react";
 import { toast } from "sonner";
+import { useSchemePickup } from "@/components/gst/use-scheme-pickup";
 import { QueuedReceipt } from "@/components/pos/offline-receipt";
 import { PosScreen } from "@/components/pos/pos-screen";
 import { useCatalogMeta, useDevice, useNow, useOnline } from "@/components/pos/use-offline";
@@ -112,6 +113,13 @@ export function PosClient({
   const [refreshing, setRefreshing] = useState(false);
   const [receiptFor, setReceiptFor] = useState<string | null>(null);
   const refreshingRef = useRef(false);
+  // D28: after a switch to regular GST the page's context changes while the till stays open;
+  // bills saved on the device use the latest one.
+  const live = useRef({ context, seller });
+  useEffect(() => {
+    live.current = { context, seller };
+  }, [context, seller]);
+  const pickup = useSchemePickup({ businessId, outletId, scheme: context.gstScheme });
 
   // Created once: the services keep the same identity for the life of the screen.
   const [services] = useState<PosServices>(() => ({
@@ -120,8 +128,8 @@ export function PosClient({
         {
           repo: getOfflineRepo(businessId),
           outletId,
-          context,
-          seller,
+          context: live.current.context,
+          seller: live.current.seller,
           // The slip is the only format that can be printed with no server.
           printFormat: settings.defaultPrintFormat === "thermal_58" ? "thermal_58" : "thermal_80",
           postOnline,
@@ -216,6 +224,7 @@ export function PosClient({
       if (result.ok) {
         setSnapshot({ catalog: await adopt(result.data.catalog, result.data.version), version: result.data.version });
         if (manual) toast.success("Catalog updated");
+        void pickup();
       } else if (manual) {
         toast.error(result.network ? "Could not refresh. The till keeps using the saved catalog." : result.error);
       }
@@ -239,7 +248,10 @@ export function PosClient({
     }
     // The offline shell came up although there is a network (slow connection): fetch live data now.
     if (!catalogVersion) void refresh(false);
-    else void refreshCustomers(false);
+    else {
+      void refreshCustomers(false);
+      void pickup();
+    }
     // Keep the offline copy of this page current for this user and outlet.
     if (navigator.onLine && "serviceWorker" in navigator) {
       void navigator.serviceWorker.getRegistration().then((registration) => registration?.active?.postMessage({ type: "EKDUM_WARM_POS" }));
