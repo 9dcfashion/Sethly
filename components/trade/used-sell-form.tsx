@@ -103,7 +103,11 @@ export function UsedSellForm({
           ) : (
             <p>Sold at or below what you paid: no GST.</p>
           )}
-          <p className="text-xs text-muted-foreground">The bill shows one line with no tax and the margin-scheme note.</p>
+          <p className="text-xs text-muted-foreground">
+            {plan.marginPaise > 0
+              ? `The bill shows two lines: ${formatINR(piece.cost_paise)} with no tax (what you paid) and the margin with its GST, and the margin-scheme note.`
+              : "The bill shows one line with no tax and the margin-scheme note."}
+          </p>
         </div>
       ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
