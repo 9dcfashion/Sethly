@@ -4,7 +4,7 @@ import { istDateString } from "@/lib/dates";
 import { computeOrderBill, isBillableItem, orderBillOptions, type BillItem } from "@/lib/restaurant/bill";
 import { itemDisplayName } from "@/lib/restaurant/labels";
 import type { ItemStatus, OrderStatus } from "@/lib/restaurant/types";
-import { deliveryStage, type DeliveryStage } from "./delivery";
+import { deliveryStage, floatsOutSince, type DeliveryStage, type FloatMove } from "./delivery";
 
 /**
  * Loaders for the delivery board, the riders and the hand-over. They read
@@ -73,6 +73,26 @@ export async function loadRecentHandovers(ctx: Ctx, outletId: string): Promise<H
     float_paise: num(h.float_paise),
     short_paise: num(h.short_paise),
   }));
+}
+
+/**
+ * Float each rider took from the drawer ("Float to rider") since his last hand-over, in the last
+ * day and a half. The hand-over expects this back, not the rider's usual float: a float that never
+ * left the drawer is not his to return (D24: Raju had none, so ₹1,920 due, not ₹2,420).
+ */
+export async function loadFloatsOut(ctx: Ctx, outletId: string, handovers: HandoverSummary[]): Promise<Record<string, number>> {
+  const since = new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await ctx.supabase
+    .from("cash_movements")
+    .select("rider_id, amount_paise, created_at")
+    .eq("business_id", ctx.business.id)
+    .eq("outlet_id", outletId)
+    .eq("kind", "rider_float")
+    .is("voided_at", null)
+    .gte("created_at", since)
+    .limit(200);
+  if (error) return {};
+  return floatsOutSince((data ?? []) as FloatMove[], handovers);
 }
 
 /** The outlet's delivery charge (outlets.delivery_charge_paise). */

@@ -33,6 +33,7 @@ export function RidersScreen({
   riders,
   cards,
   handovers,
+  floatsOut = {},
   deliveryChargePaise,
   can,
 }: {
@@ -40,6 +41,8 @@ export function RidersScreen({
   riders: RiderRow[];
   cards: DeliveryCard[];
   handovers: HandoverRow[];
+  /** Float each rider took from the drawer since his last hand-over (only that comes back). */
+  floatsOut?: Record<string, number>;
   deliveryChargePaise: number;
   can: { manageCharge: boolean; settle: boolean };
 }) {
@@ -78,14 +81,15 @@ export function RidersScreen({
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {active.map((r) => {
             const orders = due(r.id);
-            const totals = handoverTotals(orders.map(toShift), r.float_paise);
+            const totals = handoverTotals(orders.map(toShift), floatsOut[r.id] ?? 0);
             return (
               <article key={r.id} className={cn("rounded-xl border bg-card p-3", selected === r.id && "border-navy ring-2 ring-navy/20")}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-base font-bold">{r.name}</p>
                     <p className="text-sm text-muted-foreground">
-                      {r.phone ? formatMobile(r.phone) : "No phone"} · float {formatINR(r.float_paise)}
+                      {r.phone ? formatMobile(r.phone) : "No phone"} · float taken {formatINR(floatsOut[r.id] ?? 0)}
+                      {r.float_paise ? ` (usual ${formatINR(r.float_paise)})` : ""}
                     </p>
                   </div>
                   <Button size="icon" variant="ghost" aria-label={`Change ${r.name}`} onClick={() => setEditing(r)}>
@@ -96,7 +100,7 @@ export function RidersScreen({
                   {orders.length} delivered{out(r.id) > 0 ? ` · ${out(r.id)} out now` : ""} · cash {formatINR(totals.cashToHandOverPaise)}
                   {totals.riderUpiDuePaise > 0 ? ` · UPI ${formatINR(totals.riderUpiDuePaise)}` : ""}
                 </p>
-                <Button className="mt-3 w-full" variant={selected === r.id ? "default" : "outline"} disabled={orders.length === 0 && r.float_paise === 0} onClick={() => setSelected(selected === r.id ? null : r.id)}>
+                <Button className="mt-3 w-full" variant={selected === r.id ? "default" : "outline"} disabled={orders.length === 0 && !floatsOut[r.id]} onClick={() => setSelected(selected === r.id ? null : r.id)}>
                   <Wallet aria-hidden />
                   Hand over
                 </Button>
@@ -106,7 +110,7 @@ export function RidersScreen({
         </div>
       )}
 
-      {rider ? <HandoverPanel key={rider.id} outletId={outletId} rider={rider} orders={due(rider.id)} canSettle={can.settle} onDone={() => setSelected(null)} /> : null}
+      {rider ? <HandoverPanel key={rider.id} outletId={outletId} rider={rider} floatOutPaise={floatsOut[rider.id] ?? 0} orders={due(rider.id)} canSettle={can.settle} onDone={() => setSelected(null)} /> : null}
 
       {handovers.length > 0 ? (
         <section className="mt-8" aria-labelledby="recent-handovers">
@@ -154,13 +158,27 @@ function toShift(c: DeliveryCard) {
   return { id: c.id, order_no: c.order_no, total_paise: c.total_paise, collect_mode: c.collect_mode, refused: c.stage === "refused" };
 }
 
-function HandoverPanel({ outletId, rider, orders, canSettle, onDone }: { outletId: string; rider: RiderRow; orders: DeliveryCard[]; canSettle: boolean; onDone: () => void }) {
+function HandoverPanel({
+  outletId,
+  rider,
+  floatOutPaise,
+  orders,
+  canSettle,
+  onDone,
+}: {
+  outletId: string;
+  rider: RiderRow;
+  floatOutPaise: number;
+  orders: DeliveryCard[];
+  canSettle: boolean;
+  onDone: () => void;
+}) {
   const act = useOrderAction();
   const request = useRef<string>(newClientUuid());
   const [modes, setModes] = useState<Record<string, CollectMode>>(() =>
     Object.fromEntries(orders.map((o) => [o.id, isCollectMode(o.collect_mode) ? o.collect_mode : "cash"])),
   );
-  const [floatText, setFloatText] = useState(rupees(rider.float_paise));
+  const [floatText, setFloatText] = useState(rupees(floatOutPaise));
   const floatPaise = rupeesToPaise(floatText) ?? 0;
   const shift = orders.map((o) => ({ ...toShift(o), collect_mode: o.stage === "refused" ? null : modes[o.id] }));
   const totals = handoverTotals(shift, floatPaise);

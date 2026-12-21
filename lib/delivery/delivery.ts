@@ -105,6 +105,20 @@ export function handoverTotals(orders: readonly ShiftOrder[], floatPaise: number
   return t;
 }
 
+export type FloatMove = { rider_id: string | null; amount_paise: number | string; created_at: string };
+
+/** Float each rider took from the drawer after his last hand-over (what the next hand-over expects back). */
+export function floatsOutSince(moves: readonly FloatMove[], handovers: ReadonlyArray<{ rider_id: string; created_at: string }>): Record<string, number> {
+  const last: Record<string, string> = {};
+  for (const h of handovers) if (!last[h.rider_id] || h.created_at > last[h.rider_id]) last[h.rider_id] = h.created_at;
+  const out: Record<string, number> = {};
+  for (const m of moves) {
+    if (!m.rider_id || (last[m.rider_id] && m.created_at <= last[m.rider_id])) continue;
+    out[m.rider_id] = (out[m.rider_id] ?? 0) + (Number(m.amount_paise) || 0);
+  }
+  return out;
+}
+
 /** Expected − received (positive: short; negative: he gave more). */
 export function handoverShort(totals: HandoverTotals, cashPaise: number, riderUpiPaise: number): number {
   return totals.cashToHandOverPaise + totals.riderUpiDuePaise - (cashPaise + riderUpiPaise);
