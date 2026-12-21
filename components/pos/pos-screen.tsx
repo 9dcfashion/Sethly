@@ -37,7 +37,8 @@ import {
   syncCartWithCatalog,
 } from "@/lib/pos/cart";
 import { applyLineScopedDiscount } from "@/lib/controls/line-approval";
-import { billKotFor, withBillKot } from "@/lib/cafe/bill-kot";
+import { billKotFor, payLaterPayment, withBillKot, type PayLaterCustomer } from "@/lib/cafe/bill-kot";
+import { PayLaterButton } from "@/components/cafe/pay-later-button";
 import { toParkedBill } from "@/lib/pos/parked";
 import { matchScannedCode, parseRecent, pushRecent, recentStorageKey } from "@/lib/pos/quick-bill";
 import { buildCatalogIndex } from "@/lib/pos/search";
@@ -122,6 +123,7 @@ export function PosScreen({
   refreshing = false,
   toOrder = null,
   kitchen = null,
+  payLater = null,
 }: {
   catalog: CatalogProduct[];
   /** Changes whenever a fresh catalog arrives (stock sold since then is counted locally). */
@@ -135,6 +137,8 @@ export function PosScreen({
   toOrder?: { canSettle: boolean } | null;
   /** A café counter: the bill's dishes go to the kitchen as a KOT (lib/cafe/bill-kot). */
   kitchen?: { sellsShelf: boolean } | null;
+  /** A café counter: "Pay later" saves the bill unpaid, on this pay-at-the-counter customer (lib/cafe/bill-kot). */
+  payLater?: PayLaterCustomer | null;
 }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const mobileSearchRef = useRef<HTMLInputElement>(null);
@@ -652,6 +656,17 @@ export function PosScreen({
       />
     ) : null;
 
+  // Café counter (D20): the bill saved unpaid, the guest pays at pickup.
+  function payLaterNow() {
+    if (postingRef.current || !payLater || cart.lines.length === 0) return;
+    if (issues.length > 0) return void toast.error(issues[0].message);
+    void confirmPayment({ ...payLaterPayment(total, cart.customer?.id, payLater), options: {}, email: "", changePaise: 0 });
+  }
+  const payLaterAction = (className: string) =>
+    payLater && !cart.channelOrder ? (
+      <PayLaterButton className={className} onClick={payLaterNow} disabled={cart.lines.length === 0 || posting} onAccount={!!cart.customer?.id} />
+    ) : null;
+
   const payButton = (className: string) => (
     <Button
       type="button"
@@ -748,6 +763,7 @@ export function PosScreen({
             <span className="tabular inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-xs">{parkedCount}</span>
           </Button>
           {addToOrder("")}
+          {payLaterAction("")}
           <MarketplaceOrderButton marketplaces={settings.marketplaces ?? []} cart={cart} sellerStateCode={ctx.sellerStateCode} onCart={setRawCart} />
           <Button type="button" variant="ghost" onClick={requestClear} disabled={!dirty}>
             <Trash2 aria-hidden /> Clear <Kbd>Esc</Kbd>
@@ -823,6 +839,7 @@ export function PosScreen({
         extraAction={
           <>
             {addToOrder("h-11 flex-1 text-base")}
+            {payLaterAction("h-11 flex-1 text-base")}
             <MarketplaceOrderButton
               marketplaces={settings.marketplaces ?? []}
               cart={cart}

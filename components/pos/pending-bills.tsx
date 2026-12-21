@@ -277,7 +277,7 @@ export function PendingBills({
         </>
       )}
 
-      <OfflineReceiptDialog row={receipt} onClose={() => setReceipt(null)} />
+      <OfflineReceiptDialog row={receipt} onClose={() => setReceipt(null)} businessId={businessId} />
 
       <AlertDialog open={ask !== null} onOpenChange={(next) => !next && !busy && setAsk(null)}>
         <AlertDialogContent>

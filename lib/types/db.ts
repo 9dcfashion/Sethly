@@ -107,6 +107,8 @@ export interface Outlet {
   google_review_url: string | null;
   /** GST on restaurant service here: null = each dish's own rate, 5, or 18 (specified premises). 20261221010100. */
   restaurant_gst_rate?: number | string | null;
+  /** Café counter: dishes on billing-screen bills go to the kitchen screen (20261223040000). */
+  bill_kot?: boolean;
 }
 
 export interface Role {

@@ -93,6 +93,7 @@ export function PosClient({
   seller,
   toOrder,
   kitchen = null,
+  payLater = null,
 }: {
   catalog: CatalogProduct[];
   /** Server time of this catalog. Empty for the offline shell page, which carries no products. */
@@ -105,6 +106,8 @@ export function PosClient({
   toOrder?: { canSettle: boolean } | null;
   /** A café counter: dishes on a bill go to the kitchen as a KOT (lib/cafe/bill-kot). */
   kitchen?: { sellsShelf: boolean } | null;
+  /** A café counter: "Pay later" puts the unpaid bill on this customer. */
+  payLater?: { id: string; name: string } | null;
 }) {
   const { businessId, outletId } = scope;
   const online = useOnline();
@@ -317,6 +320,7 @@ export function PosClient({
           onRefreshCatalog={() => void refresh(true)}
           toOrder={online ? (toOrder ?? null) : null}
           kitchen={kitchen}
+          payLater={payLater}
         />
       </div>
       <QueuedReceipt businessId={businessId} clientUuid={receiptFor} autoPrint onClose={() => setReceiptFor(null)} />

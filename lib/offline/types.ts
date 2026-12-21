@@ -67,6 +67,8 @@ export interface QueueRow {
   cashier: string | null;
   /** The number this bill carried before it was issued again after a number conflict. */
   reissuedFrom?: string;
+  /** Slips printed on this device so far (wave 3, D20): every print after the first says DUPLICATE. */
+  prints?: number;
 }
 
 export interface CatalogMeta {

@@ -22,8 +22,12 @@
 -- Stock is still taken by the bill only (order items take none). A KOT that cannot
 -- be made never stops the bill: it is logged and skipped.
 --
--- Additive: two nullable columns, one internal function, two triggers. Bills from
--- the live till (no meta.kot) are untouched.
+-- Per outlet: only where "Send dishes on bills to the kitchen screen" is on
+-- (outlets.bill_kot; see below for the default). Also "Pay later" for a café
+-- counter: an unpaid bill is credit to the business's "Pay at the counter" customer.
+--
+-- Additive: new columns (defaulted or nullable), internal functions, triggers.
+-- Bills from the live till (no meta.kot) are untouched.
 
 alter table public.orders add column if not exists pos_invoice_id uuid references public.sales_invoices (id) on delete set null;
 comment on column public.orders.pos_invoice_id is 'Kitchen order made from this billing-screen bill (wave 3, meta.kot). Null for every other order.';
@@ -42,6 +46,214 @@ begin
   end if;
 end;
 $$;
+
+-- ── The outlet's switch: "Send dishes on bills to the kitchen screen" ──────────
+-- Off by default, so nothing changes for an outlet that does not use the kitchen.
+-- On for cafés that sent KOTs from the Orders screen in the last 30 days, and for
+-- every café outlet created (or a shop turned into a café) from now on.
+alter table public.outlets add column if not exists bill_kot boolean not null default false;
+comment on column public.outlets.bill_kot is 'Café counter: dishes on a billing-screen bill go to the kitchen screen as a KOT (wave 3, D20).';
+
+update public.outlets o set bill_kot = true
+where o.kind = 'restaurant' and not o.bill_kot
+  and exists (select 1 from public.kots k
+              where k.outlet_id = o.id and k.bill_number is null and k.created_at > now() - interval '30 days');
+
+create or replace function public.default_outlet_bill_kot()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if new.kind = 'restaurant' and (tg_op = 'INSERT' or old.kind is distinct from 'restaurant') then
+    new.bill_kot := true;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.default_outlet_bill_kot() from public, anon, authenticated;
+drop trigger if exists outlets_bill_kot_default on public.outlets;
+create trigger outlets_bill_kot_default before insert or update of kind on public.outlets
+  for each row execute function public.default_outlet_bill_kot();
+
+-- ── "Pay later": a bill saved unpaid at the café counter (D20, Aman's K2-0212) ──
+-- A bill must be paid in full or put on a customer's account (credit). A guest who
+-- pays at pickup has no account, so each café business gets one customer for it,
+-- "Pay at the counter (walk-in)": an unpaid counter bill is credit to it, listed with
+-- the money owed, and collected with the bill's "Record payment" (or cancelled).
+-- Made only for businesses whose outlet sends bills to the kitchen (bill_kot on).
+alter table public.customers add column if not exists pay_later boolean not null default false;
+comment on column public.customers.pay_later is 'The business''s "Pay at the counter (walk-in)" customer for café bills saved unpaid (wave 3).';
+create unique index if not exists customers_one_pay_later on public.customers (business_id) where pay_later;
+
+-- Guests, segments and offers (guest_rollup feeds them all) leave it out: it is not a
+-- guest. Re-created from 20261208000400_guests.sql with that one filter added.
+create or replace function public.guest_rollup(p_business_id uuid, p_outlet_ids uuid[], p_today date)
+returns table (
+  customer_id uuid,
+  name text,
+  phone text,
+  whatsapp_opt_in boolean,
+  marketing_opt_in boolean,
+  birthday date,
+  visits integer,
+  spend_paise bigint,
+  first_visit date,
+  last_visit date,
+  visits_60 integer,
+  spend_30_paise bigint
+)
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  with ob as (
+    -- Bills settled from a restaurant order: the order they belong to.
+    select distinct on (b.invoice_id) b.invoice_id, b.order_id
+    from public.order_bills b
+    where b.business_id = p_business_id and b.invoice_id is not null
+    order by b.invoice_id, b.order_id
+  ),
+  visit as (
+    -- One row per visit: a bill, or all the split bills of one order.
+    select i.customer_id as cid,
+           min(i.invoice_date) as d,
+           sum(i.total_paise)::bigint as total
+    from public.sales_invoices i
+    left join ob on ob.invoice_id = i.id
+    where i.business_id = p_business_id
+      and i.status = 'posted'
+      and i.customer_id is not null
+      and i.outlet_id = any (p_outlet_ids)
+    group by i.customer_id, coalesce(ob.order_id, i.id)
+  ),
+  v as (
+    select x.cid,
+           count(*)::int as visits,
+           sum(x.total)::bigint as spend_paise,
+           min(x.d) as first_visit,
+           max(x.d) as last_visit,
+           (count(*) filter (where x.d > p_today - 60))::int as visits_60,
+           coalesce(sum(x.total) filter (where x.d > p_today - 30), 0)::bigint as spend_30_paise
+    from visit x
+    group by x.cid
+  )
+  select c.id, c.name, c.phone, c.whatsapp_opt_in, c.marketing_opt_in, c.birthday,
+         coalesce(v.visits, 0), coalesce(v.spend_paise, 0)::bigint, v.first_visit, v.last_visit,
+         coalesce(v.visits_60, 0), coalesce(v.spend_30_paise, 0)::bigint
+  from public.customers c
+  left join v on v.cid = c.id
+  where c.business_id = p_business_id
+    and not c.pay_later; -- wave 3: the "Pay at the counter" customer is not a guest
+$$;
+
+create or replace function public.ensure_pay_later_customer(p_business_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_id uuid;
+begin
+  select id into v_id from public.customers where business_id = p_business_id and pay_later;
+  if v_id is null then
+    insert into public.customers (business_id, name, notes, pay_later)
+    values (p_business_id, 'Pay at the counter (walk-in)',
+            'Café bills saved unpaid at the counter (pay at pickup). Collect with "Record payment" on the bill.', true)
+    on conflict (business_id) where pay_later do nothing
+    returning id into v_id;
+    if v_id is null then
+      select id into v_id from public.customers where business_id = p_business_id and pay_later;
+    end if;
+  end if;
+  return v_id;
+end;
+$$;
+revoke execute on function public.ensure_pay_later_customer(uuid) from public, anon, authenticated;
+
+create or replace function public.outlet_bill_kot_pay_later()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public.ensure_pay_later_customer(new.business_id);
+  return null;
+exception when others then
+  raise warning 'Pay-later customer not made for business %: %', new.business_id, sqlerrm;
+  return null;
+end;
+$$;
+revoke execute on function public.outlet_bill_kot_pay_later() from public, anon, authenticated;
+drop trigger if exists outlets_bill_kot_pay_later on public.outlets;
+create trigger outlets_bill_kot_pay_later after insert or update of bill_kot, kind on public.outlets
+  for each row when (new.bill_kot) execute function public.outlet_bill_kot_pay_later();
+
+select public.ensure_pay_later_customer(b.id)
+from (select distinct o.business_id as id from public.outlets o where o.bill_kot) b;
+
+-- The owner turns the switch on or off (Settings → Restaurant and café).
+create or replace function public.set_outlet_bill_kot(p_outlet_id uuid, p_on boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_outlet public.outlets;
+begin
+  select * into v_outlet from public.outlets where id = p_outlet_id for update;
+  if not found or not public.has_perm(v_outlet.business_id, 'settings.manage') then
+    raise exception 'You are not allowed to change this outlet' using errcode = '42501';
+  end if;
+  if p_on is null then
+    raise exception 'Say on or off' using hint = 'invalid';
+  end if;
+  if p_on and v_outlet.kind <> 'restaurant' then
+    raise exception 'Turn on restaurant mode for this outlet first' using hint = 'not_restaurant';
+  end if;
+  if v_outlet.bill_kot = p_on then
+    return;
+  end if;
+  update public.outlets set bill_kot = p_on where id = p_outlet_id;
+  perform public.write_audit(v_outlet.business_id, auth.uid(), 'settings.bill_kot', 'outlets', p_outlet_id,
+    jsonb_build_object('bill_kot', v_outlet.bill_kot), jsonb_build_object('bill_kot', p_on));
+end;
+$$;
+revoke execute on function public.set_outlet_bill_kot(uuid, boolean) from public, anon;
+grant execute on function public.set_outlet_bill_kot(uuid, boolean) to authenticated;
+
+-- The till's "Pay later" customer, for anyone billing at a café outlet with the switch on
+-- (cashiers often cannot list customers). Null when the outlet does not use it.
+create or replace function public.pay_later_customer(p_outlet_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_outlet public.outlets;
+  v_customer public.customers;
+begin
+  select * into v_outlet from public.outlets where id = p_outlet_id;
+  if not found or not public.has_perm(v_outlet.business_id, 'sales.create') or not public.can_access_outlet(v_outlet.id) then
+    raise exception 'Not allowed' using errcode = '42501';
+  end if;
+  if not v_outlet.bill_kot or v_outlet.kind <> 'restaurant' then
+    return null;
+  end if;
+  select * into v_customer from public.customers where business_id = v_outlet.business_id and pay_later;
+  if not found then
+    return null;
+  end if;
+  return jsonb_build_object('id', v_customer.id, 'name', v_customer.name);
+end;
+$$;
+revoke execute on function public.pay_later_customer(uuid) from public, anon;
+grant execute on function public.pay_later_customer(uuid) to authenticated;
 
 -- The kitchen order of one bill. Internal: called by the trigger below only.
 -- Returns the order id, or null when there is nothing for the kitchen.
@@ -70,7 +282,8 @@ begin
   end if;
   v_k := v_inv.meta -> 'kot';
   select * into v_outlet from public.outlets where id = v_inv.outlet_id and business_id = v_inv.business_id;
-  if not found or v_outlet.kind <> 'restaurant' then
+  -- Only where the owner sends bills to the kitchen (Settings → Restaurant and café).
+  if not found or v_outlet.kind <> 'restaurant' or not v_outlet.bill_kot then
     return null;
   end if;
 

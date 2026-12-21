@@ -14,7 +14,7 @@ import { CafeOfflineBar } from "@/components/cafe/offline/cafe-offline-bar";
 import { OrdersOfflineShell } from "@/components/cafe/offline/orders-offline-shell";
 import { POS_SHELL_HEADER } from "@/lib/offline/protocol";
 import { loadKitchenIssues } from "@/lib/cafe/queries";
-import type { OfflineTable } from "@/lib/cafe/offline/types";
+import type { OfflineOrderRef, OfflineTable } from "@/lib/cafe/offline/types";
 
 /** Running orders at the outlet this person looks after (their tables, for "Hand over my tables"). */
 async function countMyTables(ctx: AppContext, outletId: string): Promise<number> {
@@ -109,6 +109,18 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       orderNo: t.order?.order_no ?? null,
     }));
 
+  // Running orders, saved on the tablet so an order screen opens with no internet too (D20).
+  const offlineOrders: OfflineOrderRef[] = orders
+    .filter((o) => o.status === "open" || o.status === "billed")
+    .map((o) => ({
+      orderId: o.id,
+      orderNo: o.order_no,
+      orderType: o.order_type === "dine_in" ? "dine_in" : "takeaway",
+      tableId: o.table_id,
+      tableName: o.table_name,
+      customerName: o.customer_name,
+    }));
+
   return (
     <OrdersBoard
       outlet={{
@@ -137,6 +149,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             outletId={outlet.id}
             outletName={outlet.name}
             tables={offlineTables}
+            orders={offlineOrders}
             takenBy={ctx.profile.full_name || null}
           />
         </div>

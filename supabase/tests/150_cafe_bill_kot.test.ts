@@ -9,6 +9,7 @@ import {
   createDish,
   createProduct,
   createUser,
+  expectError,
   makeRestaurant,
   stockOf,
   type Db,
@@ -53,6 +54,7 @@ interface Bill {
   actor?: string;
   clientUuid?: string;
   payments?: Array<{ mode: string; amount_paise: number }>;
+  customerId?: string;
 }
 
 /** A bill as the till posts it: online (outlet series) or from a registered tablet (its own number). */
@@ -64,6 +66,7 @@ async function bill(b: Bill): Promise<Row> {
     lines: b.lines,
     clientUuid: b.clientUuid,
     payments: b.payments,
+    customerId: b.customerId,
     ...(b.device
       ? {
           source: "pos_offline" as const,
@@ -238,7 +241,21 @@ describe("D20: two tablets offline, then sync", () => {
     const at1 = new Date(t0 + 25 * 60_000).toISOString(); // 13:30 on T1, paid cash
     const at2 = new Date(t0 + 26 * 60_000).toISOString(); // 13:31 on T2
     k1Token58 = await bill({ device: "K1", seq: 2, lines: [WRAP, COFFEE], kot: { at: at1 }, meta: { offline: { made_at: at1 } } });
-    k2Token58 = await bill({ device: "K2", seq: 1, actor: aman, lines: [WRAP, COFFEE], kot: { at: at2 }, meta: { offline: { made_at: at2 } } });
+    // Aman's repeat is saved unpaid ("Pay later": credit to the business's pay-at-the-counter customer).
+    const payLater = await rpc<Row>(aman, "pay_later_customer", { p_outlet_id: biz.outletId });
+    expect(payLater.name).toBe("Pay at the counter (walk-in)");
+    k2Token58 = await bill({
+      device: "K2",
+      seq: 1,
+      actor: aman,
+      lines: [WRAP, COFFEE],
+      kot: { at: at2 },
+      meta: { offline: { made_at: at2 } },
+      customerId: payLater.id,
+      payments: [{ mode: "credit", amount_paise: 410_00 }],
+    });
+    const unpaid = await one(`select total_paise, amount_due_paise, customer_name from public.sales_invoices where id = $1`, [k2Token58.invoice_id]);
+    expect([Number(unpaid.total_paise), Number(unpaid.amount_due_paise)]).toEqual([410_00, 410_00]);
     const first = await kotOf((await kitchenOrder(k1Token58.invoice_id))!.id);
     const second = await kotOf((await kitchenOrder(k2Token58.invoice_id))!.id);
     expect(first.duplicate_of).toBeNull();
@@ -269,6 +286,8 @@ describe("D20: two tablets offline, then sync", () => {
     expect(items.map((i) => i.status)).toEqual(["void", "void"]);
     expect(items[0].void_reason).toBe(`Order cancelled: Bill ${k2Token58.invoice_number} cancelled (duplicate order)`);
     expect(await stockOf(db, wrap, biz.outletId)).toBe(before + 1);
+    // Unpaid: nothing to give back, nothing left owing.
+    expect(Number((await one(`select amount_due_paise from public.sales_invoices where id = $1`, [k2Token58.invoice_id])).amount_due_paise)).toBe(0);
     // The bill number stays, cancelled (never deleted).
     expect((await one(`select status from public.sales_invoices where id = $1`, [k2Token58.invoice_id])).status).toBe("cancelled");
     // T1's order is untouched.
@@ -325,10 +344,110 @@ describe("D20: UPI shown on a phone while offline, never received (2026122304010
     expect(await due()).toBe(0);
   });
 
+  it("the owner writes off what will not come; a cashier cannot; a khata bill is settled on the khata", async () => {
+    const posted = await bill({
+      device: "K1",
+      seq: 6,
+      lines: [{ ...COFFEE }],
+      payments: [{ mode: "upi", amount_paise: 230_00 }],
+      meta: { offline: { made_at: new Date().toISOString() } },
+    });
+    const attempt = await one(`select id from public.payment_attempts where invoice_id = $1`, [posted.invoice_id]);
+    await rpc(owner, "update_payment_attempt", { p_attempt_id: attempt.id, p_status: "not_received", p: JSON.stringify({}) });
+    await expectError(rpc(priya, "write_off_bill_due", { p_invoice_id: posted.invoice_id, p_reason: "gone" }), /owner or a manager/);
+    await expectError(rpc(owner, "write_off_bill_due", { p_invoice_id: posted.invoice_id, p_reason: "" }), /reason/);
+    expect(Number(await rpc(owner, "write_off_bill_due", { p_invoice_id: posted.invoice_id, p_reason: "UPI never received" }))).toBe(230_00);
+    expect(Number((await one(`select amount_due_paise from public.sales_invoices where id = $1`, [posted.invoice_id])).amount_due_paise)).toBe(0);
+    const log = await one(`select after from public.audit_log where entity_id = $1 and action = 'sale.due_written_off'`, [posted.invoice_id]);
+    expect(log.after).toMatchObject({ written_off_paise: 230_00, reason: "UPI never received" });
+    await expectError(rpc(owner, "write_off_bill_due", { p_invoice_id: posted.invoice_id, p_reason: "again" }), /Nothing is due/);
+    // A regular's khata bill.
+    const ravi = (await one(`insert into public.customers (business_id, name) values ($1, 'Ravi') returning id`, [biz.id])).id;
+    const onKhata = await bill({ lines: [{ ...COFFEE }], customerId: ravi, payments: [{ mode: "credit", amount_paise: 230_00 }], actor: owner });
+    await expectError(rpc(owner, "write_off_bill_due", { p_invoice_id: onKhata.invoice_id, p_reason: "never mind" }), /khata/);
+  });
+
   it("a verified UPI leaves the bill fully paid", async () => {
     const posted = await bill({ device: "K1", seq: 5, lines: [{ ...COFFEE }], payments: [{ mode: "upi", amount_paise: 230_00 }], meta: { offline: { made_at: new Date().toISOString() } } });
     const attempt = await one(`select id from public.payment_attempts where invoice_id = $1`, [posted.invoice_id]);
     await rpc(owner, "update_payment_attempt", { p_attempt_id: attempt.id, p_status: "verified", p: JSON.stringify({}) });
     expect(Number((await one(`select amount_due_paise from public.sales_invoices where id = $1`, [posted.invoice_id])).amount_due_paise)).toBe(0);
+  });
+});
+
+describe("the outlet's switch: send dishes on bills to the kitchen screen", () => {
+  it("is on for a new café outlet, off for a shop; only the owner changes it", async () => {
+    expect((await one(`select bill_kot from public.outlets where id = $1`, [biz.outletId])).bill_kot).toBe(true);
+    expect((await one(`select bill_kot from public.outlets where id = $1`, [shop.outletId])).bill_kot).toBe(false);
+    await expectError(rpc(priya, "set_outlet_bill_kot", { p_outlet_id: biz.outletId, p_on: false }), /not allowed/i);
+    await expectError(rpc(owner, "set_outlet_bill_kot", { p_outlet_id: shop.outletId, p_on: true }), /restaurant mode/);
+    // A shop has no pay-later customer and no "Pay later" on the till.
+    expect(await rpc(owner, "pay_later_customer", { p_outlet_id: shop.outletId })).toBeNull();
+    expect((await all(`select id from public.customers where business_id = $1 and pay_later`, [shop.id])).length).toBe(0);
+  });
+
+  it("the pay-at-the-counter customer is not a guest (no segments, no offers)", async () => {
+    const counts = await rpc<Row>(owner, "guest_segment_counts", { p_business_id: biz.id });
+    const customers = await all(`select id from public.customers where business_id = $1 and not pay_later`, [biz.id]);
+    expect(counts.all).toBe(customers.length);
+  });
+
+  it("off: a café bill sends nothing to the kitchen (as before this change)", async () => {
+    await rpc(owner, "set_outlet_bill_kot", { p_outlet_id: biz.outletId, p_on: false });
+    const posted = await bill({ lines: [{ ...COFFEE }] });
+    expect(await kitchenOrder(posted.invoice_id)).toBeUndefined();
+    expect(await rpc(priya, "pay_later_customer", { p_outlet_id: biz.outletId })).toBeNull();
+    const log = await one(`select after from public.audit_log where entity_id = $1 and action = 'settings.bill_kot' order by created_at desc limit 1`, [biz.outletId]);
+    expect(log.after.bill_kot).toBe(false);
+    await rpc(owner, "set_outlet_bill_kot", { p_outlet_id: biz.outletId, p_on: true });
+    const again = await bill({ lines: [{ ...COFFEE }] });
+    expect(await kitchenOrder(again.invoice_id)).toBeTruthy();
+  });
+});
+
+describe("a counter bill's kitchen order never sits on the board or the pickup screen once handed over", () => {
+  it("the kitchen marks it ready, the counter hands it over: dishes served, order still paid, off the pickup list", async () => {
+    const posted = await bill({ lines: [{ ...COFFEE }] });
+    const order = (await kitchenOrder(posted.invoice_id))!;
+    const ids = (await itemsOf(order.id)).map((i) => i.id);
+    await rpc(cook, "set_item_status", { p_item_ids: ids, p_status: "ready" });
+    await rpc(priya, "hand_over_order", { p_order_id: order.id });
+    expect((await itemsOf(order.id)).map((i) => i.status)).toEqual(["served"]);
+    expect((await kitchenOrder(posted.invoice_id))!.status).toBe("settled");
+    // What the pickup screen and the orders board read.
+    const pickup = await all(
+      `select o.id from public.orders o join public.order_items i on i.order_id = o.id
+       where o.id = $1 and o.status in ('open', 'billed', 'settled') and i.status in ('sent', 'preparing', 'ready')`,
+      [order.id],
+    );
+    expect(pickup).toHaveLength(0);
+    const board = await all(`select id from public.orders where outlet_id = $1 and status in ('pending', 'open', 'billed') and pos_invoice_id is not null`, [
+      biz.outletId,
+    ]);
+    expect(board).toHaveLength(0);
+  });
+});
+
+describe("D20: T2's printer jams on K2-0207 while offline (20261223040200)", () => {
+  it("3 presses on the tablet: the print log gets the original and 2 reprints when the bill syncs; Needs attention counts them", async () => {
+    const before = Number((await rpc<Row>(owner, "controls_attention", { p_outlet_id: biz.outletId })).reprints_today);
+    const posted = await bill({ device: "K2", seq: 2, actor: aman, lines: [{ ...COFFEE }], meta: { offline: { made_at: new Date().toISOString() }, offline_prints: 3 } });
+    const prints = await all(`select print_no, printed_by from public.bill_prints where invoice_id = $1 order by print_no`, [posted.invoice_id]);
+    expect(prints.map((p) => [p.print_no, p.printed_by])).toEqual([
+      [1, aman],
+      [2, aman],
+      [3, aman],
+    ]);
+    expect(Number((await rpc<Row>(owner, "controls_attention", { p_outlet_id: biz.outletId })).reprints_today)).toBe(before + 2);
+    // The next print from the server says reprint 3.
+    const next = await rpc<Row>(owner, "log_bill_print", { p_invoice_id: posted.invoice_id, p_format: "thermal_80" });
+    expect(next).toMatchObject({ allowed: true, print_no: 4, reprint_no: 3 });
+    // The KOT of this bill is still one ticket on the kitchen screen.
+    expect((await all(`select id from public.kots where bill_number = $1`, [posted.invoice_number])).length).toBe(1);
+  });
+
+  it("an online bill's meta cannot fake prints", async () => {
+    const posted = await bill({ lines: [{ ...COFFEE }], meta: { offline_prints: 5 } });
+    expect((await all(`select id from public.bill_prints where invoice_id = $1`, [posted.invoice_id])).length).toBe(0);
   });
 });

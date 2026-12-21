@@ -8,9 +8,10 @@
  *                                   POS "shell" page: the same screen with no products in it. The
  *                                   till then loads its catalog from IndexedDB.
  *  navigation to /app/orders        the same for a café's Orders board (wave 3, D20): its shell has
- *                                   no orders in it, only the "take orders offline" strip, which
- *                                   reads the menu and tables saved on the tablet. Saved only once
- *                                   the Orders screen asks for it (EKDUM_WARM_ORDERS).
+ *    and /app/orders/<order id>     no orders in it, only the "take orders offline" strip, which
+ *                                   reads the menu, tables and running orders saved on the tablet
+ *                                   (an order screen gets the same copy and finds its order there).
+ *                                   Saved only once the Orders screen asks for it (EKDUM_WARM_ORDERS).
  *  everything else                  not touched: /api/**, Server Action POSTs, auth pages, /i/**,
  *                                   every other page and all RSC data always go to the network.
  *
@@ -34,6 +35,13 @@ declare const self: ServiceWorkerGlobalScope;
 const POS_PATH = "/app/pos";
 const ORDERS_PATH = "/app/orders";
 const SHELL_PATHS = [POS_PATH, ORDERS_PATH];
+// An order screen (/app/orders/<id>) offline: the Orders copy, which reads that order from what the tablet saved.
+const ORDER_SCREEN = /^\/app\/orders\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/?$/i;
+/** Which saved copy answers a page address (null: none, the page always goes to the network). */
+function shellFor(pathname: string): string | null {
+  if (SHELL_PATHS.includes(pathname)) return pathname;
+  return ORDER_SCREEN.test(pathname) ? ORDERS_PATH : null;
+}
 // Must match POS_SHELL_HEADER in lib/offline/protocol.ts (the worker is bundled on its own, so it does not import app code).
 const SHELL_HEADER = "x-ekdum-shell";
 const SHELL_PREFIX = "ekdum-pos-shell-";
@@ -140,7 +148,8 @@ const shellNavigation: RouteHandlerCallback = async ({ request, url }) => {
   const network = fetch(request);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), NAVIGATION_TIMEOUT_MS);
+    // An order screen waits longer before the saved copy stands in (it is only a stand-in for that order).
+    timer = setTimeout(() => resolve(null), ORDER_SCREEN.test(url.pathname) ? 2 * NAVIGATION_TIMEOUT_MS : NAVIGATION_TIMEOUT_MS);
   });
   try {
     const response = await Promise.race([network, timeout]);
@@ -154,7 +163,7 @@ const shellNavigation: RouteHandlerCallback = async ({ request, url }) => {
   } finally {
     clearTimeout(timer);
   }
-  const shell = await cachedShell(SHELL_PATHS.includes(url.pathname) ? url.pathname : POS_PATH);
+  const shell = await cachedShell(shellFor(url.pathname) ?? POS_PATH);
   if (shell) return shell;
   // No shell saved on this device yet: all we can do is wait for the network.
   return network.catch(() => Response.error());
@@ -179,7 +188,7 @@ const authPage: RouteHandlerCallback = async ({ request }) => {
 };
 
 serwist.registerCapture(
-  ({ request, url, sameOrigin }) => sameOrigin && request.mode === "navigate" && SHELL_PATHS.includes(url.pathname),
+  ({ request, url, sameOrigin }) => sameOrigin && request.mode === "navigate" && shellFor(url.pathname) !== null,
   shellNavigation,
 );
 serwist.registerCapture(({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/_next/static/"), staticAsset);

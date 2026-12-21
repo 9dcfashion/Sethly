@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SaleInput } from "@/lib/validation/sales";
-import { billKotFor, billKotHtml, duplicateNote, kitchenLines, nextPrintNo, REPRINT_BANNER, withBillKot } from "./bill-kot";
+import { billKotFor, billKotHtml, duplicateNote, kitchenLines, nextPrintNo, payLaterPayment, REPRINT_BANNER, withBillKot } from "./bill-kot";
 
 const catalog = [
   { id: "wrap", kitchen: true },
@@ -88,5 +88,21 @@ describe("the kitchen's warning on a possible repeat", () => {
   });
   it("not marked: no warning", () => {
     expect(duplicateNote(first, [first, second])).toBeNull();
+  });
+});
+
+describe("Pay later at the café counter", () => {
+  const counter = { id: "c-pay-later", name: "Pay at the counter (walk-in)" };
+  it("a walk-in: the whole bill on the pay-at-the-counter customer", () => {
+    expect(payLaterPayment(410_00, null, counter)).toEqual({
+      payments: [{ mode: "credit", amountPaise: 410_00, reference: "" }],
+      customer: {
+        kind: "record",
+        record: { id: "c-pay-later", name: "Pay at the counter (walk-in)", phone: null, email: null, gstin: null, address: null, pincode: null, state_code: null, whatsapp_opt_in: false },
+      },
+    });
+  });
+  it("a regular already on the bill: on their own account", () => {
+    expect(payLaterPayment(410_00, "c-ravi", counter)).toEqual({ payments: [{ mode: "credit", amountPaise: 410_00, reference: "" }] });
   });
 });

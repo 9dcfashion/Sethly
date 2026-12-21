@@ -144,3 +144,34 @@ export function duplicateNote(ticket: DupTicket, board: readonly DupTicket[]): s
   const which = first ? `KOT ${first.kot_no}${first.bill_number ? ` (bill ${first.bill_number})` : ""}` : "another KOT";
   return `Same dishes as ${which}, punched on another tablet within 2 minutes. Same order twice? Check before cooking.`;
 }
+
+/** The business's "Pay at the counter (walk-in)" customer, as the till gets it (pay_later_customer). */
+export interface PayLaterCustomer {
+  id: string;
+  name: string;
+}
+
+/**
+ * "Pay later" on a café counter (D20: Aman's unpaid repeat of token 58): the whole
+ * bill as credit, on the guest's own account when one is on the bill, else on the
+ * business's pay-at-the-counter customer. Collected later with "Record payment" on
+ * the bill, or the bill is cancelled.
+ */
+export function payLaterPayment(
+  totalPaise: number,
+  cartCustomerId: string | null | undefined,
+  payLater: PayLaterCustomer,
+): {
+  payments: Array<{ mode: "credit"; amountPaise: number; reference: string }>;
+  customer?: { kind: "record"; record: { id: string; name: string; phone: null; email: null; gstin: null; address: null; pincode: null; state_code: null; whatsapp_opt_in: false } };
+} {
+  const payments = [{ mode: "credit" as const, amountPaise: totalPaise, reference: "" }];
+  if (cartCustomerId) return { payments };
+  return {
+    payments,
+    customer: {
+      kind: "record",
+      record: { id: payLater.id, name: payLater.name, phone: null, email: null, gstin: null, address: null, pincode: null, state_code: null, whatsapp_opt_in: false },
+    },
+  };
+}

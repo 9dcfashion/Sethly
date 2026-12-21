@@ -1,11 +1,42 @@
 import { formatQty } from "@/lib/money";
-import type { OfflineKot, OfflineKotDraft, OfflineKotLine } from "./types";
+import type { OfflineKot, OfflineKotDraft, OfflineKotLine, OfflineOrderRef, OfflineSnapshot } from "./types";
 
 /**
  * Offline café orders, the pure part: numbering, the payload sent when the
  * internet is back, retry timing, what still needs a look, and the KOT slip the
  * tablet prints with no network. No React, no IndexedDB (store.ts), unit tested.
  */
+
+/**
+ * The running orders to keep for an outage: the board's full list replaces the saved
+ * one; an order screen adds (or refreshes) its own order. At most 300.
+ */
+export function mergeOfflineOrders(
+  saved: readonly OfflineOrderRef[] | undefined,
+  next: { list: readonly OfflineOrderRef[]; replace: boolean } | null | undefined,
+): OfflineOrderRef[] {
+  if (!next) return [...(saved ?? [])];
+  if (next.replace) return next.list.slice(0, 300);
+  const ids = new Set(next.list.map((o) => o.orderId));
+  return [...next.list, ...(saved ?? []).filter((o) => !ids.has(o.orderId))].slice(0, 300);
+}
+
+/** The order an order screen opened offline is about: from the saved orders, else a table that had it. */
+export function findOfflineOrder(snapshot: Pick<OfflineSnapshot, "orders" | "tables"> | null | undefined, orderId: string): OfflineOrderRef | null {
+  if (!snapshot || !orderId) return null;
+  const saved = snapshot.orders?.find((o) => o.orderId === orderId);
+  if (saved) return saved;
+  const table = snapshot.tables.find((t) => t.orderId === orderId);
+  return table && table.orderNo
+    ? { orderId, orderNo: table.orderNo, orderType: "dine_in", tableId: table.id, tableName: table.name, customerName: null }
+    : null;
+}
+
+/** "/app/orders/<id>": the order an address is about, or null (the board, or anything else). */
+export function orderIdFromPath(pathname: string | null | undefined): string | null {
+  const m = /^\/app\/orders\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i.exec(pathname ?? "");
+  return m ? m[1].toLowerCase() : null;
+}
 
 /** "T1-3": the tablet's name and its own KOT count. */
 export function offlineLabel(deviceLabel: string, seq: number): string {
