@@ -6,7 +6,9 @@ import { loadOrderMenu, loadTables } from "@/lib/restaurant/queries";
 import type { OfflineTable } from "./offline/types";
 import type { OrderMenu } from "@/lib/restaurant/types";
 import {
+  billKotSchema,
   cafeRulesSchema,
+  writeOffDueSchema,
   cannotMakeSchema,
   handOverSchema,
   happyHourSchema,
@@ -96,6 +98,27 @@ export async function saveCafeRulesAction(input: unknown): Promise<ActionResult<
     revalidatePath("/app/menu/happy-hour");
     refreshOrders();
     return { changed: Number(result?.changed ?? 0) };
+  });
+}
+
+/** "Send dishes on bills to the kitchen screen" for one café outlet (wave 3, D20). */
+export async function setBillKotAction(input: unknown): Promise<ActionResult<null>> {
+  return runAction(billKotSchema, input, { perm: "settings.manage" }, async (data, ctx) => {
+    if (!ctx.outlets.some((o) => o.id === data.outlet_id)) throw new ActionError("You do not have access to that outlet");
+    rpc(await ctx.supabase.rpc("set_outlet_bill_kot", { p_outlet_id: data.outlet_id, p_on: data.on }));
+    revalidatePath("/app/settings/restaurant");
+    revalidatePath("/app/pos");
+    return null;
+  });
+}
+
+/** The owner or a manager writes off what is still due on a bill (D20: ₹220 that never came). Returns the amount. */
+export async function writeOffDueAction(input: unknown): Promise<ActionResult<{ written_off_paise: number }>> {
+  return runAction(writeOffDueSchema, input, { perm: "approvals.grant" }, async (data, ctx) => {
+    const paise = unwrap(await ctx.supabase.rpc("write_off_bill_due", { p_invoice_id: data.invoice_id, p_reason: data.reason })) as number | null;
+    revalidatePath("/app/sales");
+    revalidatePath(`/app/sales/${data.invoice_id}`);
+    return { written_off_paise: Number(paise ?? 0) };
   });
 }
 

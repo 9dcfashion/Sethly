@@ -4,7 +4,7 @@ import { PackageSearch, Settings, Store } from "lucide-react";
 import { navModeOf } from "@/components/app/nav";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
-import { requirePage } from "@/lib/auth/context";
+import { requirePage, type AppContext } from "@/lib/auth/context";
 import { loadClearanceRules } from "@/lib/clearance/server";
 import { buildPosContext } from "@/lib/pos/cart";
 import { loadPosCatalog } from "@/lib/pos/load";
@@ -15,6 +15,14 @@ import { loadLiveOffers, loadScaleSettings } from "@/lib/retail/queries";
 import type { SellerSnapshot } from "@/lib/offline/receipt";
 import type { CatalogProduct, PosSettings, QuickItem } from "@/lib/pos/types";
 import { PosClient } from "./pos-client";
+
+/** The business's "Pay at the counter (walk-in)" customer (only where the outlet sends bills to the kitchen). Never stops billing. */
+async function loadPayLater(ctx: AppContext, outletId: string): Promise<{ id: string; name: string } | null> {
+  const { data, error } = await ctx.supabase.rpc("pay_later_customer", { p_outlet_id: outletId });
+  if (error || !data || typeof data !== "object") return null;
+  const r = data as { id?: unknown; name?: unknown };
+  return typeof r.id === "string" && typeof r.name === "string" ? { id: r.id, name: r.name } : null;
+}
 
 export default async function PosPage() {
   const ctx = await requirePage("sales.create");
@@ -157,6 +165,10 @@ export default async function PosPage() {
     ...(outlet.has_rooms ? { roomsOutletId: outlet.id } : {}),
   };
 
+  // Café counter (D20): dishes on bills go to the kitchen, and "Pay later" saves a bill unpaid (Settings → Restaurant and café).
+  const billKot = outlet.kind === "restaurant" && outlet.bill_kot === true;
+  const payLater = billKot ? await loadPayLater(ctx, outlet.id) : null;
+
   const b = ctx.business;
   // What the thermal slip prints about the seller, so an offline bill can be printed with no server.
   const seller: SellerSnapshot = {
@@ -216,6 +228,9 @@ export default async function PosPage() {
       toOrder={
         navModeOf(ctx.business.business_type, outlet.kind) === "both" && ctx.can("orders.take") ? { canSettle: ctx.can("sales.create") } : null
       }
+      // A café counter (D20), when the owner turned it on: dishes billed here reach the kitchen screen as a KOT, online or offline.
+      kitchen={billKot ? { sellsShelf: navModeOf(ctx.business.business_type, outlet.kind) === "both" } : null}
+      payLater={payLater}
     />
   );
 }

@@ -109,6 +109,8 @@ export interface Outlet {
   restaurant_gst_rate?: number | string | null;
   /** The outlet has rooms: guest folios and "Charge to room" (lib/folio, 20261223030000). */
   has_rooms?: boolean;
+  /** Café counter: dishes on billing-screen bills go to the kitchen screen (20261223040000). */
+  bill_kot?: boolean;
 }
 
 export interface Role {

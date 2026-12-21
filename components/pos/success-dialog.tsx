@@ -11,6 +11,7 @@ import { formatINR } from "@/lib/money";
 import { billLink, billShareText, whatsappUrl } from "@/lib/pos/share";
 import type { PostedBill, PosServices, PosSettings } from "@/lib/pos/types";
 import { SalePhotoUploader } from "@/components/sales/sale-photo-uploader";
+import { BillKotButton } from "@/components/cafe/bill-kot-button";
 import { Kbd } from "./shortcut-legend";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -114,6 +115,9 @@ function SuccessBody({
         <Button type="button" variant="outline" className="h-11" onClick={print}>
           <Printer aria-hidden /> Print
         </Button>
+        {bill.kot ? (
+          <BillKotButton kot={bill.kot} billNumber={bill.invoiceNumber} outletName={settings.outletName} offline={bill.queued} className="h-11" />
+        ) : null}
         {online ? (
           <>
             <Button variant="outline" className="h-11" asChild>
@@ -306,6 +310,9 @@ function MobileSuccessBody({
           <Button type="button" variant="outline" className="h-14 text-lg" onClick={() => openPrint(bill, settings, printQueuedBill)}>
             <Printer className="size-5" aria-hidden /> Print
           </Button>
+          {bill.kot ? (
+            <BillKotButton kot={bill.kot} billNumber={bill.invoiceNumber} outletName={settings.outletName} offline={bill.queued} className="h-14 text-lg" />
+          ) : null}
 
           {online ? (
             <>

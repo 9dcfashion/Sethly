@@ -1,6 +1,6 @@
 "use client";
 
-import { AlarmClock, Ban, Check, CheckCheck, Eye, Flame, MessageSquareWarning, PackageCheck, Undo2 } from "lucide-react";
+import { AlarmClock, Ban, Check, CheckCheck, Copy, Eye, Flame, MessageSquareWarning, PackageCheck, Undo2 } from "lucide-react";
 import { VegMark } from "@/components/restaurant/veg-mark";
 import {
   bumpItemIds,
@@ -223,6 +223,11 @@ export function TicketCard({
               Offline {ticket.offline_label}
             </span>
           ) : null}
+          {ticket.bill_number && !ticket.offline_label ? (
+            <span className="rounded bg-slate-200 px-1.5 text-xs leading-5 font-bold text-navy" title="Sent from the billing screen with this bill">
+              Bill {ticket.bill_number}
+            </span>
+          ) : null}
           {ticket.table_name ? <span className="opacity-80">#{ticket.order_no}</span> : null}
           {tone === "late" ? <span className="font-black uppercase">Late</span> : null}
           <Badges ticket={ticket} />
@@ -233,6 +238,13 @@ export function TicketCard({
         <p className="flex items-center gap-1.5 border-b bg-red-600 px-3 py-2 text-lg leading-snug font-black text-white uppercase">
           <Ban className="size-5 shrink-0" aria-hidden />
           Order cancelled: stop
+        </p>
+      ) : null}
+
+      {ticket.duplicate_note ? (
+        <p role="alert" className="flex items-start gap-1.5 border-b bg-red-100 px-3 py-2 text-base leading-snug font-bold text-red-900">
+          <Copy className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {ticket.duplicate_note}
         </p>
       ) : null}
 

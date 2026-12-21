@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { BookingsStrip } from "@/components/advances/bookings-strip";
 import { AppOrderButtons } from "@/components/channels/app-order-buttons";
 import { OrdersBoard } from "@/components/orders/orders-board";
@@ -10,8 +11,10 @@ import { orderTitle } from "@/lib/restaurant/labels";
 import { HandOverMine } from "@/components/cafe/hand-over-mine";
 import { KitchenIssues, type KitchenIssueView } from "@/components/cafe/kitchen-issues";
 import { CafeOfflineBar } from "@/components/cafe/offline/cafe-offline-bar";
+import { OrdersOfflineShell } from "@/components/cafe/offline/orders-offline-shell";
+import { POS_SHELL_HEADER } from "@/lib/offline/protocol";
 import { loadKitchenIssues } from "@/lib/cafe/queries";
-import type { OfflineTable } from "@/lib/cafe/offline/types";
+import type { OfflineOrderRef, OfflineTable } from "@/lib/cafe/offline/types";
 
 /** Running orders at the outlet this person looks after (their tables, for "Hand over my tables"). */
 async function countMyTables(ctx: AppContext, outletId: string): Promise<number> {
@@ -58,6 +61,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const outlet = ctx.outlet;
   if (!outlet || outlet.kind !== "restaurant") return null;
 
+  // The copy the tablet keeps for an outage (the service worker asks with a header, app/sw.ts): no orders in it,
+  // only the "take orders offline" strip, which reads the menu and tables saved on the tablet.
+  if ((await headers()).get(POS_SHELL_HEADER) === "1") {
+    return <OrdersOfflineShell businessId={ctx.business.id} outletId={outlet.id} outletName={outlet.name} takenBy={ctx.profile.full_name || null} />;
+  }
+
   const [orders, floor, guestUnsent, bookings, apps, brands, kitchenIssues, myTables] = await Promise.all([
     loadActiveOrders(ctx, outlet.id),
     loadTables(ctx, outlet.id),
@@ -100,6 +109,18 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       orderNo: t.order?.order_no ?? null,
     }));
 
+  // Running orders, saved on the tablet so an order screen opens with no internet too (D20).
+  const offlineOrders: OfflineOrderRef[] = orders
+    .filter((o) => o.status === "open" || o.status === "billed")
+    .map((o) => ({
+      orderId: o.id,
+      orderNo: o.order_no,
+      orderType: o.order_type === "dine_in" ? "dine_in" : "takeaway",
+      tableId: o.table_id,
+      tableName: o.table_name,
+      customerName: o.customer_name,
+    }));
+
   return (
     <OrdersBoard
       outlet={{
@@ -128,6 +149,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             outletId={outlet.id}
             outletName={outlet.name}
             tables={offlineTables}
+            orders={offlineOrders}
             takenBy={ctx.profile.full_name || null}
           />
         </div>

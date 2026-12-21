@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { loadOfflineSnapshotAction, syncOfflineKotAction } from "@/lib/cafe/actions";
-import { dueKots, isFinalError, needsLook, prunable, retryDelayMs, syncPayload } from "@/lib/cafe/offline/queue";
+import { dueKots, isFinalError, mergeOfflineOrders, needsLook, prunable, retryDelayMs, syncPayload } from "@/lib/cafe/offline/queue";
 import { getCafeOfflineStore, type CafeOfflineStore } from "@/lib/cafe/offline/store";
-import type { OfflineKot, OfflineKotDraft, OfflineSnapshot, OfflineTable } from "@/lib/cafe/offline/types";
+import type { OfflineKot, OfflineKotDraft, OfflineOrderRef, OfflineSnapshot, OfflineTable } from "@/lib/cafe/offline/types";
 import type { OrderMenu } from "@/lib/restaurant/types";
 
 /** A saved menu older than this is read again while online. */
@@ -99,14 +99,20 @@ export function useCafeOffline({ businessId, outletId, online }: { businessId: s
     return () => clearInterval(timer);
   }, [online, waiting, syncNow]);
 
-  /** Save the menu and tables for the next outage (the board reads them again every 10 minutes). */
+  /** Save the menu, tables and running orders for the next outage (the board reads them again every 10 minutes). */
   const keepSnapshot = useCallback(
-    async (menu: OrderMenu | null, tables: OfflineTable[] | null) => {
+    async (menu: OrderMenu | null, tables: OfflineTable[] | null, orders?: { list: OfflineOrderRef[]; replace: boolean } | null) => {
       if (!store) return;
       const current = (await store.loadSnapshot(outletId)) ?? null;
       const next: OfflineSnapshot | null =
         menu || current
-          ? { outletId, savedAt: menu ? Date.now() : (current?.savedAt ?? Date.now()), menu: menu ?? current!.menu, tables: tables ?? current?.tables ?? [] }
+          ? {
+              outletId,
+              savedAt: menu ? Date.now() : (current?.savedAt ?? Date.now()),
+              menu: menu ?? current!.menu,
+              tables: tables ?? current?.tables ?? [],
+              orders: mergeOfflineOrders(current?.orders, orders),
+            }
           : null;
       if (!next) return;
       await store.saveSnapshot(next);

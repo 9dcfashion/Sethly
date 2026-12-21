@@ -11,7 +11,7 @@ import { SalePhotos } from "@/components/sales/sale-photos";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requirePage } from "@/lib/auth/context";
+import { requirePage, type AppContext } from "@/lib/auth/context";
 import { formatDate, formatDateTime, istDateString } from "@/lib/dates";
 import { DOCUMENT_TITLES, displayHsn, formatMobile, formatRate, stateLabel, stateTaxName, summariseByRate } from "@/lib/gst";
 import { mrpSavingsPaise } from "@/lib/invoices/savings";
@@ -21,10 +21,18 @@ import { invoiceCoupon } from "@/lib/coupons/rules";
 import type { CreditNote, Outlet, SalesInvoice, SalesInvoiceItem, SalesPayment } from "@/lib/types/db";
 import { SOURCE_LABELS, PAYMENT_MODE_LABELS } from "../labels";
 import { InvoiceActions } from "./invoice-actions";
+import { WriteOffDue } from "@/components/cafe/write-off-due";
 import { RefundByApp } from "@/components/channels/refund-by-app";
 import { loadChannelRefunds } from "@/lib/channels/queries";
 
 export const metadata = { title: "Bill" };
+
+/** Money due on a walk-in bill or a "Pay at the counter" bill (not a customer's khata, which is settled there). */
+async function walkInDue(ctx: AppContext, customerId: string | null): Promise<boolean> {
+  if (!customerId) return true;
+  const { data } = await ctx.supabase.from("customers").select("pay_later").eq("id", customerId).maybeSingle();
+  return (data as { pay_later?: boolean } | null)?.pay_later === true;
+}
 
 type CreditNoteRow = Pick<CreditNote, "id" | "credit_note_number" | "credit_note_date" | "total_paise" | "reason">;
 
@@ -217,6 +225,12 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
             food={!!invoice.tax_by_operator}
             refunds={await loadChannelRefunds(ctx, { invoiceId: invoice.id })}
           />
+        ) : null}
+        {!cancelled && invoice.amount_due_paise > 0 && ctx.can("approvals.grant") && (await walkInDue(ctx, invoice.customer_id)) ? (
+          // Money due that is not coming (UPI never received, unpaid at pickup): the owner or a manager writes it off (D20).
+          <div className="mt-2">
+            <WriteOffDue invoiceId={invoice.id} amountDuePaise={invoice.amount_due_paise} />
+          </div>
         ) : null}
         {!cancelled && invoice.amount_due_paise > 0 && invoice.customer_id && ctx.can("customers.view") ? (
           <p className="mt-2 text-sm text-muted-foreground">

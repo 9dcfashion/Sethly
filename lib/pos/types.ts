@@ -12,6 +12,7 @@ import type { GstSlab, OfferApplication, OfferHint, PackUnit, RetailPosData, Sla
 import type { TradePaymentDetails } from "@/lib/trade/sale-schema";
 import type { PosTrade } from "@/lib/trade/pos";
 import type { LineBatch, PosBatch } from "@/lib/batches/till";
+import type { BillKot } from "@/lib/cafe/bill-kot";
 
 /** Everything billing needs to know about a product, online or offline. */
 export interface CatalogProduct {
@@ -58,6 +59,8 @@ export interface CatalogProduct {
   track_serials?: boolean;
   /** A kit / hamper made of other products; `stock` is then how many the components make. */
   is_kit?: boolean;
+  /** A menu dish (products.is_menu_item): a café's bill sends it to the kitchen (lib/cafe/bill-kot). Optional like the fields above. */
+  kitchen?: boolean;
   /** Batches with stock at this outlet, for the pharmacy till (lib/batches/till). Optional like the fields above. */
   batches?: PosBatch[];
   /** Schedule H medicine: the till asks for the prescription. */
@@ -379,4 +382,6 @@ export interface PostedBill {
   /** The customer's mobile on the bill (as typed or saved), for "Send on WhatsApp". Empty when none. */
   customerPhone: string;
   changePaise: number;
+  /** A café's bill with dishes: what its KOT slip prints (lib/cafe/bill-kot). */
+  kot?: BillKot;
 }

@@ -15,6 +15,16 @@ export interface OfflineTable {
   orderNo: number | null;
 }
 
+/** A running order as the board or its order screen last saw it (wave 3: the order screen opens offline). */
+export interface OfflineOrderRef {
+  orderId: string;
+  orderNo: number;
+  orderType: "dine_in" | "takeaway";
+  tableId: string | null;
+  tableName: string | null;
+  customerName: string | null;
+}
+
 /** The menu and the tables of one outlet, saved while online. */
 export interface OfflineSnapshot {
   outletId: string;
@@ -22,6 +32,8 @@ export interface OfflineSnapshot {
   savedAt: number;
   menu: OrderMenu;
   tables: OfflineTable[];
+  /** Running orders (optional: snapshots saved before wave 3 have none). */
+  orders?: OfflineOrderRef[];
 }
 
 export interface OfflineKotLine {

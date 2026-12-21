@@ -28,7 +28,19 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
       </>
     );
   }
-  const [items, today] = await Promise.all([loadProductionItems(ctx, outlet.id), loadTodayProduction(ctx, outlet.id)]);
+  const [loaded, today] = await Promise.all([loadProductionItems(ctx, outlet.id), loadTodayProduction(ctx, outlet.id)]);
+  // From "Needs attention" (stock below zero, D20): that item first, ready to type what was made.
+  const start = param(sp, "product");
+  let items = loaded;
+  if (/^[0-9a-f-]{36}$/i.test(start)) {
+    const found = loaded.find((i) => i.id === start);
+    if (found) items = [found, ...loaded.filter((i) => i.id !== start)];
+    else {
+      const { data } = await ctx.supabase.from("products").select("id, name, unit_code").eq("business_id", ctx.business.id).eq("id", start).maybeSingle();
+      const p = data as { id: string; name: string; unit_code: string } | null;
+      if (p) items = [{ id: p.id, name: p.name, unitCode: p.unit_code, recipe: [], madeBefore: false }, ...loaded];
+    }
+  }
 
   return (
     <>
@@ -52,7 +64,7 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
           </>
         }
       />
-      <ProductionForm key={outlet.id} outletId={outlet.id} items={items} />
+      <ProductionForm key={outlet.id} outletId={outlet.id} items={items} focusId={/^[0-9a-f-]{36}$/i.test(start) ? start : null} />
 
       {today.length > 0 ? (
         <section className="mt-6" aria-labelledby="today-heading">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { CloudOff, Printer } from "lucide-react";
 import { ThermalReceipt, thermalCss } from "@/components/invoice/thermal-receipt";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { qrDataUrl } from "@/lib/invoices/qr";
 import { getOfflineRepo } from "@/lib/offline/db";
+import { afterPrint, nextReprintNo } from "@/lib/offline/prints";
 import type { QueueRow } from "@/lib/offline/types";
 
 const PRINT_ROOT = "ekdum-print-root";
@@ -28,7 +29,18 @@ const noSubscribe = () => () => undefined;
  * in the browser: same component and view model as the server's print page, no
  * network involved. Works for a bill that has not reached the server yet.
  */
-export function OfflineReceiptDialog({ row, autoPrint = false, onClose }: { row: QueueRow | null; autoPrint?: boolean; onClose: () => void }) {
+export function OfflineReceiptDialog({
+  row,
+  autoPrint = false,
+  onClose,
+  businessId,
+}: {
+  row: QueueRow | null;
+  autoPrint?: boolean;
+  onClose: () => void;
+  /** Where the bill is kept, so each print is counted (reprints say DUPLICATE). */
+  businessId?: string;
+}) {
   return (
     <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[92dvh] gap-3 overflow-y-auto sm:max-w-md">
@@ -38,14 +50,24 @@ export function OfflineReceiptDialog({ row, autoPrint = false, onClose }: { row:
             {row?.status === "synced" ? "Printed from the copy saved on this device." : "Saved on this device. Printed without the internet."}
           </DialogDescription>
         </DialogHeader>
-        {row ? <ReceiptBody key={`${row.clientUuid}:${row.number}`} row={row} autoPrint={autoPrint} onClose={onClose} /> : null}
+        {row ? <ReceiptBody key={`${row.clientUuid}:${row.number}`} row={row} autoPrint={autoPrint} onClose={onClose} businessId={businessId} /> : null}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ReceiptBody({ row, autoPrint, onClose }: { row: QueueRow; autoPrint: boolean; onClose: () => void }) {
+function ReceiptBody({ row, autoPrint, onClose, businessId }: { row: QueueRow; autoPrint: boolean; onClose: () => void; businessId?: string }) {
   const view = row.receipt;
+  // Wave 3 (D20): prints of this bill on this device; every print after the first says DUPLICATE.
+  const [counted, setCounted] = useState<Pick<QueueRow, "prints" | "status" | "input">>(row);
+  const reprintNo = nextReprintNo(counted);
+  function printSlip() {
+    window.print();
+    const patch = afterPrint(counted);
+    setCounted((c) => ({ ...c, ...patch }));
+    if (businessId) void getOfflineRepo(businessId)?.patchQueueRows([{ clientUuid: row.clientUuid, patch }]).catch(() => undefined);
+  }
+  const printFirst = useEffectEvent(() => printSlip());
   const paper = row.printFormat === "thermal_58" ? 58 : 80;
   // Like the server's print page: the pay-by-UPI code is printed when money is still owed, or on request.
   const [wantQr, setWantQr] = useState(!!view.upi?.due);
@@ -73,11 +95,11 @@ function ReceiptBody({ row, autoPrint, onClose }: { row: QueueRow; autoPrint: bo
     if (!autoPrint || !ready || printed.current) return;
     printed.current = true;
     // Let the QR image paint before the print dialog freezes the page.
-    const timer = window.setTimeout(() => window.print(), 250);
+    const timer = window.setTimeout(() => printFirst(), 250);
     return () => window.clearTimeout(timer);
   }, [autoPrint, ready]);
 
-  const slip = <ThermalReceipt view={view} logoSrc={null} upiQr={upiQr} cashier={row.cashier} />;
+  const slip = <ThermalReceipt view={view} logoSrc={null} upiQr={upiQr} cashier={row.cashier} reprintNo={reprintNo} />;
 
   return (
     <>
@@ -105,7 +127,7 @@ function ReceiptBody({ row, autoPrint, onClose }: { row: QueueRow; autoPrint: bo
         <Button type="button" variant="outline" onClick={onClose}>
           Close
         </Button>
-        <Button type="button" autoFocus disabled={!ready} onClick={() => window.print()}>
+        <Button type="button" autoFocus disabled={!ready} onClick={printSlip}>
           <Printer aria-hidden /> Print
         </Button>
       </DialogFooter>
@@ -141,5 +163,5 @@ export function QueuedReceipt({
   }, [businessId, clientUuid]);
 
   const row = clientUuid && loaded?.clientUuid === clientUuid ? loaded : null;
-  return <OfflineReceiptDialog row={row} autoPrint={autoPrint} onClose={onClose} />;
+  return <OfflineReceiptDialog row={row} autoPrint={autoPrint} onClose={onClose} businessId={businessId} />;
 }

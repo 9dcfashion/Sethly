@@ -7,8 +7,8 @@ import { OfflineBanner } from "@/components/orders/offline-banner";
 import { useOnline } from "@/components/orders/use-live";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { kotWhere } from "@/lib/cafe/offline/queue";
-import type { OfflineKot, OfflineTable } from "@/lib/cafe/offline/types";
+import { findOfflineOrder, kotWhere } from "@/lib/cafe/offline/queue";
+import type { OfflineKot, OfflineOrderRef, OfflineTable } from "@/lib/cafe/offline/types";
 import { formatPrice } from "@/lib/orders/picker";
 import type { OrderMenu } from "@/lib/restaurant/types";
 import { OfflineOrderSheet, type OfflineTarget } from "./offline-order-sheet";
@@ -29,6 +29,9 @@ export function CafeOfflineBar({
   menu,
   target,
   takenBy,
+  assumeOffline = false,
+  orders,
+  targetOrderId = null,
 }: {
   businessId: string;
   outletId: string;
@@ -40,6 +43,12 @@ export function CafeOfflineBar({
   /** On an order screen: offline dishes go to this order. */
   target?: OfflineTarget | null;
   takenBy?: string | null;
+  /** The saved offline copy of the Orders screen is showing (the server did not answer): offer offline orders even if the browser says online. */
+  assumeOffline?: boolean;
+  /** The board's running orders (saved for the next outage, so an order screen opens offline). */
+  orders?: OfflineOrderRef[];
+  /** The saved copy of an order screen: dishes go to this order when the tablet knows it. */
+  targetOrderId?: string | null;
 }) {
   const online = useOnline();
   const off = useCafeOffline({ businessId, outletId, online });
@@ -47,17 +56,22 @@ export function CafeOfflineBar({
   const [renaming, setRenaming] = useState<string | null>(null);
   const { keepSnapshot, refreshSnapshot, available } = off;
 
-  // Keep the menu and tables this tablet needs for the next outage.
+  // Keep the menu, tables and running orders this tablet needs for the next outage.
+  // (A text key, so a parent that rebuilds the same order on every render does not save it again.)
+  const ownKey = target ? JSON.stringify({ list: [target], replace: false }) : orders ? JSON.stringify({ list: orders, replace: true }) : "";
   useEffect(() => {
     if (!available || !online) return;
-    if (menu) void keepSnapshot(menu, tables ?? null);
-    else if (tables) void keepSnapshot(null, tables).then(refreshSnapshot);
+    const own = ownKey ? (JSON.parse(ownKey) as { list: OfflineOrderRef[]; replace: boolean }) : null;
+    if (menu) void keepSnapshot(menu, tables ?? null, own);
+    else if (tables) void keepSnapshot(null, tables, own).then(refreshSnapshot);
     else void refreshSnapshot();
-  }, [available, online, menu, tables, keepSnapshot, refreshSnapshot]);
+  }, [available, online, menu, tables, ownKey, keepSnapshot, refreshSnapshot]);
+  // The saved copy of an order screen: the order as this tablet last saw it.
+  const resolvedTarget: OfflineTarget | null = target ?? (targetOrderId ? findOfflineOrder(off.snapshot, targetOrderId) : null);
 
   // No IndexedDB here (or still opening it): the plain offline notice.
   if (!available) return online ? null : <OfflineBanner online={false} />;
-  const showOffline = !online;
+  const showOffline = !online || assumeOffline;
   if (!showOffline && off.waitingCount === 0 && off.attention.length === 0) return null;
 
   return (
@@ -66,12 +80,12 @@ export function CafeOfflineBar({
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-900">
           <WifiOff className="size-4 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1">
-            <span className="font-semibold">No internet.</span> Keep taking orders: the KOT prints here as{" "}
+            <span className="font-semibold">{online ? "The orders board did not load." : "No internet."}</span> Keep taking orders: the KOT prints here as{" "}
             <strong>{off.deviceLabel ?? "this tablet"}-…</strong> and reaches the kitchen screen when you are back online.
             {off.waitingCount > 0 ? ` ${off.waitingCount} ${off.waitingCount === 1 ? "KOT is" : "KOTs are"} waiting on this tablet.` : ""}
           </p>
           <Button size="sm" className="h-10" onClick={() => setOpen(true)}>
-            {target ? "Add dishes offline" : "New order offline"}
+            {resolvedTarget ? `Add dishes to #${resolvedTarget.orderNo} offline` : "New order offline"}
           </Button>
           {renaming === null ? (
             <Button size="sm" variant="ghost" className="h-10" aria-label="Rename this tablet" onClick={() => setRenaming(off.deviceLabel ?? "")}>
@@ -131,7 +145,7 @@ export function CafeOfflineBar({
         onClose={() => setOpen(false)}
         menu={off.snapshot?.menu ?? menu ?? null}
         tables={tables ?? off.snapshot?.tables ?? []}
-        target={target ?? null}
+        target={resolvedTarget}
         outletName={outletName}
         takenBy={takenBy ?? null}
         onSend={off.add}

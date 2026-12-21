@@ -49,6 +49,12 @@ export const handOverSchema = z
 
 export const outletSchema = z.object({ outlet_id: uuid });
 
+/** Settings → Restaurant and café: dishes on billing-screen bills go to the kitchen screen (wave 3). */
+export const billKotSchema = z.object({ outlet_id: uuid, on: z.boolean() });
+
+/** Write off money still due on a bill (UPI never received, a guest who never paid at pickup). */
+export const writeOffDueSchema = z.object({ invoice_id: uuid, reason: z.string().trim().min(3, "Give a reason").max(200) });
+
 export const cannotMakeSchema = z.object({
   item_ids: z.array(uuid).min(1).max(20),
   /** Part of one line ("1 of 3"); null = the whole dish. */

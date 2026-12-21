@@ -469,4 +469,9 @@ export interface KitchenTicket {
   channel_label?: string | null;
   /** Taken on a tablet with no internet: its own KOT number ("T1-3"), printed there. */
   offline_label?: string | null;
+  /** Sent from the billing screen: the bill's number (wave 3, D20). */
+  bill_number?: string | null;
+  /** Another tablet sent the same dishes within 2 minutes: that KOT's id, and the kitchen's warning. */
+  duplicate_of?: string | null;
+  duplicate_note?: string | null;
 }

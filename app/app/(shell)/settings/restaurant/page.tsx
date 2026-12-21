@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Store } from "lucide-react";
 import { OutletGstSettings, type OutletGstRow } from "@/components/gst/outlet-gst-settings";
 import { OutletRoomsSettings } from "@/components/folio/turn-on-rooms";
+import { BillKotSettings, type BillKotOutlet } from "@/components/cafe/bill-kot-settings";
 import { RestaurantSettingsCard, type RestaurantOutletSettings } from "@/components/settings/restaurant-settings-form";
 import { InfoBox, SettingsSection } from "@/components/settings/section";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -12,12 +13,13 @@ export const metadata = { title: "Restaurant settings" };
 
 const COLUMNS =
   "id, name, city, kind, service_mode, fssai_number, service_charge_percent, kot_print_enabled, kds_alert_minutes, " +
-  "public_slug, menu_public, qr_ordering, online_ordering, google_review_url, restaurant_gst_rate, has_rooms";
+  "public_slug, menu_public, qr_ordering, online_ordering, google_review_url, restaurant_gst_rate, has_rooms, bill_kot";
 
 type Row = Omit<RestaurantOutletSettings, "service_charge_percent" | "kds_alert_minutes" | "kind"> & {
   kind: string;
   restaurant_gst_rate?: number | string | null;
   has_rooms?: boolean;
+  bill_kot?: boolean | null;
   service_charge_percent: number | string;
   kds_alert_minutes: number | string;
 };
@@ -39,6 +41,8 @@ export default async function RestaurantSettingsPage() {
   const gstRows: OutletGstRow[] = rows
     .filter((o) => o.kind === "restaurant")
     .map((o) => ({ id: o.id, name: o.name, rate: Number(o.restaurant_gst_rate) === 18 ? 18 : Number(o.restaurant_gst_rate) === 5 ? 5 : null }));
+  // Counter café (D20): dishes on billing-screen bills go to the kitchen screen, per outlet.
+  const billKotRows: BillKotOutlet[] = rows.filter((o) => o.kind === "restaurant").map((o) => ({ id: o.id, name: o.name, on: o.bill_kot === true }));
   const outlets: RestaurantOutletSettings[] = rows.map((o) => ({
     ...o,
     kind: o.kind === "restaurant" ? "restaurant" : "shop",
@@ -81,6 +85,7 @@ export default async function RestaurantSettingsPage() {
           ))}
           {gstRows.length > 0 ? <OutletGstSettings outlets={gstRows} /> : null}
           <OutletRoomsSettings outlets={rows.map((o) => ({ id: o.id, name: o.name, hasRooms: !!o.has_rooms }))} />
+          {billKotRows.length > 0 ? <BillKotSettings outlets={billKotRows} /> : null}
         </div>
       )}
       <InfoBox className="mt-5" title="Good to know">

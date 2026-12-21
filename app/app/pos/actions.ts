@@ -6,6 +6,7 @@ import { z } from "zod";
 import { runAction, unwrap, ActionError, type ActionResult } from "@/lib/actions";
 import { loadContext, type AppContext } from "@/lib/auth/context";
 import { normalisePrefix, validateGstin, validateSeriesPrefix } from "@/lib/gst";
+import { maxSequenceForPrefix } from "@/lib/gst/numbering";
 import { ilikeTerm } from "@/lib/list";
 import { linkedPayersByDigits } from "@/lib/khata/queries";
 import { processDueNotifications } from "@/lib/notifications/process";
@@ -236,15 +237,23 @@ const registerDeviceSchema = z.object({
     }),
   /** SHA-256 (hex) of the secret that stays on the device. The secret itself is never sent here. */
   key_hash: z.string().regex(/^[0-9a-f]{64}$/, "Invalid device key"),
+  /** The tablet carries on an old bill book (D20: K1-0450 used, so K1-0451 next): its first number. */
+  first_number: z.coerce.number().int("Enter a whole number").min(1, "The first bill number is at least 1").max(9_999_999, "That number is too big").optional(),
 });
 
 /**
  * Register the calling browser as a POS device with its own number series.
  * The RPC checks settings.manage again and writes the audit entry.
  */
-export async function registerPosDeviceAction(input: unknown): Promise<ActionResult<{ deviceId: string; businessId: string; prefix: string; name: string }>> {
+export async function registerPosDeviceAction(
+  input: unknown,
+): Promise<ActionResult<{ deviceId: string; businessId: string; prefix: string; name: string; firstNumber: number }>> {
   return runAction(registerDeviceSchema, input, { perm: "settings.manage" }, async (data, ctx) => {
     if (!ctx.outlets.some((o) => o.id === data.outlet_id)) throw new ActionError("You do not have access to this outlet");
+    const first = data.first_number ?? 1;
+    if (first > maxSequenceForPrefix(data.prefix)) {
+      throw new ActionError(`With the prefix ${data.prefix} bill numbers can go up to ${maxSequenceForPrefix(data.prefix)}. Use a shorter prefix.`);
+    }
     const deviceId = unwrap(
       await ctx.supabase.rpc("register_pos_device", {
         p_outlet_id: data.outlet_id,
@@ -254,8 +263,22 @@ export async function registerPosDeviceAction(input: unknown): Promise<ActionRes
       }),
     ) as string | null;
     if (!deviceId) throw new ActionError("Could not register this device");
+    // Its new series (nothing issued yet) starts where the old bill book stopped.
+    let firstNumber = 1;
+    if (first > 1) {
+      const moved = await ctx.supabase
+        .from("invoice_series")
+        .update({ next_number: first })
+        .eq("business_id", ctx.business.id)
+        .eq("pos_device_id", deviceId)
+        .eq("document_type", "invoice")
+        .eq("next_number", 1)
+        .select("id");
+      if (!moved.error && (moved.data ?? []).length > 0) firstNumber = first;
+      else console.error("[pos] device series start not set", moved.error?.message);
+    }
     revalidatePath("/app/settings/devices");
-    return { deviceId, businessId: ctx.business.id, prefix: data.prefix, name: data.name };
+    return { deviceId, businessId: ctx.business.id, prefix: data.prefix, name: data.name, firstNumber };
   });
 }
 
