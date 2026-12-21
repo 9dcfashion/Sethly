@@ -73,9 +73,13 @@ export async function submitSale(deps: SaleDeps, input: SaleInput): Promise<Subm
     // When the bill was made and when this tablet last reached the server: the server refuses a
     // back-dated bill (a clock set back) without the manager's OK (lib/controls, wave 2).
     const lastSync = await repo.getMeta<number>(META_LAST_SYNC).catch(() => undefined);
+    // Wave 3: who made the bill and on which device. The server goes by these (not by whoever is
+    // signed in when it syncs) to decide if a late bill is the signer's own (20261223050100).
     const offlineFacts = {
       made_at: at.toISOString(),
       ...(typeof lastSync === "number" && Number.isFinite(lastSync) ? { last_sync_at: new Date(lastSync).toISOString() } : {}),
+      ...(deps.seller.userId ? { billed_by: deps.seller.userId } : {}),
+      device_id: device.deviceId,
     };
     let saved: { row: QueueRow; created: boolean };
     try {

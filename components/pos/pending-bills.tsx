@@ -19,7 +19,7 @@ import { compareNumbers, peekNumber } from "@/lib/offline/numbering";
 import { getOfflineRepo } from "@/lib/offline/db";
 import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { istDateString } from "@/lib/dates";
-import { approveBackdatedBill, discardBill, reissueBill, retryBill } from "@/lib/offline/queue";
+import { approveBackdatedBill, billedByOf, discardBill, isOwnBill, reissueBill, retryBill } from "@/lib/offline/queue";
 import type { DeviceRecord, QueueRow, QueueStatus } from "@/lib/offline/types";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,9 @@ const STATUS: Record<QueueStatus, { label: string; className: string }> = {
 
 const SYNCED_SHOWN = 15;
 
+/** "Vicky's" for a bill someone else made on this device. */
+const whose = (row: QueueRow) => (row.cashier ? `${row.cashier}'s` : "their");
+
 type Ask = { kind: "discard" | "reissue"; row: QueueRow } | null;
 
 /** The list inside "Pending and conflicts": every bill kept on this device, with what can be done about it. */
@@ -44,6 +47,7 @@ export function PendingBills({
   device,
   canDiscard,
   canAcceptOwn = false,
+  userId = null,
   onChanged,
 }: {
   businessId: string;
@@ -54,6 +58,8 @@ export function PendingBills({
   canDiscard: boolean;
   /** Owner / manager (approvals + day close): accepts a back-dated bill without asking anyone. */
   canAcceptOwn?: boolean;
+  /** Who is signed in (wave 3): a bill someone else made says so, and is accepted for them with one tap. */
+  userId?: string | null;
   onChanged: () => void;
 }) {
   const [receipt, setReceipt] = useState<QueueRow | null>(null);
@@ -99,11 +105,17 @@ export function PendingBills({
   // their phone); a bill for a closed day is posted dated today instead.
   async function okBackdated(row: QueueRow) {
     const closed = row.lastCode === "backdated_closed";
+    const own = isOwnBill(row, userId);
     // An owner or manager at the till accepts their own bill: nobody else can approve it for them.
+    // Someone else's bill (wave 3): the same one tap, sent as "accepted by me" (the server checks it is me).
     if (canAcceptOwn) {
       const ok = await act(
-        () => approveBackdatedBill(repo(), row.clientUuid, null, closed ? { redateToday: istDateString() } : {}),
-        closed ? `Bill ${row.number} will be sent again, dated today` : `Bill ${row.number} will be sent again on its own date`,
+        () =>
+          approveBackdatedBill(repo(), row.clientUuid, null, {
+            ...(closed ? { redateToday: istDateString() } : {}),
+            ...(own ? {} : { acceptedBy: userId }),
+          }),
+        `${own ? "Bill" : `${row.cashier ? `${row.cashier}'s` : "Their"} bill`} ${row.number} will be sent again${closed ? ", dated today" : " on its own date"}`,
       );
       if (ok) onChanged();
       return;
@@ -115,9 +127,9 @@ export function PendingBills({
       documentRef: row.clientUuid,
       documentLabel: `Offline bill ${row.number}`,
       reason: row.lastError,
-      summary: closed
+      summary: `${closed
         ? `Offline bill ${row.number} (${formatINR(row.totalPaise)}) is dated ${row.input.invoice_date ?? "a closed day"}, which is closed. Post it dated today.`
-        : `Offline bill ${row.number} (${formatINR(row.totalPaise)}) is dated ${row.input.invoice_date ?? "an earlier day"}. Accept it on that date.`,
+        : `Offline bill ${row.number} (${formatINR(row.totalPaise)}) is dated ${row.input.invoice_date ?? "an earlier day"}. Accept it on that date.`}${row.cashier ? ` Billed offline by ${row.cashier}.` : ""}`,
     });
     if (!granted) return;
     const ok = await act(
@@ -183,6 +195,12 @@ export function PendingBills({
           </div>
         </div>
 
+        {row.cashier || billedByOf(row) ? (
+          <p className="text-xs text-muted-foreground">
+            Billed offline by {row.cashier ?? "someone else"}
+            {!isOwnBill(row, userId) ? " · not by you: it syncs on your login, but stays their bill" : ""}
+          </p>
+        ) : null}
         {row.reissuedFrom ? (
           <p className="text-xs text-muted-foreground">
             First printed as <span className="tabular">{row.reissuedFrom}</span>
@@ -222,10 +240,14 @@ export function PendingBills({
             <Button type="button" size="sm" disabled={busy} onClick={() => void okBackdated(row)}>
               {row.lastCode === "backdated_closed"
                 ? canAcceptOwn
-                  ? "Post dated today"
+                  ? isOwnBill(row, userId)
+                    ? "Post dated today"
+                    : `Accept ${whose(row)} bill, dated today`
                   : "Post dated today (manager)"
                 : canAcceptOwn
-                  ? "Accept on its date"
+                  ? isOwnBill(row, userId)
+                    ? "Accept on its date"
+                    : `Accept ${whose(row)} bill`
                   : "Ask manager to accept"}
             </Button>
           ) : null}

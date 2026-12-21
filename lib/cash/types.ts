@@ -113,7 +113,7 @@ export interface ExceptionsW2 {
   refused?: {
     count: number;
     by_person: Array<{ name: string | null; count: number }>;
-    list: Array<{ id: string; kind: string; action: string | null; by_name: string | null; document: string | null; created_at: string }>;
+    list: Array<{ id: string; kind: string; action: string | null; by_name: string | null; document: string | null; created_at: string; detail?: Record<string, unknown> | null }>;
   };
   flagged_approvals?: Array<{
     id: string;
@@ -131,6 +131,8 @@ export interface ExceptionsW2 {
     denied: number;
     backdated: number;
     after_close: number;
+    /** Wave 3: pre-orders cancelled after they went for making. */
+    orders_cancelled?: number;
     list: Array<{ id: string; kind: string; action: string | null; by_name: string | null; document: string | null; document_id: string | null; detail: Record<string, unknown>; created_at: string }>;
   };
 }

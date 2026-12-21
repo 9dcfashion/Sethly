@@ -4,19 +4,38 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BellRing, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import { approvalsHeartbeatAction } from "@/lib/controls/actions";
+import { approvalsHeartbeatAction, pendingRequestsAction } from "@/lib/controls/actions";
 import { deviceInfo } from "@/lib/controls/device";
+import { showAlert } from "@/lib/controls/notify";
+import { requestHeadline } from "@/lib/controls/types";
+import { formatINR } from "@/lib/money";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { cn } from "@/lib/utils";
 
 const BEAT_MS = 25_000;
+/** In a background tab: a slower check that does not mark this device as "in use" (borrowed-PIN check). */
+const HIDDEN_BEAT_MS = 60_000;
 
 /**
  * For people who approve: a shield in the top bar with the number of requests waiting
  * (cashiers asking "on their phone") and alerts (two refused attempts, a borrowed PIN).
  * Its ping also tells the database which device this person has the app open on, so a PIN
- * typed on a till while they are here is flagged. Polls only while the tab is visible.
+ * typed on a till while they are here is flagged. Wave 3 (D23): in a background tab it still
+ * checks every minute (without the "here" ping) and shows a phone / desktop notification with
+ * who asks for what, when the owner turned alerts on (Approvals).
  */
+/** The newest request in words, as a notification: "Vicky asks: 15% off · ₹273". */
+async function notifyNewest() {
+  const r = await pendingRequestsAction().catch(() => null);
+  const newest = r && r.ok ? r.data[0] : null;
+  if (!newest) return;
+  const headline = requestHeadline(newest, (p) => formatINR(p));
+  await showAlert(
+    `${newest.requestedByName ?? "A cashier"} asks for your approval`,
+    [headline, newest.summary ?? newest.documentLabel].filter(Boolean).join(" · ").slice(0, 180),
+  );
+}
+
 export function ApprovalsBell({ outletId }: { outletId: string | null }) {
   const router = useRouter();
   const [counts, setCounts] = useState<{ pending: number; alerts: number }>({ pending: 0, alerts: 0 });
@@ -28,15 +47,20 @@ export function ApprovalsBell({ outletId }: { outletId: string | null }) {
 
   useEffect(() => {
     let live = true;
+    let lastBeat = 0;
     const beat = async () => {
-      if (!live || document.visibilityState === "hidden") return;
-      const r = await approvalsHeartbeatAction({ ...deviceInfo(), outlet_id: outletId }).catch(() => null);
+      if (!live) return;
+      const hidden = document.visibilityState === "hidden";
+      if (hidden && Date.now() - lastBeat < HIDDEN_BEAT_MS) return;
+      lastBeat = Date.now();
+      const r = await approvalsHeartbeatAction(hidden ? { outlet_id: outletId } : { ...deviceInfo(), outlet_id: outletId }).catch(() => null);
       if (!live || !r || !r.ok) return;
       if (r.data.pending > lastPending.current) {
         toast("Someone is asking for your approval", {
           id: "approval-request",
           action: { label: "Open", onClick: () => routerRef.current.push("/app/approvals") },
         });
+        void notifyNewest();
       }
       lastPending.current = r.data.pending;
       setCounts(r.data);

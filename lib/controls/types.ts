@@ -174,16 +174,31 @@ export function eventLine(e: Pick<Attention["events"][number], "kind" | "action"
           ? `accepted with ${String(d.approved_by ?? "the manager")}'s OK`
           : d.accepted === "own_ok"
             ? `accepted on ${String(e.by_name ?? "the maker")}'s own OK (owner or manager)`
-            : d.closed_day
-            ? "dated a closed day (sent by an old till)"
-            : "accepted from an old till";
+            : d.accepted === "manager_ok"
+              ? `accepted by ${String(d.approved_by ?? "the manager")} on the till`
+              : d.closed_day
+                ? "dated a closed day (sent by an old till)"
+                : "accepted from an old till";
       const when = d.redated_from ? `, first dated ${formatDate(String(d.redated_from))}` : d.invoice_date ? ` dated ${formatDate(String(d.invoice_date))}` : "";
-      return `Offline bill ${doc}${when}: ${how}${flags.length ? ` (${flags.join("; ")})` : ""}`;
+      // Wave 3: who made it on the till and whose login synced it.
+      const who =
+        typeof d.billed_by_name === "string" && d.billed_by_name
+          ? `, billed offline by ${d.billed_by_name}${typeof d.synced_by_name === "string" && d.synced_by_name !== d.billed_by_name ? ` · synced by ${d.synced_by_name}` : ""}`
+          : "";
+      return `Offline bill ${doc}${when}${who}: ${how}${flags.length ? ` (${flags.join("; ")})` : ""}`;
     }
     case "after_close":
       return `Bill ${doc}${typeof d.total_paise === "number" ? ` ${inr(d.total_paise)}` : ""} made after ${d.closed_date ? formatDate(String(d.closed_date)) : "the day"} was closed: counted on ${d.business_date ? formatDate(String(d.business_date)) : "the next day"}`;
     case "alert":
-      return `${String(d.name ?? e.by_name ?? "Someone")} was refused ${String(d.count ?? 2)} times in 10 minutes (last: ${e.document_label ?? e.action ?? "an action"})`;
+      // Wave 3: who, what and when ("3:31 pm cancelling a bill (A/2627/00002), backed out; …").
+      return typeof d.summary === "string" && d.summary
+        ? `${String(d.name ?? e.by_name ?? "Someone")} was refused ${String(d.count ?? 2)} times in 10 minutes: ${d.summary}`
+        : `${String(d.name ?? e.by_name ?? "Someone")} was refused ${String(d.count ?? 2)} times in 10 minutes (last: ${e.document_label ?? e.action ?? "an action"})`;
+    case "order_cancelled":
+      // Wave 3 (D23 16:05): a pre-order cancelled after it went for making.
+      return `${doc} cancelled after it went for making${typeof d.items === "string" && d.items ? ` (${d.items})` : ""} by ${e.by_name ?? "someone"}${
+        d.approved_via === "own" ? "" : `, approved by ${String(d.approved_by ?? "a manager")}${d.approved_via === "remote" ? " from their phone" : ""}`
+      }`;
     case "pin_borrowed":
       return `${String(d.approver ?? "A manager")}'s PIN typed on ${String(d.typed_on ?? "a till")} for ${String(d.requested_by ?? e.by_name ?? "a cashier")} while ${String(d.approver ?? "they")} had the app open on ${String(d.approver_on ?? "another device")}`;
     default:
@@ -201,13 +216,23 @@ export const REFUSED_ACTION_WORDS: Record<string, string> = {
   reprint: "a reprint",
   payment_mode: "changing a payment mode",
   cash_pickup: "taking cash out",
-  return_override: "a return after the window",
+  return_override: "a return or refund",
   credit_limit: "khata over the limit",
   backdated_bill: "a back-dated bill",
   page: "opening a page their role cannot use",
   refund: "a refund",
   edit: "editing a paid bill",
+  delete: "deleting",
 };
+
+/** "tried a reprint without a manager (backed out)" — the why of a refused attempt (wave 3). */
+export function refusedLine(e: { kind: string; action: string | null; detail?: Record<string, unknown> | null }, who: string): string {
+  const what = REFUSED_ACTION_WORDS[e.action ?? ""] ?? e.action ?? "something";
+  if (e.kind === "pin_wrong") return `${who} typed a wrong PIN${e.detail?.approver ? ` for ${String(e.detail.approver)}` : ""}`;
+  if (e.kind === "denied") return `${String(e.detail?.by ?? "The owner")} said no to ${who} (${what})${e.detail?.note ? `: ${String(e.detail.note)}` : ""}`;
+  const why = e.detail?.why === "expired" ? " (no answer in 10 minutes)" : e.detail?.why === "backed_out" ? " (backed out)" : "";
+  return `${who} tried ${what} without a manager${why}`;
+}
 
 // ── Business day ─────────────────────────────────────────────────────────────
 

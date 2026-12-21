@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { ShieldCheck, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,8 @@ function DiscountForm({
     onClose();
   }
 
-  async function askManager() {
+  // remote: "Ask on their phone" in one tap (D23: the manager is away); otherwise the PIN pad here.
+  async function askManager(remote = false) {
     if (!overLimit) return;
     // The manager approves a % AND the rupees it comes to now; items added later that push it higher need a new approval.
     const amountPaise = proposedDiscountPaise(cart, overLimit.discount, ctx);
@@ -63,6 +64,7 @@ function DiscountForm({
       documentLabel: `POS bill, ${formatINR(summary.totals.subtotalPaise)}`,
       summary: `${overLimit.percent}% off this bill (${formatINR(amountPaise)} before tax, on ${formatINR(summary.totals.subtotalPaise)}). Your limit is ${limit.maxPercent}%.`,
       lines: approvalLinesOf(cart),
+      startRemote: remote,
     });
     if (!granted) return;
     // The owner may approve less, or only some items (from her phone): use what she approved.
@@ -88,7 +90,7 @@ function DiscountForm({
   // (typing the % again would add a bill discount on top of the approved item discounts).
   const prev = cart.discountApproval;
   const capExceeded = !!prev && typeof prev.amountPaise === "number" && summary.limitDiscountPaise > prev.amountPaise;
-  async function askAgain() {
+  async function askAgain(remote = false) {
     if (!prev) return;
     const keys = cart.lines.filter((_, i) => (summary.lineDiscountsPaise[i] ?? 0) > 0).map((l) => l.key);
     const amountPaise = summary.limitDiscountPaise;
@@ -101,6 +103,7 @@ function DiscountForm({
       documentLabel: `POS bill, ${formatINR(summary.totals.subtotalPaise)}`,
       summary: `Again: the ${prev.percent}% ${prev.approverName} approved now comes to ${formatINR(amountPaise)} (the bill grew to ${formatINR(summary.totals.subtotalPaise)}; approved up to ${formatINR(prev.amountPaise ?? 0)}).`,
       lines: approvalLinesOf(cart).filter((l) => keys.length === 0 || keys.includes(l.key)),
+      startRemote: remote,
     });
     if (!granted) return;
     const percent = granted.percent !== null && granted.percent < prev.percent ? granted.percent : prev.percent;
@@ -169,16 +172,26 @@ function DiscountForm({
         </dd>
       </dl>
       {capExceeded && prev && !overLimit ? (
-        <Button type="button" variant="outline" className="h-11 border-saffron text-[#b85f00]" onClick={() => void askAgain()}>
-          <ShieldCheck aria-hidden />
-          Ask again: {prev.percent}% on the same items ({formatINR(summary.limitDiscountPaise)} now)
-        </Button>
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+          <Button type="button" variant="outline" className="h-11 border-saffron text-[#b85f00]" onClick={() => void askAgain(true)}>
+            <Smartphone aria-hidden />
+            Ask again on their phone: {prev.percent}% on the same items ({formatINR(summary.limitDiscountPaise)} now)
+          </Button>
+          <Button type="button" variant="ghost" className="h-11" onClick={() => void askAgain(false)}>
+            <ShieldCheck aria-hidden /> PIN here
+          </Button>
+        </div>
       ) : null}
       {overLimit ? (
-        <Button type="button" variant="outline" className="h-11 border-saffron text-[#b85f00]" onClick={() => void askManager()}>
-          <ShieldCheck aria-hidden />
-          Ask manager to approve {overLimit.percent}%
-        </Button>
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+          <Button type="button" variant="outline" className="h-11 border-saffron text-[#b85f00]" onClick={() => void askManager(true)}>
+            <Smartphone aria-hidden />
+            Ask on their phone: {overLimit.percent}%
+          </Button>
+          <Button type="button" variant="ghost" className="h-11" onClick={() => void askManager(false)}>
+            <ShieldCheck aria-hidden /> Manager&apos;s PIN here
+          </Button>
+        </div>
       ) : null}
       {approval.dialog}
       <DialogFooter>

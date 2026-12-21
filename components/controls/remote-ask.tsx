@@ -26,20 +26,25 @@ type State =
 export function RemoteAsk({
   kind,
   request,
-  onSent,
+  onRefusedByServer,
   onApproved,
   onClose,
   onBack,
 }: {
   kind: ApprovalKind;
   request: ApprovalRequest;
-  onSent: () => void;
+  /** The owner said no, or nobody answered in 10 minutes: the server logged it as a refused attempt. */
+  onRefusedByServer?: () => void;
   onApproved: (approval: GrantedApproval) => void;
   onClose: () => void;
   onBack: () => void;
 }) {
   const [state, setState] = useState<State>({ step: "sending" });
   const done = useRef(false);
+  const refused = useRef(onRefusedByServer);
+  useEffect(() => {
+    refused.current = onRefusedByServer;
+  }, [onRefusedByServer]);
 
   // Send once when shown.
   useEffect(() => {
@@ -61,7 +66,6 @@ export function RemoteAsk({
       .then((r) => {
         if (!live) return;
         if (!r.ok) return setState({ step: "error", message: r.error });
-        onSent();
         setState({ step: "waiting", requestId: r.data.requestId, approvers: r.data.approvers });
       })
       .catch(() => live && setState({ step: "error", message: "Could not reach the server. Check your connection." }));
@@ -104,9 +108,11 @@ export function RemoteAsk({
         }
       } else if (s.status === "denied") {
         done.current = true;
+        refused.current?.();
         setState({ step: "denied", by: s.decidedByName, note: s.note });
       } else if (s.status === "expired" || s.status === "cancelled") {
         done.current = true;
+        if (s.status === "expired") refused.current?.();
         setState({ step: "expired" });
       }
     };
@@ -155,7 +161,7 @@ export function RemoteAsk({
           </span>
         </p>
       ) : state.step === "expired" ? (
-        <p className="rounded-xl border p-4 text-sm text-muted-foreground">No answer in 15 minutes. Ask again, or ask the manager here with their PIN.</p>
+        <p className="rounded-xl border p-4 text-sm text-muted-foreground">No answer in 10 minutes. Ask again, or ask the manager here with their PIN.</p>
       ) : (
         <p className="text-sm text-destructive" role="alert">
           {state.message}

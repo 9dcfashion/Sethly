@@ -23,6 +23,7 @@ import { cancelInvoiceSchema } from "@/lib/validation/sales";
 import { cancelInvoiceAction, recordCollectionAction, setPublicLinkAction } from "../actions";
 import { useApproval } from "@/components/approvals/ask-manager-dialog";
 import { cancelInvoiceApprovedAction } from "@/lib/approvals/actions";
+import { logBackedOut } from "@/lib/controls/log-refusal";
 import { MONEY_MODES, PAYMENT_MODE_LABELS } from "../labels";
 
 export interface InvoiceActionsProps {
@@ -154,12 +155,23 @@ function CancelBill({
   const approval = useApproval();
   // Learned from the database too: a day closed on another device.
   const [needsManager, setNeedsManager] = useState(!!approvalInfo?.required);
+  // A manager approved during this try (closing afterwards is not a refused attempt).
+  const [approved, setApproved] = useState(false);
   const form = useForm<CancelForm>({ resolver: zodResolver(cancelFormSchema), defaultValues: { reason: "" } });
   const { errors } = form.formState;
 
   function done() {
     setOpen(false);
     router.refresh();
+  }
+
+  // Wave 3 (D23): closing this box when it needs a manager is a refused attempt (once per try;
+  // backing out of the PIN pad inside it is the same attempt).
+  function close() {
+    if (needsManager && approvalInfo && !blocked && !approved) {
+      logBackedOut({ outletId: approvalInfo.outletId, action: "cancel_bill", documentType: "bill", documentId: invoiceId, documentLabel: invoiceNumber });
+    }
+    setOpen(false);
   }
 
   async function cancelWithManager(reason: string) {
@@ -174,6 +186,7 @@ function CancelBill({
       summary: `Cancel bill ${invoiceNumber} (${formatINR(approvalInfo.totalPaise)}).${approvalInfo.dayClosed ? " Its day has been closed." : ""}`,
     });
     if (!granted) return;
+    setApproved(true);
     run(() => cancelInvoiceApprovedAction({ invoice_id: invoiceId, reason, approval_id: granted.id }), {
       success: `Bill cancelled (approved by ${granted.approverName})`,
       silentError: true,
@@ -183,7 +196,15 @@ function CancelBill({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (pending) return;
+        if (!next) return close();
+        setApproved(false);
+        setOpen(true);
+      }}
+    >
       <DialogTrigger asChild>
         <Button variant="destructive">
           <Ban aria-hidden /> Cancel bill
@@ -242,7 +263,7 @@ function CancelBill({
               <Textarea id="cancel-reason" autoFocus maxLength={300} aria-invalid={errors.reason ? true : undefined} {...form.register("reason")} />
             </Field>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={pending}>
+              <Button type="button" variant="outline" onClick={close} disabled={pending}>
                 Keep the bill
               </Button>
               <SubmitButton variant="destructive" pending={pending} pendingText="Cancelling…">

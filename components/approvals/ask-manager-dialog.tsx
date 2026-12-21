@@ -8,16 +8,16 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { grantApprovalAction, listApproversAction } from "@/lib/approvals/actions";
 import type { ApprovalKind, ApprovalRequest, ApproverOption, GrantedApproval } from "@/lib/approvals/types";
-import { logRefusalAction } from "@/lib/controls/actions";
 import { deviceInfo } from "@/lib/controls/device";
+import { logBackedOut, markRefusalLogged } from "@/lib/controls/log-refusal";
 import { cn } from "@/lib/utils";
 
 interface Pending {
   kind: ApprovalKind;
   request: ApprovalRequest;
   resolve: (approval: GrantedApproval | null) => void;
-  /** A request went to the approvers' phones (closing then is not a refused attempt). */
-  remote?: boolean;
+  /** The server already logged this attempt as refused (a wrong PIN, the owner's no, no answer in time). */
+  serverLogged?: boolean;
 }
 
 /**
@@ -34,7 +34,9 @@ interface Pending {
  * The manager picks their name and types their PIN on this device, or (wave 2) the
  * cashier taps "Ask on their phone" and the owner approves from anywhere: the screen
  * carries on by itself. Resolves to the approval, or null when the cashier closes the
- * dialog (recorded as a refused attempt: two in 10 minutes alert the owner).
+ * dialog. Closing it for a sensitive action (cancel a bill, a reprint, a refund …, not a
+ * discount) is a refused attempt (wave 3 rule, lib/controls/refusal.ts): two in 10 minutes
+ * alert the owner. `startRemote` opens straight on "Ask on their phone" (one tap at the till).
  */
 export function useApproval() {
   const [pending, setPending] = useState<Pending | null>(null);
@@ -52,25 +54,27 @@ export function useApproval() {
 
   const finish = useCallback((approval: GrantedApproval | null) => {
     const current = pendingRef.current;
-    if (current && !approval && !current.remote) {
-      // The cashier could not do this without a manager: a refused attempt for the owner's log.
+    if (current && !approval) {
       const r = current.request;
-      void logRefusalAction({
-        outlet_id: r.outletId,
+      const attempt = {
+        outletId: r.outletId,
         action: current.kind,
-        document_type: r.documentType ?? null,
-        document_id: r.documentId ?? null,
-        document_label: r.documentLabel ?? r.summary.slice(0, 200),
-        device_key: deviceInfo().device_key,
-      }).catch(() => undefined);
+        documentType: r.documentType ?? null,
+        documentId: r.documentId ?? null,
+        documentRef: r.documentRef ?? null,
+        documentLabel: r.documentLabel ?? r.summary.slice(0, 200),
+      };
+      // Counted once: by the server (wrong PIN, the owner's no, no answer) or here (backed out).
+      if (current.serverLogged) markRefusalLogged(attempt);
+      else logBackedOut(attempt);
     }
     current?.resolve(approval);
     pendingRef.current = null;
     setPending(null);
   }, []);
 
-  const markRemote = useCallback(() => {
-    if (pendingRef.current) pendingRef.current.remote = true;
+  const markServerLogged = useCallback(() => {
+    if (pendingRef.current) pendingRef.current.serverLogged = true;
   }, []);
 
   const dialog = (
@@ -79,7 +83,7 @@ export function useApproval() {
       kind={pending?.kind ?? "other"}
       request={pending?.request ?? null}
       onDone={finish}
-      onRemote={markRemote}
+      onServerRefusal={markServerLogged}
     />
   );
 
@@ -91,13 +95,13 @@ function AskManagerDialog({
   kind,
   request,
   onDone,
-  onRemote,
+  onServerRefusal,
 }: {
   open: boolean;
   kind: ApprovalKind;
   request: ApprovalRequest | null;
   onDone: (approval: GrantedApproval | null) => void;
-  onRemote: () => void;
+  onServerRefusal: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onDone(null)}>
@@ -110,7 +114,7 @@ function AskManagerDialog({
           <DialogDescription>{request?.summary ?? ""}</DialogDescription>
         </DialogHeader>
         {/* A fresh form for every request: no PIN or name carries over. */}
-        {open && request ? <ApprovalForm kind={kind} request={request} onDone={onDone} onRemote={onRemote} /> : null}
+        {open && request ? <ApprovalForm kind={kind} request={request} onDone={onDone} onServerRefusal={onServerRefusal} /> : null}
       </DialogContent>
     </Dialog>
   );
@@ -122,14 +126,15 @@ function ApprovalForm({
   kind,
   request,
   onDone,
-  onRemote,
+  onServerRefusal,
 }: {
   kind: ApprovalKind;
   request: ApprovalRequest;
   onDone: (approval: GrantedApproval | null) => void;
-  onRemote: () => void;
+  /** The server logged a refused attempt for this request (wrong PIN, the owner's no, no answer). */
+  onServerRefusal: () => void;
 }) {
-  const [remote, setRemote] = useState(false);
+  const [remote, setRemote] = useState(!!request.startRemote);
   const [approvers, setApprovers] = useState<ApproverOption[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [approverId, setApproverId] = useState<string | null>(null);
@@ -180,6 +185,8 @@ function ApprovalForm({
         lines: request.lines?.map((l) => ({ key: l.key, label: l.label, amount_paise: l.amountPaise })) ?? null,
       });
       if (result.ok) return onDone(result.data);
+      // A wrong PIN is logged by the server as a refused attempt (grant_manager_approval).
+      if (/^Wrong PIN/.test(result.error)) onServerRefusal();
       setError(result.error);
       setPin("");
       inputRef.current?.focus();
@@ -204,7 +211,7 @@ function ApprovalForm({
       <RemoteAsk
         kind={kind}
         request={request}
-        onSent={onRemote}
+        onRefusedByServer={onServerRefusal}
         onApproved={onDone}
         onClose={() => onDone(null)}
         onBack={() => setRemote(false)}

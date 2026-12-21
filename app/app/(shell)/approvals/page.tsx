@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { APPROVAL_KIND_LABELS, type ApprovalKind } from "@/lib/approvals/types";
 import { requirePage } from "@/lib/auth/context";
 import { addDays, formatDateTime, istDateString } from "@/lib/dates";
-import { REFUSED_ACTION_WORDS, eventLine } from "@/lib/controls/types";
+import { eventLine, refusedLine } from "@/lib/controls/types";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -193,13 +193,9 @@ export default async function ApprovalsPage() {
               <li key={e.id} className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2.5 text-sm", e.reviewed_at && "text-muted-foreground")}>
                 <span className="min-w-0 flex-1">
                   <span className={cn("font-medium", (e.kind === "alert" || e.kind === "pin_borrowed") && !e.reviewed_at && "text-red-700")}>
-                    {e.kind === "refused"
-                      ? `${nameOf(e.user_id)} tried ${REFUSED_ACTION_WORDS[e.action ?? ""] ?? e.action ?? "something"} without a manager`
-                      : e.kind === "pin_wrong"
-                        ? `${nameOf(e.user_id)} typed a wrong PIN${e.detail?.approver ? ` for ${String(e.detail.approver)}` : ""}`
-                        : e.kind === "denied"
-                          ? `${String(e.detail?.by ?? "The owner")} said no to ${nameOf(e.user_id)}${e.detail?.note ? `: ${String(e.detail.note)}` : ""}`
-                          : eventLine({ ...e, by_name: nameOf(e.user_id) }, formatINR)}
+                    {e.kind === "refused" || e.kind === "pin_wrong" || e.kind === "denied"
+                      ? refusedLine(e, nameOf(e.user_id))
+                      : eventLine({ ...e, by_name: nameOf(e.user_id) }, formatINR)}
                   </span>
                   {e.document_label ? <span className="block truncate text-xs text-muted-foreground">{e.document_label}</span> : null}
                 </span>

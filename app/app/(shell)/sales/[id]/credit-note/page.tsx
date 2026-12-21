@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Ban, PackageCheck } from "lucide-react";
 import { z } from "zod";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { requirePage } from "@/lib/auth/context";
+import { requireContext } from "@/lib/auth/context";
 import { formatDate } from "@/lib/dates";
 import { Decimal } from "@/lib/money";
 import type { SalesInvoice, SalesInvoiceItem } from "@/lib/types/db";
@@ -14,8 +14,10 @@ import { CreditNoteForm, type ReturnLine } from "./credit-note-form";
 export const metadata = { title: "Issue credit note" };
 
 export default async function CreditNotePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ restock?: string | string[] }> }) {
-  const ctx = await requirePage("sales.credit_note");
+  const ctx = await requireContext();
   const { id } = await params;
+  // A refund without the permission: the no-access page logs it as a refused attempt (wave 3, D23).
+  if (!ctx.can("sales.credit_note")) redirect(`/app/no-access?tried=refund${z.uuid().safeParse(id).success ? `&bill=${id}` : ""}`);
   // From a transfer the other outlet did not fully accept (D21): the goods never came back, so nothing goes back into stock.
   const notReceived = (await searchParams).restock === "0";
   if (!z.uuid().safeParse(id).success) notFound();

@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Printer, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { beaconBackedOut, logBackedOut } from "@/lib/controls/log-refusal";
 import { useApproval } from "./ask-manager-dialog";
 
 /**
@@ -29,6 +31,16 @@ export function ReprintGate({
   const pathname = usePathname();
   const params = useSearchParams();
   const approval = useApproval();
+  const approved = useRef(false);
+
+  // Wave 3 (D23): closing this tab without the manager's OK is a refused attempt too.
+  useEffect(() => {
+    const onHide = () => {
+      if (!approved.current) beaconBackedOut({ outletId, action: "reprint", documentType: "bill", documentId: invoiceId, documentLabel: invoiceNumber });
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
+  }, [outletId, invoiceId, invoiceNumber]);
 
   async function ask() {
     const granted = await approval.request("reprint", {
@@ -39,6 +51,7 @@ export function ReprintGate({
       summary: `Print bill ${invoiceNumber} again${reprintNo ? ` (reprint ${reprintNo})` : ""}.`,
     });
     if (!granted) return;
+    approved.current = true;
     const next = new URLSearchParams(params.toString());
     next.set("approval", granted.id);
     next.delete("print");
@@ -61,7 +74,13 @@ export function ReprintGate({
           Ask manager to approve
         </Button>
         <Button type="button" variant="ghost" asChild>
-          <Link href={backHref}>Back to the bill</Link>
+          {/* Wave 3 (D23): leaving without the manager is a refused attempt (a reprint after payment). */}
+          <Link
+            href={backHref}
+            onClick={() => logBackedOut({ outletId, action: "reprint", documentType: "bill", documentId: invoiceId, documentLabel: invoiceNumber })}
+          >
+            Back to the bill
+          </Link>
         </Button>
         {approval.dialog}
       </div>
