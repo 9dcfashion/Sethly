@@ -66,7 +66,8 @@ export function ItemCard({
   showAllErrors?: boolean;
   onRemove: () => void;
 }) {
-  const [moreOpen, setMoreOpen] = useState(false);
+  // An "Other expense" line (rent, software, freight) opens with its GST rate showing: hidden, it stayed 0 % and the credit was lost (D30).
+  const [moreOpen, setMoreOpen] = useState(() => !form.getValues(`lines.${index}.product_id`));
   const line = useWatch({ control: form.control, name: `lines.${index}` });
   // Subscribe here: the parent passes the same `form` object every render, so it would not re-render this card on errors.
   const { errors, touchedFields } = useFormState({ control: form.control, name: `lines.${index}` });

@@ -85,7 +85,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
   if (!invoiceRow) notFound();
   const invoice = invoiceRow as SalesInvoice;
 
-  const [itemsResult, paymentsResult, notesResult] = await Promise.all([
+  const [itemsResult, paymentsResult, notesResult, reissueResult] = await Promise.all([
     ctx.supabase.from("sales_invoice_items").select("*").eq("invoice_id", id).order("line_no", { ascending: true }),
     ctx.supabase
       .from("sales_payments")
@@ -98,7 +98,15 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
       .eq("invoice_id", id)
       .eq("business_id", ctx.business.id)
       .order("created_at", { ascending: true }),
+    // Buyer changed (D02): the money paid here moved to the new bill.
+    ctx.supabase
+      .from("invoice_reissues")
+      .select("moved_paise, new_invoice:sales_invoices!new_invoice_id(id, invoice_number)")
+      .eq("old_invoice_id", id)
+      .eq("business_id", ctx.business.id)
+      .maybeSingle(),
   ]);
+  const movedTo = reissueResult.data as { moved_paise: number; new_invoice: { id: string; invoice_number: string } | null } | null;
   const items = (itemsResult.data ?? []) as SalesInvoiceItem[];
   const payments = (paymentsResult.data ?? []) as SalesPayment[];
   // Shown with every receipt voucher an advance payment used (the stored reference names only the first).
@@ -428,7 +436,19 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
                       </TableRow>
                     ))}
                   </TableBody>
-                  {invoice.amount_due_paise > 0 && !cancelled ? (
+                  {movedTo?.new_invoice && Number(movedTo.moved_paise) > 0 ? (
+                    <TableFooter>
+                      <TableRow>
+                        <TableCell colSpan={4} className="text-sm font-normal text-muted-foreground">
+                          {formatINR(Number(movedTo.moved_paise))} moved to{" "}
+                          <Link href={`/app/sales/${movedTo.new_invoice.id}`} className="font-medium text-primary hover:underline">
+                            {movedTo.new_invoice.invoice_number}
+                          </Link>{" "}
+                          when the buyer was changed. It counts on that bill and was not taken again.
+                        </TableCell>
+                      </TableRow>
+                    </TableFooter>
+                  ) : invoice.amount_due_paise > 0 && !cancelled ? (
                     <TableFooter>
                       <TableRow>
                         <TableCell colSpan={3}>Still due from the customer</TableCell>
