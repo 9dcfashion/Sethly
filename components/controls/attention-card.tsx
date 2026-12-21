@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Copy, IndianRupee, PackageMinus, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { CancelDuplicateButton } from "@/components/cafe/cancel-duplicate-button";
 import { reviewDuplicateAction, reviewEventAction, updateAttemptAction } from "@/lib/controls/actions";
 import { eventLine, type Attention } from "@/lib/controls/types";
 import { formatINR } from "@/lib/money";
@@ -148,9 +149,13 @@ export function AttentionCard({ outletId, attention: a, canApprove }: { outletId
               minutes, on two tills. Same order punched twice?
             </span>
             <span className="flex gap-1.5">
-              <Button asChild size="sm" className="h-9">
-                <Link href={`/app/sales/${d.later_id}`}>Cancel {d.later_number}</Link>
-              </Button>
+              {/* Café wave 3 (D20): cancelled from here in 2 taps, the reason filled in. */}
+              <CancelDuplicateButton
+                invoiceId={d.later_id}
+                invoiceNumber={d.later_number}
+                otherNumber={d.later_id === d.a_id ? d.b_number : d.a_number}
+                disabled={busy !== null}
+              />
               <Button
                 size="sm"
                 variant="outline"
@@ -170,7 +175,7 @@ export function AttentionCard({ outletId, attention: a, canApprove }: { outletId
             </span>
             <span className="flex gap-1.5">
               <Button asChild size="sm" variant="outline" className="h-9">
-                <Link href="/app/inventory/production">Made today</Link>
+                <Link href={`/app/inventory/production?product=${p.product_id}`}>Made today</Link>
               </Button>
               <Button asChild size="sm" variant="outline" className="h-9">
                 <Link href={`/app/inventory/${p.product_id}`}>Fix stock</Link>

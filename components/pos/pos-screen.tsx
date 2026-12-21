@@ -37,6 +37,7 @@ import {
   syncCartWithCatalog,
 } from "@/lib/pos/cart";
 import { applyLineScopedDiscount } from "@/lib/controls/line-approval";
+import { billKotFor, withBillKot } from "@/lib/cafe/bill-kot";
 import { toParkedBill } from "@/lib/pos/parked";
 import { matchScannedCode, parseRecent, pushRecent, recentStorageKey } from "@/lib/pos/quick-bill";
 import { buildCatalogIndex } from "@/lib/pos/search";
@@ -120,6 +121,7 @@ export function PosScreen({
   onRefreshCatalog,
   refreshing = false,
   toOrder = null,
+  kitchen = null,
 }: {
   catalog: CatalogProduct[];
   /** Changes whenever a fresh catalog arrives (stock sold since then is counted locally). */
@@ -131,6 +133,8 @@ export function PosScreen({
   refreshing?: boolean;
   /** Shop-and-café counter, online: "Add to a table" moves this bill onto a running order (components/both). */
   toOrder?: { canSettle: boolean } | null;
+  /** A café counter: the bill's dishes go to the kitchen as a KOT (lib/cafe/bill-kot). */
+  kitchen?: { sellsShelf: boolean } | null;
 }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const mobileSearchRef = useRef<HTMLInputElement>(null);
@@ -518,9 +522,11 @@ export function PosScreen({
     setPayError(null);
     if (billCart !== cart) setRawCart(billCart);
 
+    // A café counter: the dishes on this bill go to the kitchen (meta.kot; the server makes the KOT).
+    const kot = kitchen ? billKotFor(billCart.lines, catalog, kitchen) : null;
     let result: SubmitSaleResult;
     try {
-      result = await services.submitSale(built.input);
+      result = await services.submitSale(withBillKot(built.input, kot));
     } catch {
       result = { ok: false, code: "network", message: "Could not reach the server. Check your connection and try again." };
     }
@@ -554,6 +560,7 @@ export function PosScreen({
       customerEmail: billCart.customer?.email ?? "",
       customerPhone: normaliseMobile(billCart.customer?.phone) ?? "",
       changePaise: confirmation.changePaise,
+      ...(kot ? { kot } : {}),
     });
     setDialog(null);
     setQuickPayOpen(false);

@@ -5,6 +5,7 @@ import { formatINR, formatQty } from "@/lib/money";
 import type { OrderBill } from "@/lib/restaurant/bill";
 import type { OrderDiscount } from "@/lib/restaurant/types";
 import { billBreakdown, billDisplayLines, discountLabel, serviceChargeLabel } from "@/lib/settle/breakdown";
+import { shelfLineLabels } from "@/lib/cafe/shelf-label";
 import type { FoodType } from "@/lib/types/db";
 import { cn } from "@/lib/utils";
 import type { SettleItem } from "./types";
@@ -82,8 +83,9 @@ export function BillPreview({
 }) {
   const lines = billDisplayLines(bill, items);
   const b = billBreakdown(bill);
-  // Shelf goods (shop-and-café counter) keep their own GST rate: say so on the line.
-  const shelfRate = new Map(items.filter((i) => i.is_shelf).map((i) => [i.id, i.gst_rate]));
+  // Shelf goods (shop-and-café counter): handed over at their own GST rate, or served at the table as
+  // restaurant service. The label says which, with the rate the bill really charges (lib/cafe/shelf-label).
+  const shelfLabels = shelfLineLabels(bill, items);
 
   return (
     <section className={cn("overflow-hidden rounded-xl border bg-card", className)} aria-label="Bill">
@@ -103,10 +105,10 @@ export function BillPreview({
                   </p>
                   {line.freeAddons.length > 0 ? <p className="text-xs text-muted-foreground">{line.freeAddons.join(", ")}</p> : null}
                   {line.note ? <p className="text-xs text-muted-foreground italic">“{line.note}”</p> : null}
-                  {shelfRate.has(line.itemId) ? (
+                  {shelfLabels.has(line.itemId) ? (
                     <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                       <Package className="size-3.5" aria-hidden />
-                      From the shelf · GST {formatRate(shelfRate.get(line.itemId) ?? 0)}
+                      {shelfLabels.get(line.itemId)}
                     </p>
                   ) : null}
                   {line.free ? (

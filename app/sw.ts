@@ -7,13 +7,17 @@
  *  navigation to /app/pos           network first (4s). If the network is down or slow, the saved
  *                                   POS "shell" page: the same screen with no products in it. The
  *                                   till then loads its catalog from IndexedDB.
+ *  navigation to /app/orders        the same for a café's Orders board (wave 3, D20): its shell has
+ *                                   no orders in it, only the "take orders offline" strip, which
+ *                                   reads the menu and tables saved on the tablet. Saved only once
+ *                                   the Orders screen asks for it (EKDUM_WARM_ORDERS).
  *  everything else                  not touched: /api/**, Server Action POSTs, auth pages, /i/**,
  *                                   every other page and all RSC data always go to the network.
  *
- * The shell is the only authenticated HTML ever stored. It holds the outlet name,
+ * The shells are the only authenticated HTML ever stored. They hold the outlet name,
  * the seller details printed on a slip and the cashier's permissions, never the
- * catalog, customers or sales. It is deleted when the POS redirects to sign-in or
- * someone opens a sign-in page.
+ * catalog, customers, orders or sales. They are deleted when the POS or the Orders
+ * screen redirects (sign-in) or someone opens a sign-in page.
  *
  * Updates: a new worker waits. The POS shows "new version, reload" and the worker
  * takes over only when the cashier presses it (never in the middle of a bill).
@@ -28,6 +32,8 @@ declare global {
 declare const self: ServiceWorkerGlobalScope;
 
 const POS_PATH = "/app/pos";
+const ORDERS_PATH = "/app/orders";
+const SHELL_PATHS = [POS_PATH, ORDERS_PATH];
 // Must match POS_SHELL_HEADER in lib/offline/protocol.ts (the worker is bundled on its own, so it does not import app code).
 const SHELL_HEADER = "x-ekdum-shell";
 const SHELL_PREFIX = "ekdum-pos-shell-";
@@ -70,23 +76,30 @@ const serwist = new Serwist({
 });
 
 /**
- * Fetch the POS shell and keep it, but only if it belongs to THIS build: every
- * script and stylesheet it names must be in this worker's precache. Right after
- * a deploy the old worker would otherwise save a page it cannot start offline.
+ * Fetch a shell (the POS, or a café's Orders board) and keep it, but only if it
+ * belongs to THIS build: every script and stylesheet it names must be in this
+ * worker's precache. Right after a deploy the old worker would otherwise save a
+ * page it cannot start offline.
  */
-async function warmShell(): Promise<boolean> {
+async function warmShell(path: string = POS_PATH): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), WARM_TIMEOUT_MS);
   try {
-    const response = await fetch(POS_PATH, {
+    const response = await fetch(path, {
       credentials: "same-origin",
       cache: "no-store",
       headers: { Accept: "text/html", [SHELL_HEADER]: "1" },
       signal: controller.signal,
     });
-    if (response.redirected || new URL(response.url).pathname !== POS_PATH) {
-      // Sent to the sign-in page: nobody is signed in, so no saved POS page may stay behind.
-      await clearShells();
+    const landed = new URL(response.url).pathname;
+    if (response.redirected || landed !== path) {
+      if (AUTH_PATHS.includes(landed)) {
+        // Sent to the sign-in page: nobody is signed in, so no saved page may stay behind.
+        await clearShells();
+      } else {
+        // This person may not open this screen (any more, e.g. "no access"): only its saved page goes.
+        await (await caches.open(SHELL_CACHE)).delete(path);
+      }
       return false;
     }
     if (!response.ok) return false;
@@ -95,7 +108,7 @@ async function warmShell(): Promise<boolean> {
     const assets = html.match(/\/_next\/static\/[^"'\\\s)]+\.(?:js|css)/g) ?? [];
     if (assets.length === 0 || assets.some((url) => !serwist.getPrecacheKeyForUrl(url))) return false;
     const cache = await caches.open(SHELL_CACHE);
-    await cache.put(POS_PATH, response);
+    await cache.put(path, response);
     return true;
   } catch {
     return false;
@@ -109,10 +122,21 @@ async function clearShells(keep?: string): Promise<void> {
   await Promise.all(names.filter((n) => n.startsWith(SHELL_PREFIX) && n !== keep).map((n) => caches.delete(n)));
 }
 
-const cachedShell = async () => (await caches.open(SHELL_CACHE)).match(POS_PATH);
+const cachedShell = async (path: string = POS_PATH) => (await caches.open(SHELL_CACHE)).match(path);
 
-/** POS page: the live page when the network answers in time, the saved shell when it does not. */
-const posNavigation: RouteHandlerCallback = async ({ request }) => {
+/** This device kept an Orders shell under an earlier build (it is a café tablet): keep one for this build too. */
+async function hadOrdersShell(): Promise<boolean> {
+  try {
+    const names = (await caches.keys()).filter((n) => n.startsWith(SHELL_PREFIX));
+    for (const name of names) if (await (await caches.open(name)).match(ORDERS_PATH)) return true;
+  } catch {
+    // Storage trouble never stops the worker from installing.
+  }
+  return false;
+}
+
+/** POS / Orders page: the live page when the network answers in time, the saved shell when it does not. */
+const shellNavigation: RouteHandlerCallback = async ({ request, url }) => {
   const network = fetch(request);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
@@ -121,7 +145,7 @@ const posNavigation: RouteHandlerCallback = async ({ request }) => {
   try {
     const response = await Promise.race([network, timeout]);
     if (response && response.status < 500) {
-      // A redirect from the POS can only be to the sign-in page: the session is over, forget the saved page.
+      // A redirect from the POS or the Orders board means the session is over (sign-in): forget the saved pages.
       if (response.type === "opaqueredirect" || response.redirected) void clearShells().catch(() => undefined);
       return response;
     }
@@ -130,7 +154,7 @@ const posNavigation: RouteHandlerCallback = async ({ request }) => {
   } finally {
     clearTimeout(timer);
   }
-  const shell = await cachedShell();
+  const shell = await cachedShell(SHELL_PATHS.includes(url.pathname) ? url.pathname : POS_PATH);
   if (shell) return shell;
   // No shell saved on this device yet: all we can do is wait for the network.
   return network.catch(() => Response.error());
@@ -154,7 +178,10 @@ const authPage: RouteHandlerCallback = async ({ request }) => {
   return fetch(request);
 };
 
-serwist.registerCapture(({ request, url, sameOrigin }) => sameOrigin && request.mode === "navigate" && url.pathname === POS_PATH, posNavigation);
+serwist.registerCapture(
+  ({ request, url, sameOrigin }) => sameOrigin && request.mode === "navigate" && SHELL_PATHS.includes(url.pathname),
+  shellNavigation,
+);
 serwist.registerCapture(({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/_next/static/"), staticAsset);
 serwist.registerCapture(
   ({ request, url, sameOrigin }) =>
@@ -170,14 +197,22 @@ serwist.addEventListeners();
 
 // The new build's shell is saved while the network is certainly there (install needs it anyway).
 self.addEventListener("install", (event) => {
-  event.waitUntil(warmShell());
+  event.waitUntil(
+    (async () => {
+      const orders = await hadOrdersShell();
+      await warmShell();
+      if (orders) await warmShell(ORDERS_PATH);
+    })(),
+  );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
+      const orders = await hadOrdersShell();
       await clearShells(SHELL_CACHE);
       if (!(await cachedShell())) await warmShell();
+      if (orders && !(await cachedShell(ORDERS_PATH))) await warmShell(ORDERS_PATH);
     })(),
   );
 });
@@ -185,5 +220,6 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("message", (event) => {
   const type = (event.data as { type?: string } | null)?.type;
   if (type === "EKDUM_WARM_POS") event.waitUntil(warmShell());
+  if (type === "EKDUM_WARM_ORDERS") event.waitUntil(warmShell(ORDERS_PATH));
   if (type === "EKDUM_CLEAR_POS") event.waitUntil(clearShells());
 });

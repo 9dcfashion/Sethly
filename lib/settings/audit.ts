@@ -75,6 +75,8 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "order.kitchen_cannot_make": "Kitchen could not make a dish",
   "order.shelf_served": "Shelf item switched between table and take-away",
   "order.offline_kot_synced": "Offline KOT sent from a tablet",
+  "order.bill_kot": "KOT sent from the billing screen",
+  "order.bill_kot_failed": "KOT from the billing screen not made",
   "settings.shelf_served_default": "Shelf items at a table: default changed",
   "product.served_prices": "Table prices of shelf items changed",
   "order.cancelled": "Order cancelled",

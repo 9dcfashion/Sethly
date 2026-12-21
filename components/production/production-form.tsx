@@ -20,7 +20,16 @@ import { cn } from "@/lib/utils";
  * how many. The ingredients their recipes use show underneath as you type.
  * One Save adds everything to stock and takes the ingredients out.
  */
-export function ProductionForm({ outletId, items: initialItems }: { outletId: string; items: ProductionItem[] }) {
+export function ProductionForm({
+  outletId,
+  items: initialItems,
+  focusId = null,
+}: {
+  outletId: string;
+  items: ProductionItem[];
+  /** Opened from "Needs attention" for an item below zero (D20): its box has the cursor. */
+  focusId?: string | null;
+}) {
   const router = useRouter();
   const { run, pending } = useAction();
   const [items, setItems] = useState(initialItems);
@@ -168,6 +177,7 @@ export function ProductionForm({ outletId, items: initialItems }: { outletId: st
                   <Input
                     id={`made-${item.id}`}
                     data-made-input={item.id}
+                    autoFocus={item.id === focusId}
                     value={value}
                     onChange={(e) => setQty(item.id, e.target.value.replace(/[^\d.]/g, ""))}
                     onFocus={(e) => e.currentTarget.select()}

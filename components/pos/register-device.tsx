@@ -208,6 +208,7 @@ function RegisterForm({
   const [outletId, setOutletId] = useState(outlets[0]?.id ?? "");
   const [name, setName] = useState("");
   const [prefix, setPrefix] = useState("");
+  const [first, setFirst] = useState("");
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(false);
 
@@ -215,10 +216,13 @@ function RegisterForm({
   const taken = usedPrefixes.map(normalisePrefix).includes(clean);
   const prefixError = !clean ? "Prefix is required" : (validateSeriesPrefix(clean) ?? (taken ? `The prefix ${clean} is already used by another series` : null));
   const nameError = name.trim() ? null : "Give this device a name";
+  // Carrying on an old bill book: the first number of this tablet's series (blank = 1).
+  const firstNumber = first.trim() ? Number(first) : 1;
+  const firstError = first.trim() && (!Number.isSafeInteger(firstNumber) || firstNumber < 1) ? "Enter a whole number, 1 or more" : null;
   let sample = "";
-  if (!prefixError) {
+  if (!prefixError && !firstError) {
     try {
-      sample = formatInvoiceNumber(clean, financialYear(), 1);
+      sample = formatInvoiceNumber(clean, financialYear(), firstNumber);
     } catch {
       sample = "";
     }
@@ -226,7 +230,7 @@ function RegisterForm({
 
   async function submit() {
     setTouched(true);
-    if (saving || prefixError || nameError || !outletId) return;
+    if (saving || prefixError || nameError || firstError || !outletId) return;
     const repo = getOfflineRepo(businessId);
     if (!repo) return void toast.error("This browser does not allow saving data, so it cannot be registered");
     if (!globalThis.crypto?.subtle) return void toast.error("This page must be opened over https to register a device");
@@ -235,7 +239,13 @@ function RegisterForm({
       // The key is made here and never shown, logged or sent. The server only ever sees its hash.
       const key = generateDeviceKey();
       const keyHash = await hashDeviceKeyHex(key);
-      const result = await registerPosDeviceAction({ outlet_id: outletId, name: name.trim(), prefix: clean, key_hash: keyHash });
+      const result = await registerPosDeviceAction({
+        outlet_id: outletId,
+        name: name.trim(),
+        prefix: clean,
+        key_hash: keyHash,
+        ...(firstNumber > 1 ? { first_number: firstNumber } : {}),
+      });
       if (!result.ok) return void toast.error(result.error);
       await repo.saveDevice({
         outletId,
@@ -243,7 +253,7 @@ function RegisterForm({
         key,
         name: result.data.name,
         prefix: result.data.prefix,
-        counters: {},
+        counters: result.data.firstNumber > 1 ? { [financialYear()]: result.data.firstNumber } : {},
         reservations: {},
         registeredAt: Date.now(),
       });
@@ -271,7 +281,7 @@ function RegisterForm({
       <p className="text-sm text-muted-foreground">
         Register this browser as a billing counter. It gets its own bill number series, so it can keep billing when the internet is down.
       </p>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-4">
         <Field label="Outlet" htmlFor="device-outlet" required>
           <NativeSelect id="device-outlet" value={outletId} onChange={(e) => setOutletId(e.target.value)}>
             {outlets.map((o) => (
@@ -300,6 +310,19 @@ function RegisterForm({
             value={prefix}
             onChange={(e) => setPrefix(e.target.value.toUpperCase())}
             aria-invalid={(touched || !!prefix) && !!prefixError}
+          />
+        </Field>
+        <Field label="First bill number" htmlFor="device-first" error={firstError} hint="Leave blank to start at 1. Moving from a bill book? The next number, e.g. 451">
+          <Input
+            id="device-first"
+            inputMode="numeric"
+            autoComplete="off"
+            className="tabular"
+            placeholder="1"
+            maxLength={7}
+            value={first}
+            onChange={(e) => setFirst(e.target.value.replace(/[^0-9]/g, ""))}
+            aria-invalid={!!firstError}
           />
         </Field>
       </div>

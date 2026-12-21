@@ -15,7 +15,7 @@ const enabled = process.env.NEXT_PUBLIC_SW === "on" || (process.env.NODE_ENV ===
  * sees "new version, reload" and chooses the moment (the POS already asks before
  * a reload throws away a bill in progress).
  */
-export function PosServiceWorker() {
+export function PosServiceWorker({ warm = "pos" }: { warm?: "pos" | "orders" } = {}) {
   useEffect(() => {
     if (!enabled || !("serviceWorker" in navigator)) return;
     let stopped = false;
@@ -58,9 +58,9 @@ export function PosServiceWorker() {
         timer = setInterval(() => {
           if (navigator.onLine) void registration.update().catch(() => undefined);
         }, UPDATE_CHECK_MS);
-        // Save the offline copy of the POS page for this user and outlet.
+        // Save the offline copy of the POS page (or a café's Orders screen) for this user and outlet.
         void navigator.serviceWorker.ready.then((ready) => {
-          if (navigator.onLine) ready.active?.postMessage({ type: "EKDUM_WARM_POS" });
+          if (navigator.onLine) ready.active?.postMessage({ type: warm === "orders" ? "EKDUM_WARM_ORDERS" : "EKDUM_WARM_POS" });
         });
       })
       .catch(() => undefined); // no service worker (private window, http): the POS still works online
@@ -70,7 +70,7 @@ export function PosServiceWorker() {
       if (timer) clearInterval(timer);
       navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
     };
-  }, []);
+  }, [warm]);
 
   return null;
 }

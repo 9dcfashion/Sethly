@@ -213,6 +213,8 @@ export default async function PosPage() {
       toOrder={
         navModeOf(ctx.business.business_type, outlet.kind) === "both" && ctx.can("orders.take") ? { canSettle: ctx.can("sales.create") } : null
       }
+      // A café counter (D20): dishes billed here reach the kitchen screen as a KOT, online or offline.
+      kitchen={outlet.kind === "restaurant" ? { sellsShelf: navModeOf(ctx.business.business_type, outlet.kind) === "both" } : null}
     />
   );
 }

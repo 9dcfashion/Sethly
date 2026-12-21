@@ -1,6 +1,7 @@
 import "server-only";
 import type { AppContext } from "@/lib/auth/context";
 import { groupKitchenParts } from "@/lib/cafe/kds-parts";
+import { duplicateNote } from "@/lib/cafe/bill-kot";
 import { istDateString } from "@/lib/dates";
 import { fetchAll } from "@/lib/products/queries";
 import { computeOrderBill, isBillableItem, orderBillOptions, type BillItem } from "./bill";
@@ -429,7 +430,7 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
     .select(
       "id, order_id, kot_id, name, variant_label, quantity, unit_code, modifiers, note, status, station_id, sent_at, ready_at, created_at, " +
         "split_from, share_parts, " +
-        "kot:kots!kot_id(id, kot_no, created_at, offline_label), " +
+        "kot:kots!kot_id(id, kot_no, created_at, offline_label, bill_number, duplicate_of), " +
         "order:orders!order_id(id, order_no, order_type, channel, status, table_id, customer_name, note, channel_order_ref, " +
         "sales_channel:sales_channels!sales_channel_id(name), brand:brands!brand_id(name))",
     )
@@ -461,7 +462,7 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
     ready_at: string | null;
     split_from: string | null;
     share_parts: number | null;
-    kot: { id: string; kot_no: number; created_at: string; offline_label?: string | null } | null;
+    kot: { id: string; kot_no: number; created_at: string; offline_label?: string | null; bill_number?: string | null; duplicate_of?: string | null } | null;
     order:
       | (Pick<OrderRow, "id" | "order_no" | "order_type" | "channel" | "status" | "table_id" | "customer_name" | "note" | "channel_order_ref"> & {
           sales_channel?: { name: string } | null;
@@ -491,6 +492,9 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
         all_ready: true,
         channel_label: kitchenChannelLabel(row.order),
         offline_label: row.kot.offline_label ?? null,
+        // Wave 3 (D20): a KOT sent from the billing screen carries its bill number; a possible repeat from another tablet is marked.
+        bill_number: row.kot.bill_number ?? null,
+        duplicate_of: row.kot.duplicate_of ?? null,
       };
       tickets.set(row.kot.id, ticket);
     }
@@ -513,6 +517,8 @@ export async function loadKitchenTickets(ctx: Ctx, outletId: string, stationId?:
   }
   // Split bills cut a dish into parts: the kitchen sees it once ("1× Loaded nachos · shared by 3").
   for (const ticket of tickets.values()) ticket.items = groupKitchenParts(ticket.items);
+  const board = [...tickets.values()];
+  for (const ticket of board) if (ticket.duplicate_of) ticket.duplicate_note = duplicateNote(ticket, board);
   return [...tickets.values()].sort((a, b) => compareText(a.created_at, b.created_at) || a.kot_no - b.kot_no);
 }
 

@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { BookingsStrip } from "@/components/advances/bookings-strip";
 import { AppOrderButtons } from "@/components/channels/app-order-buttons";
 import { OrdersBoard } from "@/components/orders/orders-board";
@@ -10,6 +11,8 @@ import { orderTitle } from "@/lib/restaurant/labels";
 import { HandOverMine } from "@/components/cafe/hand-over-mine";
 import { KitchenIssues, type KitchenIssueView } from "@/components/cafe/kitchen-issues";
 import { CafeOfflineBar } from "@/components/cafe/offline/cafe-offline-bar";
+import { OrdersOfflineShell } from "@/components/cafe/offline/orders-offline-shell";
+import { POS_SHELL_HEADER } from "@/lib/offline/protocol";
 import { loadKitchenIssues } from "@/lib/cafe/queries";
 import type { OfflineTable } from "@/lib/cafe/offline/types";
 
@@ -57,6 +60,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const startRef = typeof sp.ref === "string" ? sp.ref.slice(0, 40) : "";
   const outlet = ctx.outlet;
   if (!outlet || outlet.kind !== "restaurant") return null;
+
+  // The copy the tablet keeps for an outage (the service worker asks with a header, app/sw.ts): no orders in it,
+  // only the "take orders offline" strip, which reads the menu and tables saved on the tablet.
+  if ((await headers()).get(POS_SHELL_HEADER) === "1") {
+    return <OrdersOfflineShell businessId={ctx.business.id} outletId={outlet.id} outletName={outlet.name} takenBy={ctx.profile.full_name || null} />;
+  }
 
   const [orders, floor, guestUnsent, bookings, apps, brands, kitchenIssues, myTables] = await Promise.all([
     loadActiveOrders(ctx, outlet.id),

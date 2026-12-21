@@ -46,6 +46,8 @@ interface ProductRow {
   /** Pharmacy till (20261221070100). */
   track_batches?: boolean;
   requires_prescription?: boolean;
+  /** A menu dish: a café's bill sends it to the kitchen (wave 3). */
+  is_menu_item?: boolean;
 }
 
 async function loadProducts(ctx: AppContext): Promise<ProductRow[]> {
@@ -53,7 +55,7 @@ async function loadProducts(ctx: AppContext): Promise<ProductRow[]> {
   for (let page = 0; page < MAX_PAGES; page++) {
     const { data, error } = await ctx.supabase
       .from("products")
-      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, sale_price_exact_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label, category_id, gst_slab, tare_grams, scale_code, variant_of, variant_size, variant_colour, is_style, track_serials, is_kit, track_batches, requires_prescription")
+      .select("id, name, sku, barcode, hsn_code, unit_code, gst_rate, cess_rate, sale_price_paise, sale_price_exact_paise, mrp_paise, price_includes_tax, track_inventory, image_path, variant_label, category_id, gst_slab, tare_grams, scale_code, variant_of, variant_size, variant_colour, is_style, track_serials, is_kit, track_batches, requires_prescription, is_menu_item")
       .eq("business_id", ctx.business.id)
       .eq("is_active", true)
       // Second-hand pieces are sold one by one under the margin scheme (Serials & vouchers → Old items).
@@ -191,6 +193,8 @@ export async function loadPosCatalog(ctx: AppContext, outletId: string): Promise
     // Pharmacy till: the batches on the shelf (first expiry first) and Schedule H.
     ...(p.track_batches && batches.has(p.id) ? { batches: batches.get(p.id) } : {}),
     ...(p.requires_prescription ? { requires_prescription: true } : {}),
+    // Café counter (wave 3): menu dishes on a bill go to the kitchen, shelf goods do not.
+    kitchen: !!p.is_menu_item,
   }));
 
   /** A kit has no stock of its own: it shows (and stops at) how many its components make. */

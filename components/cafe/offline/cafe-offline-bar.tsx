@@ -29,6 +29,7 @@ export function CafeOfflineBar({
   menu,
   target,
   takenBy,
+  assumeOffline = false,
 }: {
   businessId: string;
   outletId: string;
@@ -40,6 +41,8 @@ export function CafeOfflineBar({
   /** On an order screen: offline dishes go to this order. */
   target?: OfflineTarget | null;
   takenBy?: string | null;
+  /** The saved offline copy of the Orders screen is showing (the server did not answer): offer offline orders even if the browser says online. */
+  assumeOffline?: boolean;
 }) {
   const online = useOnline();
   const off = useCafeOffline({ businessId, outletId, online });
@@ -57,7 +60,7 @@ export function CafeOfflineBar({
 
   // No IndexedDB here (or still opening it): the plain offline notice.
   if (!available) return online ? null : <OfflineBanner online={false} />;
-  const showOffline = !online;
+  const showOffline = !online || assumeOffline;
   if (!showOffline && off.waitingCount === 0 && off.attention.length === 0) return null;
 
   return (
@@ -66,7 +69,7 @@ export function CafeOfflineBar({
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-900">
           <WifiOff className="size-4 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1">
-            <span className="font-semibold">No internet.</span> Keep taking orders: the KOT prints here as{" "}
+            <span className="font-semibold">{online ? "The orders board did not load." : "No internet."}</span> Keep taking orders: the KOT prints here as{" "}
             <strong>{off.deviceLabel ?? "this tablet"}-…</strong> and reaches the kitchen screen when you are back online.
             {off.waitingCount > 0 ? ` ${off.waitingCount} ${off.waitingCount === 1 ? "KOT is" : "KOTs are"} waiting on this tablet.` : ""}
           </p>
