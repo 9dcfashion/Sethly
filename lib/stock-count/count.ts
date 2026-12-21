@@ -67,6 +67,26 @@ export function effectiveReason(variance: Decimal | null, picked: CountReason): 
 }
 
 /** Value of a difference at the purchase price per unit, whole paise (negative for a shortfall). Null without a price. */
+/**
+ * A saved row's difference by reason (D25): what went to the Damaged or Expired bin is not a count
+ * difference; only what is still missing after that keeps the row's own reason. Quantities are negative.
+ */
+export function countReasonParts(line: {
+  variance: string | number;
+  reason: string | null;
+  damaged_qty?: string | number | null;
+  expired_qty?: string | number | null;
+}): Array<{ reason: CountReason; qty: Decimal }> {
+  const damaged = new Decimal(line.damaged_qty ?? 0);
+  const expired = new Decimal(line.expired_qty ?? 0);
+  const rest = new Decimal(line.variance).plus(damaged).plus(expired);
+  const parts: Array<{ reason: CountReason; qty: Decimal }> = [];
+  if (damaged.greaterThan(0)) parts.push({ reason: "damage", qty: damaged.negated() });
+  if (expired.greaterThan(0)) parts.push({ reason: "expired", qty: expired.negated() });
+  if (!rest.isZero() || parts.length === 0) parts.push({ reason: isCountReason(line.reason) ? line.reason : "recount", qty: rest });
+  return parts;
+}
+
 export function varianceValuePaise(variance: Decimal | null, costPaise: number | null | undefined): number | null {
   if (variance === null || costPaise === null || costPaise === undefined) return null;
   return variance.times(costPaise).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();

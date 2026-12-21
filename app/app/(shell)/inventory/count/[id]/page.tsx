@@ -9,7 +9,7 @@ import { requirePage } from "@/lib/auth/context";
 import { formatDateTime } from "@/lib/dates";
 import { Decimal, formatINR, formatQty } from "@/lib/money";
 import { unitShort } from "@/lib/recipes/units";
-import { COUNT_REASON_LABELS, formatVariance, isCountReason, varianceValuePaise, type CountReason } from "@/lib/stock-count/count";
+import { COUNT_REASON_LABELS, countReasonParts, formatVariance, varianceValuePaise, type CountReason } from "@/lib/stock-count/count";
 import { loadCount } from "@/lib/stock-count/queries";
 import { cn } from "@/lib/utils";
 import { uuid } from "@/lib/validation/common";
@@ -37,13 +37,13 @@ export default async function StockCountPage({ params }: { params: Promise<{ id:
   const byReason = new Map<CountReason, { qtyLines: number; valuePaise: number }>();
   let totalValue = 0;
   for (const l of differing) {
-    const value = varianceValuePaise(new Decimal(l.variance), l.cost_paise) ?? 0;
-    totalValue += value;
-    const reason = isCountReason(l.reason) ? l.reason : "recount";
-    const entry = byReason.get(reason) ?? { qtyLines: 0, valuePaise: 0 };
-    entry.qtyLines += 1;
-    entry.valuePaise += value;
-    byReason.set(reason, entry);
+    totalValue += varianceValuePaise(new Decimal(l.variance), l.cost_paise) ?? 0;
+    for (const part of countReasonParts(l)) {
+      const entry = byReason.get(part.reason) ?? { qtyLines: 0, valuePaise: 0 };
+      entry.qtyLines += 1;
+      entry.valuePaise += varianceValuePaise(part.qty, l.cost_paise) ?? 0;
+      byReason.set(part.reason, entry);
+    }
   }
   // Differences first (biggest loss first), then the rows that matched.
   const lines = [...count.lines].sort((a, b) => {
@@ -124,7 +124,13 @@ export default async function StockCountPage({ params }: { params: Promise<{ id:
                     {formatVariance(v)}
                   </td>
                   <td className="px-3 py-2">
-                    {v.isZero() ? <StatusBadge label="Matched" tone="green" /> : COUNT_REASON_LABELS[isCountReason(l.reason) ? l.reason : "recount"]}
+                    {v.isZero() ? (
+                      <StatusBadge label="Matched" tone="green" />
+                    ) : (
+                      countReasonParts(l)
+                        .map((part, _i, all) => (all.length > 1 ? `${COUNT_REASON_LABELS[part.reason]} ${formatVariance(part.qty)}` : COUNT_REASON_LABELS[part.reason]))
+                        .join(" · ")
+                    )}
                   </td>
                   {showCost ? <td className="tabular px-3 py-2 text-right">{value ? formatINR(value) : ""}</td> : null}
                 </tr>

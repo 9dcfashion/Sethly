@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Decimal } from "@/lib/money";
 import {
   countPayloadItems,
+  countReasonParts,
   countVariance,
   effectiveReason,
   filterCountRows,
@@ -119,5 +120,20 @@ describe("filterCountRows", () => {
   it("an exact barcode or SKU (a scan) returns only that item", () => {
     expect(filterCountRows(rows, { query: "8901058000017", categoryId: null }).map((r) => r.name)).toEqual(["Maggi 70 g"]);
     expect(filterCountRows(rows, { query: "mg4", categoryId: null }).map((r) => r.name)).toEqual(["Maggi masala 4-pack"]);
+  });
+});
+
+describe("countReasonParts (the saved count sheet, D25)", () => {
+  const show = (l: Parameters<typeof countReasonParts>[0]) => countReasonParts(l).map((p) => `${p.reason} ${p.qty.toString()}`);
+  it("a shortfall that all went to a bin is not a count difference", () => {
+    expect(show({ variance: "-32", reason: "recount", damaged_qty: "32" })).toEqual(["damage -32"]);
+    expect(show({ variance: "-4", reason: "recount", expired_qty: "4" })).toEqual(["expired -4"]);
+  });
+  it("what is still missing keeps the row's reason", () => {
+    expect(show({ variance: "-38", reason: "recount", damaged_qty: "32" })).toEqual(["damage -32", "recount -6"]);
+    expect(show({ variance: "-1.9", reason: "theft" })).toEqual(["theft -1.9"]);
+  });
+  it("a surplus or an unknown reason is a count difference", () => {
+    expect(show({ variance: "2", reason: null })).toEqual(["recount 2"]);
   });
 });

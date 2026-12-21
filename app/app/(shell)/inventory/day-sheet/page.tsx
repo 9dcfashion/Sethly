@@ -9,6 +9,7 @@ import { param, type SearchParams } from "@/lib/list";
 import { formatQty, type Decimal } from "@/lib/money";
 import { unitShort } from "@/lib/recipes/units";
 import { buildDaySheet, type DayMovement } from "@/lib/stock-count/day-sheet";
+import { RECEIVE_REASONS } from "@/lib/transfers/pricing";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Day sheet" };
@@ -111,6 +112,37 @@ export default async function DaySheetPage({ searchParams }: { searchParams: Pro
     });
   }
 
+  // Lost on the way (D29: 2 croissants crushed on the challan to Counter B). They left with "Sent / in" and never
+  // arrived, so say so here: on the sending outlet's sheet and on the receiving one's.
+  let lost: Array<{ productId: string; qty: string; reason: string | null; no: number; from: string; to: string }> = [];
+  if (productIds.length > 0) {
+    const { data: lostRows } = await ctx.supabase
+      .from("stock_transfer_receipts")
+      .select("product_id, damaged_qty, reason, stock_transfers!inner(transfer_no, from_outlet_id, to_outlet_id, from_outlet_name, to_outlet_name)")
+      .eq("business_id", ctx.business.id)
+      .gt("damaged_qty", 0)
+      .in("product_id", productIds)
+      .gte("created_at", from)
+      .lt("created_at", to)
+      .limit(200);
+    type LostRow = {
+      product_id: string;
+      damaged_qty: number | string;
+      reason: string | null;
+      stock_transfers: { transfer_no: number; from_outlet_id: string; to_outlet_id: string; from_outlet_name: string; to_outlet_name: string } | null;
+    };
+    lost = ((lostRows ?? []) as unknown as LostRow[])
+      .filter((r) => r.stock_transfers && (r.stock_transfers.from_outlet_id === outlet.id || r.stock_transfers.to_outlet_id === outlet.id))
+      .map((r) => ({
+        productId: r.product_id,
+        qty: String(r.damaged_qty),
+        reason: RECEIVE_REASONS.find((x) => x.value === r.reason)?.label ?? null,
+        no: r.stock_transfers!.transfer_no,
+        from: r.stock_transfers!.from_outlet_name,
+        to: r.stock_transfers!.to_outlet_name,
+      }));
+  }
+
   return (
     <>
       <PageHeader
@@ -167,6 +199,16 @@ export default async function DaySheetPage({ searchParams }: { searchParams: Pro
           </table>
         </div>
       )}
+      {lost.length > 0 ? (
+        <ul className="mt-3 grid gap-1 text-sm text-[#b85f00]" aria-label="Lost on the way">
+          {lost.map((l, i) => (
+            <li key={`${l.productId}-${i}`}>
+              Lost on the way: {formatQty(l.qty)} {unitShort(products.get(l.productId)?.unit_code)} {products.get(l.productId)?.name ?? "item"}
+              {l.reason ? ` (${l.reason.toLowerCase()})` : ""} on transfer #{l.no}, {l.from} → {l.to}. They left {l.from} in &quot;Sent / in&quot; and did not arrive.
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </>
   );
 }
