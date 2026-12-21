@@ -27,6 +27,7 @@ import {
 } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
 import { verifyRetailSale } from "@/lib/retail/verify";
+import { verifySaleCoupon } from "@/lib/coupons/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { InvoiceSource } from "@/lib/types/db";
 import type { SaleData } from "@/lib/validation/sales";
@@ -226,6 +227,15 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     retailWarnings.push(...retail.problems.map((message) => ({ code: "retail_check", message })));
   }
 
+  // Wave 3 (coupons): a coupon code on the bill (meta.coupon_id, each line's meta.coupon_paise) is
+  // worked out again here; only then is it outside the cashier's limit. The database records the
+  // use and enforces the use limits under a lock (coupon_on_invoice).
+  const coupon = await verifySaleCoupon({ businessId: business.id, outletId: outlet.id, data });
+  if (coupon.problems.length > 0) {
+    if (!offline) return { ok: false, code: "invalid", message: coupon.problems[0] };
+    retailWarnings.push(...coupon.problems.map((message) => ({ code: "coupon_check", message })));
+  }
+
   // A friendly early check; the database enforces the same limit authoritatively.
   // Neither offers (the shop's own prices, re-worked above) nor the owner's timed clearance
   // rules count against the cashier's limit: the same figure post_sales_invoice checks.
@@ -235,13 +245,14 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
       ? clearanceAllowancePaise(
           data.lines.map((l, i) => {
             const offer = Math.min(l.offer_discount_paise ?? 0, l.discount_paise);
-            return { productId: l.product_id, grossPaise: computedLines[i].grossPaise - offer, lineDiscountPaise: l.discount_paise - offer };
+            const couponShare = Math.min(coupon.perLine[i] ?? 0, l.discount_paise - offer);
+            return { productId: l.product_id, grossPaise: computedLines[i].grossPaise - offer, lineDiscountPaise: l.discount_paise - offer - couponShare };
           }),
           await loadClearanceRules(ctx, data.outlet_id),
           new Date(),
         )
       : 0;
-  const limitedPaise = totals.discountPaise - retail.offerTotalPaise - clearancePaise;
+  const limitedPaise = totals.discountPaise - retail.offerTotalPaise - coupon.totalPaise - clearancePaise;
   // With a manager's approval (data.approval_id) the database checks the approved percent.
   if (!offline && limitedPaise > 0 && !data.approval_id) {
     const limit = ctx.can("sales.discount") ? Number(ctx.role.max_discount_percent) : 0;
@@ -455,7 +466,8 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
         igst_paise: c.igstPaise,
         cess_paise: c.cessPaise,
         total_paise: c.totalPaise,
-        offer_discount_paise: Math.min(retail.offerPaise[i] ?? 0, c.discountPaise),
+        // A listed coupon's share counts like an offer (outside the cashier's limit in post_sales_invoice).
+        offer_discount_paise: Math.min((retail.offerPaise[i] ?? 0) + (coupon.perLine[i] ?? 0), c.discountPaise),
         // Specialist trades (lib/trade): pieces by serial, second-hand margin-scheme lines.
         ...(line.serials?.length ? { serials: line.serials } : {}),
         ...(line.margin ? { margin: line.margin } : {}),
@@ -472,7 +484,7 @@ export async function postInvoice(ctx: AppContext, data: SaleData, source: Invoi
     })),
     notify: data.notify,
     whatsapp_opt_in: data.whatsapp_opt_in,
-    ...(data.meta ? { meta: data.meta } : {}),
+    ...(coupon.meta ? { meta: coupon.meta } : {}),
   };
 
   // post_sales_invoice_trade wraps post_sales_invoice (same payload) and, in the same transaction,

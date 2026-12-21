@@ -15,6 +15,7 @@
 import { lineGross, percentOf } from "@/lib/gst/engine";
 import { istDateString } from "@/lib/dates";
 import { allocateProportionally } from "@/lib/money";
+import { spreadCoupon } from "@/lib/coupons/engine";
 import type { CartLine, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { evaluateOffers } from "./offers";
 import { slabLowCeiling, slabRate } from "./slab";
@@ -93,6 +94,18 @@ export function slabNotes(
   );
 }
 
+/** Lines with their own discount and the coupon's share as one amount (lib/pos/cart computeCart spreads it the same way). */
+function withCouponDiscounts(lines: CartLine[], coupon: NonNullable<CartState["coupon"]>): CartLine[] {
+  const own = lines.map((l) => {
+    const gross = lineGross(l.quantity, l.unitPricePaise);
+    const offer = Math.min(Math.max(l.offerDiscountPaise ?? 0, 0), gross);
+    return offer + resolve(l.discount, gross - offer);
+  });
+  const spread = spreadCoupon(coupon, lines.map((l, i) => lineGross(l.quantity, l.unitPricePaise) - own[i]));
+  if (!spread.ok) return lines;
+  return lines.map((l, i) => ({ ...l, offerDiscountPaise: 0, discount: { kind: "amount" as const, paise: own[i] + spread.shares[i] } }));
+}
+
 export function applyRetailPricing(cart: CartState, ctx: PosContext): CartState {
   let lines = shareStock(fillPacks(cart.lines));
 
@@ -113,7 +126,9 @@ export function applyRetailPricing(cart: CartState, ctx: PosContext): CartState 
   // ── Clothing / footwear slab ──────────────────────────────────────────────
   if (lines.some((l) => l.gstSlab || l.slab)) {
     const chargeTax = ctx.gstScheme === "regular";
-    const notes = slabNotes(lines, cart.billDiscount);
+    // Wave 3: a coupon is part of what each piece is charged (as the server re-checks it: the
+    // line's whole discount as one amount), so it can bring a piece under ₹2,500 too.
+    const notes = slabNotes(cart.coupon ? withCouponDiscounts(lines, cart.coupon) : lines, cart.billDiscount);
     lines = lines.map((l, i) => {
       const note = chargeTax ? notes[i] : null;
       const gstRate = note ? note.rate : (l.baseGstRate ?? l.gstRate);

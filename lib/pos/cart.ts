@@ -32,6 +32,7 @@ import { applyRetailPricing } from "@/lib/retail/pricing";
 import { offerPayload, syncRetailLine } from "@/lib/retail/catalog";
 import { serialIssue } from "@/lib/trade/serials";
 import { istDateString } from "@/lib/dates";
+import { couponShortMessage, spreadCoupon } from "@/lib/coupons/engine";
 import { syncBatchLine, withPickedBatch } from "./stock-lines";
 import type { SaleInput } from "@/lib/validation/sales";
 import type {
@@ -565,6 +566,12 @@ export interface CartSummary {
   discountPercent: number;
   /** Discount given by offers (part of totals.discountPaise). */
   offerDiscountPaise?: number;
+  /** Wave 3: the coupon's amount (part of the line discounts), 0 without one or below its minimum. */
+  couponPaise?: number;
+  /** Wave 3: the coupon's share on each line, in line order. */
+  couponShares?: number[];
+  /** Wave 3: why the coupon gives nothing yet ("Add ₹35 more …"), or null. */
+  couponProblem?: string | null;
   /**
    * The discount the role limit (or a manager's approval) applies to: everything except
    * what offers and clearance rules gave. post_sales_invoice checks the same figure.
@@ -590,7 +597,14 @@ export function computeCart(cartIn: CartState, ctx: PosContext): CartSummary {
   });
   const interState = isInterState(ctx.sellerStateCode, pos.stateCode);
 
-  const lineDiscountsPaise = cart.lines.map(lineDiscountPaise);
+  const ownLineDiscountsPaise = cart.lines.map(lineDiscountPaise);
+  // Wave 3: a coupon is spread over what offers and line discounts left, before the bill discount.
+  const couponSpread = cart.coupon
+    ? spreadCoupon(cart.coupon, cart.lines.map((l, i) => lineGrossPaise(l) - ownLineDiscountsPaise[i]))
+    : null;
+  const couponShares = couponSpread?.ok ? couponSpread.shares : cart.lines.map(() => 0);
+  const couponPaise = couponSpread?.ok ? couponSpread.paise : 0;
+  const lineDiscountsPaise = ownLineDiscountsPaise.map((d, i) => d + couponShares[i]);
   const net = cart.lines.reduce((sum, l, i) => sum + lineGrossPaise(l) - lineDiscountsPaise[i], 0);
   const billDiscountPaise = resolveDiscount(cart.billDiscount, net);
 
@@ -610,8 +624,11 @@ export function computeCart(cartIn: CartState, ctx: PosContext): CartSummary {
   });
 
   const offerDiscountPaise = cart.lines.reduce((sum, l, i) => sum + Math.min(l.offerDiscountPaise ?? 0, lineDiscountsPaise[i]), 0);
-  // What the cashier's limit applies to: neither offers nor clearance prices count.
-  const limitDiscountPaise = Math.max(totals.discountPaise - offerDiscountPaise - clearanceDiscountPaise(cart.lines, lineDiscountsPaise), 0);
+  // What the cashier's limit applies to: neither offers, a listed coupon nor clearance prices count.
+  const limitDiscountPaise = Math.max(
+    totals.discountPaise - offerDiscountPaise - couponPaise - clearanceDiscountPaise(cart.lines, ownLineDiscountsPaise),
+    0,
+  );
 
   return {
     totals,
@@ -625,8 +642,11 @@ export function computeCart(cartIn: CartState, ctx: PosContext): CartSummary {
       lineGstRates: totals.lines.map((l) => l.gstRate),
       bosForExemptOnly: ctx.bosForExemptOnly,
     }),
-    discountPercent: discountPercent(totals.discountPaise - offerDiscountPaise, totals.subtotalPaise),
+    discountPercent: discountPercent(totals.discountPaise - offerDiscountPaise - couponPaise, totals.subtotalPaise),
     offerDiscountPaise,
+    couponPaise,
+    couponShares,
+    couponProblem: cart.coupon && couponSpread ? couponShortMessage(cart.coupon, couponSpread) : null,
     limitDiscountPaise,
     limitDiscountPercent: discountPercent(limitDiscountPaise, totals.subtotalPaise),
     rateSummary: chargeTax ? summariseByRate(totals.lines) : [],
@@ -639,8 +659,16 @@ export function computeCart(cartIn: CartState, ctx: PosContext): CartSummary {
  * or "offers" when only offers gave it. Offers are not a % the cashier gave, so a bill
  * with only an offer must not read "− ₹1,000.00 (0%)".
  */
-export function discountNote(summary: Pick<CartSummary, "discountPercent" | "offerDiscountPaise">): string {
+export function discountNote(summary: Pick<CartSummary, "discountPercent" | "offerDiscountPaise" | "couponPaise">): string {
   const offers = summary.offerDiscountPaise ?? 0;
+  const coupon = summary.couponPaise ?? 0;
+  // Wave 3: a coupon is named like an offer ("coupon", "coupon ₹50 + 2%").
+  if (coupon > 0) {
+    if (offers <= 0 && summary.discountPercent <= 0) return "coupon";
+    return [offers > 0 ? `offers ${formatINR(offers)}` : null, `coupon ${formatINR(coupon)}`, summary.discountPercent > 0 ? `${summary.discountPercent}%` : null]
+      .filter(Boolean)
+      .join(" + ");
+  }
   if (offers <= 0) return `${summary.discountPercent}%`;
   if (summary.discountPercent <= 0) return "offers";
   return `offers ${formatINR(offers)} + ${summary.discountPercent}%`;
@@ -843,6 +871,7 @@ export function buildSaleInput(cartIn: CartState, ctx: PosContext, payments: Pay
   if (!paid.ok) return { ok: false, error: paid.error ?? "Check the payments", issues: [] };
 
   const notifyEmail = !!options.notifyEmail && !!email;
+  const couponOn = !!cart.coupon && (summary.couponPaise ?? 0) > 0;
   const canWhatsapp = !!customer?.id && !!phone && (customer.whatsapp_opt_in || !!options.whatsappOptIn);
   const { totals } = summary;
 
@@ -878,8 +907,10 @@ export function buildSaleInput(cartIn: CartState, ctx: PosContext, payments: Pay
       cess_rate: l.cessRate,
       offer_discount_paise: Math.min(l.offerDiscountPaise ?? 0, summary.lineDiscountsPaise[i]),
       ...(l.serials?.length ? { serials: l.serials } : {}),
-      // Wave-2 seam: per-line facts for the server (batch sold, hand-over outlet …).
-      ...(l.meta && Object.keys(l.meta).length > 0 ? { meta: l.meta } : {}),
+      // Wave-2 seam: per-line facts for the server (batch sold, hand-over outlet …); wave 3: the coupon's share.
+      ...(couponOn || (l.meta && Object.keys(l.meta).length > 0)
+        ? { meta: { ...(l.meta ?? {}), ...(couponOn ? { coupon_paise: summary.couponShares?.[i] ?? 0 } : {}) } }
+        : {}),
     })),
     offers: offerPayload(cart),
     bill_discount_paise: summary.billDiscountPaise,
@@ -891,10 +922,12 @@ export function buildSaleInput(cartIn: CartState, ctx: PosContext, payments: Pay
     notes: cart.notes.trim() || null,
     approval_id: cart.discountApproval?.id ?? null,
     // Facts for the server (prescription, ...) and, for a marketplace order, the marketplace and its order number.
-    ...(cart.channelOrder || (cart.meta && Object.keys(cart.meta).length > 0) || (customer?.id && customer.bought_by)
+    ...(cart.channelOrder || couponOn || (cart.meta && Object.keys(cart.meta).length > 0) || (customer?.id && customer.bought_by)
       ? {
           meta: {
             ...(cart.meta ?? {}),
+            // Wave 3: the coupon, checked again by the server and recorded by the database.
+            ...(couponOn && cart.coupon ? { coupon_id: cart.coupon.id, coupon_code: cart.coupon.code, coupon_paise: summary.couponPaise } : {}),
             // Khata: which family member / staff bought on the account (shown on the statement).
             ...(customer?.id && customer.bought_by ? { bought_by: customer.bought_by.slice(0, 100) } : {}),
             ...(cart.channelOrder

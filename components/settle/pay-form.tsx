@@ -118,6 +118,7 @@ export function PayForm({
   tips = false,
   tipWaiters,
   outletId = null,
+  couponCode = null,
 }: {
   orderId: string;
   billNo: number;
@@ -146,6 +147,8 @@ export function PayForm({
   tipWaiters?: Array<{ name: string; valuePaise: number }>;
   /** The order's outlet: offers "UPI slow? Mark waiting" (D01 late UPI) when set. */
   outletId?: string | null;
+  /** Wave 3: the coupon applied on this bill (its amount is already in totalPaise). */
+  couponCode?: string | null;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -216,6 +219,7 @@ export function PayForm({
       marketing_opt_in: wantOffers,
       company: companyInput(company),
       tip: tips ? tipInput(tip, tipMode) : null,
+      ...(couponCode ? { coupon_code: couponCode } : {}),
     };
     const change = changeAfterTip;
     run(() => settleOrderBillAction(input), {

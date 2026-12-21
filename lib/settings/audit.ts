@@ -212,6 +212,9 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "offer.added": "Offer added",
   "offer.changed": "Offer changed",
   "offer.removed": "Offer deleted",
+  // Wave 3: coupon codes (lib/coupons)
+  "offer.coupon_added": "Coupon code added",
+  "offer.coupon_changed": "Coupon code changed",
   "product.pack_size_added": "Box or pack size added",
   "product.pack_size_changed": "Box or pack size changed",
   "product.pack_size_removed": "Box or pack size removed",
@@ -289,6 +292,7 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   gift_vouchers: "Gift voucher",
   metal_rates: "Gold or silver rate",
   offers: "Offer",
+  coupons: "Coupon code",
   product_units: "Box or pack size",
   retail_settings: "Shop extras settings",
   gst_amendments: "GST correction",

@@ -57,6 +57,7 @@ export function BillSummary({
   onOpenCustomer,
   onSupplyType,
   onOpenDiscount,
+  couponSlot,
 }: {
   cart: CartState;
   summary: CartSummary;
@@ -65,6 +66,8 @@ export function BillSummary({
   onOpenCustomer: () => void;
   onSupplyType: (value: "b2c" | "b2b") => void;
   onOpenDiscount: () => void;
+  /** Wave 3: the coupon code box, or the coupon applied (components/coupons). */
+  couponSlot?: React.ReactNode;
 }) {
   const { totals } = summary;
   const customer = cart.customer;
@@ -167,6 +170,7 @@ export function BillSummary({
             {discountIssue?.message ?? `Your discount limit is ${ctx.maxDiscountPercent}% of the bill`}
           </p>
         ) : null}
+        {couponSlot}
 
         {summary.chargeTax ? (
           <>

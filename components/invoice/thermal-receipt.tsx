@@ -1,4 +1,5 @@
-import { FREE_LABEL, codeLabel, isCountUnit, type InvoiceView, type InvoiceViewLine } from "@/lib/invoices/view";
+import { Fragment } from "react";
+import { FREE_LABEL, INVOICE_PART_LABELS, codeLabel, isCountUnit, type InvoiceView, type InvoiceViewLine } from "@/lib/invoices/view";
 import { formatINR, formatUnitPrice } from "@/lib/money";
 
 const money = (paise: number) => (Number.isInteger(paise) ? formatINR(paise, { symbol: false }) : formatUnitPrice(paise, { symbol: false }));
@@ -183,8 +184,12 @@ export function ThermalReceipt({
       <Rule />
       <Row left="Item" right="Amount" bold />
       <Rule />
-      {view.lines.map((line) => (
-        <SlipLine key={line.lineNo} line={line} options={options} />
+      {view.lines.map((line, i) => (
+        <Fragment key={line.lineNo}>
+          {/* D01: a bill with restaurant service and goods prints each part under its own heading. */}
+          {line.part && line.part !== view.lines[i - 1]?.part ? <p className="thermal-bold">{INVOICE_PART_LABELS[line.part]}</p> : null}
+          <SlipLine line={line} options={options} />
+        </Fragment>
       ))}
       {billCode ? <p className="thermal-small">{billCode}</p> : null}
       <Rule />
@@ -195,6 +200,8 @@ export function ThermalReceipt({
         <Row left="Subtotal" right={money(t.subtotalPaise)} />
       )}
       {t.discountPaise > 0 ? <Row left={view.showTax ? "Discount given" : "Discount"} right={`-${money(t.discountPaise)}`} /> : null}
+      {/* Wave 3: the coupon code given (part of the discount above). */}
+      {view.coupon ? <p className="thermal-small">{`  incl. coupon ${view.coupon.code} -${money(view.coupon.discountPaise)}`}</p> : null}
       {view.showTax && !view.interState ? <Row left="CGST" right={money(t.cgstPaise)} /> : null}
       {view.showTax && !view.interState ? <Row left={view.stateTax ?? "SGST"} right={money(t.sgstPaise)} /> : null}
       {view.showTax && view.interState ? <Row left="IGST" right={money(t.igstPaise)} /> : null}

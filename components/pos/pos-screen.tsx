@@ -15,6 +15,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { normaliseMobile } from "@/lib/gst";
 import { Decimal, formatINR } from "@/lib/money";
+import { checkCouponAction, listTillCouponCodesAction } from "@/lib/coupons/actions";
+import { normaliseCouponCode } from "@/lib/coupons/engine";
+import { couponAppliedText } from "@/lib/coupons/rules";
+import { CouponEntry } from "@/components/coupons/coupon-entry";
 import {
   addManualItem,
   addProduct,
@@ -155,6 +159,8 @@ export function PosScreen({
   const [weighing, setWeighing] = useState<CatalogProduct | null>(null);
   const [styleGrid, setStyleGrid] = useState<CatalogProduct | null>(null);
   const offersShown = useRef<{ uuid: string; names: Set<string> }>({ uuid: "", names: new Set() });
+  // Wave 3: codes of the coupons running here today (a scanned coupon is applied without a typo round trip).
+  const [tillCoupons, setTillCoupons] = useState<string[] | null>(null);
   // Specialist trades (components/trade): the product waiting for its serial, the gold piece dialog.
   const [serialFor, setSerialFor] = useState<CatalogProduct | null>(null);
   const [goldOpen, setGoldOpen] = useState(false);
@@ -314,6 +320,34 @@ export function PosScreen({
     const problem = addSerial(product, r.data.serial);
     if (problem) toast.error(problem);
     else toast.success(`${product.name} (${r.data.serial}) added`);
+    return true;
+  }
+
+  /**
+   * Wave 3: a scanned or typed code that is no product (nor a serial) may be a coupon running at
+   * this outlet: apply it to the bill in one step.
+   */
+  async function lookupCode(code: string): Promise<boolean> {
+    if (serialsOn && (await lookupSerial(code))) return true;
+    const typed = normaliseCouponCode(code);
+    if (!tillCoupons?.includes(typed)) return false;
+    const r = await checkCouponAction({
+      code: typed,
+      outlet_id: ctx.outletId,
+      where: "shop",
+      customer_id: cart.customer?.id ?? null,
+      phone: cart.customer?.phone || null,
+    }).catch(() => null);
+    if (!r) {
+      toast.error("Could not reach the server to check the coupon. Try again.");
+      return true;
+    }
+    if (!r.ok) {
+      toast.error(r.error);
+      return true;
+    }
+    setRawCart((current) => ({ ...current, coupon: r.data.terms }));
+    toast.success(`Coupon ${r.data.terms.code} applied`);
     return true;
   }
 
@@ -563,6 +597,19 @@ export function PosScreen({
     writeStored(recentKey, JSON.stringify(pushRecent(parseRecent(readStored(recentKey)), billCart.lines.map((l) => l.productId).reverse())));
   }
 
+  // Wave 3: the coupon codes running at this outlet today, for scans (online only; none offline).
+  useEffect(() => {
+    let live = true;
+    listTillCouponCodesAction({ outlet_id: ctx.outletId, where: "shop" })
+      .then((r) => {
+        if (live && r.ok) setTillCoupons(r.data);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [ctx.outletId]);
+
   // ── Keyboard shortcuts ────────────────────────────────────────────────────
   const onShortcut = useEffectEvent((e: KeyboardEvent) => {
     const fKey = e.key === "F2" || e.key === "F4" || e.key === "F6" || e.key === "F8" || e.key === "F9";
@@ -660,8 +707,27 @@ export function PosScreen({
     </Button>
   );
 
+  // Wave 3: coupon code box (or the coupon applied) under the bill discount.
+  const couponSlot =
+    cart.lines.length > 0 ? (
+      <CouponEntry
+        outletId={ctx.outletId}
+        where="shop"
+        applied={cart.coupon ? { code: cart.coupon.code, paise: summary.couponPaise ?? 0, problem: summary.couponProblem ?? null } : null}
+        onApplied={(checked) => {
+          setRawCart((current) => ({ ...current, coupon: checked.terms }));
+          const next = computeCart({ ...cart, coupon: checked.terms }, ctx);
+          if ((next.couponPaise ?? 0) > 0) toast.success(couponAppliedText(checked.terms.code, next.couponPaise ?? 0));
+        }}
+        onRemove={() => setRawCart((current) => ({ ...current, coupon: null }))}
+        customer={{ id: cart.customer?.id ?? null, phone: cart.customer?.phone || null }}
+        className="mt-1"
+      />
+    ) : null;
+
   const billSummary = (
     <BillSummary
+      couponSlot={couponSlot}
       cart={cart}
       summary={summary}
       ctx={ctx}
@@ -689,7 +755,7 @@ export function PosScreen({
             onAdjustSelected={adjustSelected}
             onAddManual={openManual}
             onScanCode={onScanCode}
-            onUnknownCode={serialsOn ? lookupSerial : undefined}
+            onUnknownCode={serialsOn || (tillCoupons?.length ?? 0) > 0 ? lookupCode : undefined}
           />
           <OfferStrip cart={cart} className="mt-2" />
           <MarketplaceOrderStrip
@@ -797,6 +863,7 @@ export function PosScreen({
       />
 
       <BillSheet
+        couponSlot={couponSlot}
         open={billOpen}
         onOpenChange={setBillOpen}
         cart={cart}
