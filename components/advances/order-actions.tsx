@@ -24,6 +24,8 @@ import { newClientUuid } from "@/lib/pos/uuid";
 import { whatsappUrl } from "@/lib/pos/share";
 import { useAction } from "@/lib/use-action";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
+import { useApproval } from "@/components/approvals/ask-manager-dialog";
+import { cancelStartedOrderAction } from "@/lib/controls/preorder-actions";
 import { Chips } from "./mode-chips";
 import { SettleLeftDialog } from "./order-progress";
 
@@ -184,6 +186,7 @@ export function AdvanceOrderActions(props: OrderActionProps) {
         availablePaise={availablePaise}
         canRefund={can.refund}
         onKeepPart={can.bill ? () => setDialog("settle") : undefined}
+        started={!booking && (order.status === "in_production" || order.status === "ready") ? { outletId: order.outlet_id ?? "", orderNo: order.order_no, canApprove: !!can.approve } : null}
       />
       {dialog === "settle" ? (
         <SettleLeftDialog
@@ -288,6 +291,7 @@ function MoneyBackDialog({
   availablePaise,
   canRefund,
   onKeepPart,
+  started = null,
 }: {
   kind: "refund" | "cancel";
   open: boolean;
@@ -298,6 +302,11 @@ function MoneyBackDialog({
   canRefund: boolean;
   /** Keeping part of the advance goes through "Settle": the kept part is billed with GST. */
   onKeepPart?: () => void;
+  /**
+   * Wave 3 controls (D23): the order is already being made. Cancelling needs a manager (unless this
+   * person approves), is logged for the owner, and prints the cancel slip for the decorating table.
+   */
+  started?: { outletId: string; orderNo: number; canApprove: boolean } | null;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -306,6 +315,7 @@ function MoneyBackDialog({
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const request = useRef<string | null>(null);
+  const approval = useApproval();
   const cancel = kind === "cancel";
   const hasAdvance = availablePaise > 0;
   const refundPaise = hasAdvance && canRefund ? (rupeesToPaise(amount) ?? 0) : 0;
@@ -322,6 +332,10 @@ function MoneyBackDialog({
     setError(null);
     request.current ??= newClientUuid();
     const key = request.current;
+    if (cancel && started) {
+      void cancelStarted(key);
+      return;
+    }
     if (cancel) {
       run(
         () =>
@@ -354,6 +368,47 @@ function MoneyBackDialog({
         onError: (m) => setError(m),
       });
     }
+  }
+
+  // Already at the decorating table: the manager's OK (PIN here or their phone), then the cancel slip.
+  async function cancelStarted(key: string) {
+    if (!started) return;
+    let approvalId: string | null = null;
+    if (!started.canApprove) {
+      const granted = await approval.request("cancel_order", {
+        outletId: started.outletId,
+        reason,
+        amountPaise: availablePaise > 0 ? availablePaise : null,
+        documentType: "cart",
+        documentRef: orderId,
+        documentLabel: `Order #${started.orderNo}`,
+        summary: `Cancel order #${started.orderNo}: it is already being made.${split.refundPaise > 0 ? ` Give back ${formatINR(split.refundPaise)}.` : ""}`,
+      });
+      if (!granted) return;
+      approvalId = granted.id;
+    }
+    run(
+      () =>
+        cancelStartedOrderAction({
+          order_id: orderId,
+          refund_paise: split.refundPaise,
+          mode: split.refundPaise > 0 ? mode : null,
+          reason,
+          client_uuid: key,
+          approval_id: approvalId,
+        }),
+      {
+        success: (d) =>
+          `Cancelled${d.approvedBy ? ` (approved by ${d.approvedBy})` : ""}${d.refunded_paise > 0 ? `. Give back ${formatINR(d.refunded_paise)} (${d.vouchers.map((v) => v.voucher_number).join(", ")})` : ""}. Cancel slip printing for the decorating table.`,
+        onSuccess: (d) => {
+          request.current = null;
+          if (d.started) window.open(`/app/preorders/${orderId}/cancel-slip`, "_blank", POPUP);
+          onClose();
+          router.refresh();
+        },
+        onError: (m) => setError(m),
+      },
+    );
   }
 
   return (
@@ -416,10 +471,17 @@ function MoneyBackDialog({
               {cancel ? "Keep it" : "Close"}
             </Button>
             <SubmitButton pending={pending} pendingText="Saving…" variant={cancel ? "destructive" : "brand"} disabled={hasAdvance && !canRefund}>
-              {cancel ? `Cancel ${orderLabel.split(" ")[0]}` : `Give back ${formatINR(refundPaise)}`}
+              {cancel ? `${started && !started.canApprove ? "Ask manager & cancel" : "Cancel"} ${orderLabel.split(" ")[0]}` : `Give back ${formatINR(refundPaise)}`}
             </SubmitButton>
           </DialogFooter>
         </form>
+        {cancel && started ? (
+          <p className="text-xs text-muted-foreground">
+            Already being made: {started.canApprove ? "it is listed for the owner" : "a manager approves this with their PIN, or from their phone"}, and a cancel slip prints for the
+            decorating table.
+          </p>
+        ) : null}
+        {approval.dialog}
       </DialogContent>
     </Dialog>
   );

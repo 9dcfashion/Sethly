@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Ban } from "lucide-react";
 import { z } from "zod";
 import { InvoiceCorrections } from "@/components/corrections/invoice-corrections";
+import { OfflineAttribution } from "@/components/controls/offline-attribution";
 import { InvoiceGstPanel } from "@/components/gst-return/invoice-gst-panel";
 import { DeliveryStatus } from "@/components/invoice/delivery-status";
 import { SalePhotos } from "@/components/sales/sale-photos";
@@ -252,9 +253,14 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
           {taxed ? <p className="text-muted-foreground">{invoice.is_inter_state ? "Another state: IGST" : `Same state: CGST + ${stateTaxName(invoice.place_of_supply_state)}`}</p> : null}
           {invoice.pos_override_reason ? <p className="text-muted-foreground">Place of supply changed by the cashier: {invoice.pos_override_reason}</p> : null}
           <p className="text-muted-foreground">Reverse charge: {invoice.reverse_charge ? "Yes" : "No"}</p>
-          <p className="text-muted-foreground">
-            Billed by {nameOf(invoice.created_by)} on {formatDateTime(invoice.created_at)}
-          </p>
+          {invoice.source === "pos_offline" ? (
+            // Wave 3: who made it on the till and who synced it.
+            <OfflineAttribution ctx={ctx} invoice={invoice} />
+          ) : (
+            <p className="text-muted-foreground">
+              Billed by {nameOf(invoice.created_by)} on {formatDateTime(invoice.created_at)}
+            </p>
+          )}
           {invoice.notes ? <p>Note: {invoice.notes}</p> : null}
         </Block>
       </div>

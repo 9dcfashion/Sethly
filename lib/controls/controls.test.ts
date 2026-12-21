@@ -233,9 +233,11 @@ describe("offline bills carry when they were made (back-dating guard)", () => {
       { clientUuid: uuidOf(2), patch: { status: "conflict", lastCode: "backdated", lastError: "older than 24 hours" } },
       { clientUuid: uuidOf(3), patch: { status: "conflict", lastCode: "number_conflict", lastError: "taken" } },
     ]);
-    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(1), "2026-12-21")).toBe(true);
-    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(2), "2026-12-21")).toBe(true);
-    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(3), "2026-12-21")).toBe(false);
+    // Wave 3: the bills say who made them (meta.offline.billed_by); here the owner herself.
+    const me = fixtureSeller().userId;
+    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(1), "2026-12-21", me)).toBe(true);
+    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(2), "2026-12-21", me)).toBe(true);
+    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(3), "2026-12-21", me)).toBe(false);
     const closed = t.repo.queue.get(uuidOf(1))!;
     expect(closed).toMatchObject({ status: "pending", lastCode: null });
     expect(closed.input.invoice_date).toBe("2026-12-21");
@@ -247,6 +249,6 @@ describe("offline bills carry when they were made (back-dating guard)", () => {
     expect(late.input.meta).not.toHaveProperty("backdate_approval_id");
     expect(t.repo.queue.get(uuidOf(3))!.status).toBe("conflict");
     // Already sent again: a second call does nothing.
-    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(1), "2026-12-21")).toBe(false);
+    expect(await ownerAcceptBackdatedBill(t.repo, uuidOf(1), "2026-12-21", me)).toBe(false);
   });
 });

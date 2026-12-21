@@ -1,32 +1,36 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { logRefusalAction } from "@/lib/controls/actions";
-import { deviceInfo } from "@/lib/controls/device";
+import { logBackedOut } from "@/lib/controls/log-refusal";
 
 /**
- * On the "no access" page: someone opened a page their role cannot use (a cashier going to
- * the credit note page to refund a paid bill). Logged once as a refused attempt; two in 10
- * minutes alert the owner.
+ * On the "no access" page: someone tried something on a paid bill their role cannot do (a
+ * cashier going to the credit note page to refund a paid bill). Logged once as a refused
+ * attempt; two in 10 minutes alert the owner. Wave 3: only when the page says what was tried
+ * (a sensitive action), so landing on a page the role does not have is not counted.
  */
-export function LogRefusedPage({ outletId }: { outletId: string }) {
+export function LogRefusedPage({
+  outletId,
+  action,
+  billId,
+  billLabel,
+}: {
+  outletId: string;
+  action: string;
+  billId: string | null;
+  billLabel: string | null;
+}) {
   const sent = useRef(false);
   useEffect(() => {
     if (sent.current) return;
     sent.current = true;
-    let from: string | null = null;
-    try {
-      from = document.referrer ? new URL(document.referrer).pathname.slice(0, 200) : null;
-    } catch {
-      from = null;
-    }
-    void logRefusalAction({
-      outlet_id: outletId,
-      action: "page",
-      document_label: from ? `From ${from}` : "A page their role cannot use",
-      device_key: deviceInfo().device_key,
-      detail: { from },
-    }).catch(() => undefined);
-  }, [outletId]);
+    logBackedOut({
+      outletId,
+      action,
+      documentType: billId ? "bill" : null,
+      documentId: billId,
+      documentLabel: billLabel,
+    });
+  }, [outletId, action, billId, billLabel]);
   return null;
 }

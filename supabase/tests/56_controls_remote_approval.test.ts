@@ -139,7 +139,7 @@ describe("15:10–15:16 the owner approves from her phone", () => {
     expect(Number(coke.discount_paise)).toBe(0);
   });
 
-  it("says no with a reason, and runs out after 15 minutes", async () => {
+  it("says no with a reason, and runs out after 10 minutes", async () => {
     const cart2 = randomUUID();
     const r = await rpc<Row>(pinky, "request_remote_approval", {
       p: JSON.stringify({ outlet_id: biz.outletId, kind: "discount", percent: 25, document_type: "cart", document_ref: cart2, summary: "25% off" }),
@@ -157,6 +157,11 @@ describe("15:10–15:16 the owner approves from her phone", () => {
     await db.query(`update public.approval_requests set expires_at = now() - interval '1 minute' where id = $1`, [late.request_id]);
     expect((await rpc<Row>(pinky, "approval_request_status", { p_request_id: late.request_id })).status).toBe("expired");
     await expectHint(rpc(kapoor, "decide_approval_request", { p_request_id: late.request_id, p_approve: true, p: JSON.stringify({}) }), "request_expired");
+    // Wave 3 (20261223050000): the owner's "no" and a request that ran out are both refused
+    // attempts, so Pinky's two in 10 minutes have already alerted the owner.
+    const early = await db.query<Row>(`select detail from public.control_events where kind = 'alert' and user_id = $1`, [pinky]);
+    expect(early.rows).toHaveLength(1);
+    expect(early.rows[0].detail).toMatchObject({ count: 2, name: "Pinky" });
     // A cashier can withdraw her own request, nobody else's.
     const mine = await rpc<Row>(pinky, "request_remote_approval", {
       p: JSON.stringify({ outlet_id: biz.outletId, kind: "cancel_bill", summary: "Cancel" }),
@@ -211,11 +216,12 @@ describe("16:40 Sethi's PIN typed on Vicky's till while he works on the back-off
 });
 
 describe("15:31–15:34 Pinky tries what her role cannot do", () => {
-  it("records each refusal and alerts the owner at the second one in 10 minutes", async () => {
+  it("records each refusal; the owner was alerted at the second one in 10 minutes, and is told once", async () => {
     const bill = randomUUID();
     await rpc(pinky, "log_control_event", { p: JSON.stringify({ outlet_id: biz.outletId, action: "cancel_bill", document_type: "bill", document_id: bill, document_label: "A/2627/00002" }) });
-    expect((await db.query(`select 1 from public.control_events where kind = 'alert' and user_id = $1`, [pinky])).rows).toHaveLength(0);
     await rpc(pinky, "log_control_event", { p: JSON.stringify({ outlet_id: biz.outletId, action: "page", document_label: "Credit note page", detail: { from: "/app/sales/x" } }) });
+    expect((await db.query(`select 1 from public.control_events where kind = 'refused' and user_id = $1 and action in ('cancel_bill', 'page')`, [pinky])).rows).toHaveLength(2);
+    // (Alerted already by the owner's "no" and the request that ran out, above: see 161 for the alert itself.)
     const alerts = await db.query<Row>(`select detail from public.control_events where kind = 'alert' and user_id = $1`, [pinky]);
     expect(alerts.rows).toHaveLength(1);
     expect(alerts.rows[0].detail).toMatchObject({ count: 2, name: "Pinky" });
@@ -236,8 +242,9 @@ describe("15:31–15:34 Pinky tries what her role cannot do", () => {
   it("puts all of it in the owner's exceptions for the day", async () => {
     const day = await rpc<Row>(kapoor, "cash_drawer_day", { p_outlet_id: biz.outletId, p_date: null });
     const x = day.exceptions;
-    expect(Number(x.refused.count)).toBe(3);
-    expect(x.refused.by_person).toEqual([{ name: "Pinky", count: 3 }]);
+    // The owner's "no", the request that ran out, cancel, the credit note page and the wrong PIN (wave 3 rule).
+    expect(Number(x.refused.count)).toBe(5);
+    expect(x.refused.by_person).toEqual([{ name: "Pinky", count: 5 }]);
     expect(x.flagged_approvals).toHaveLength(1);
     expect(x.flagged_approvals[0]).toMatchObject({ approved_by_name: "Mr Sethi", requested_by_name: "Vicky", device_label: "T1" });
     expect(Number(x.approvals.remote)).toBe(2);

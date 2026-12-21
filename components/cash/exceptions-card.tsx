@@ -61,7 +61,12 @@ export function ExceptionsCard({ exceptions: x, className }: { exceptions: Excep
               <span className="block text-xs opacity-80">
                 {x.refused.list
                   .slice(0, 4)
-                  .map((r) => `${time(r.created_at)} ${r.by_name ?? ""}: ${r.kind === "pin_wrong" ? "wrong PIN" : (REFUSED_ACTION_WORDS[r.action ?? ""] ?? r.action ?? "")}`)
+                  .map(
+                    (r) =>
+                      `${time(r.created_at)} ${r.by_name ?? ""}: ${r.kind === "pin_wrong" ? "wrong PIN" : (REFUSED_ACTION_WORDS[r.action ?? ""] ?? r.action ?? "")}${
+                        r.kind === "denied" ? " (the owner said no)" : r.detail?.why === "expired" ? " (no answer)" : r.detail?.why === "backed_out" ? " (backed out)" : ""
+                      }`,
+                  )
                   .join(" · ")}
               </span>
             </Line>

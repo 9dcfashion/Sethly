@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { setOrderCreditCapAction } from "@/lib/advances/credit-cap-actions";
 import { APPROVAL_KIND_LABELS } from "@/lib/approvals/types";
 import { decideRequestAction, pendingRequestsAction } from "@/lib/controls/actions";
+import { alertPermission, askAlertPermission, type AlertPermission } from "@/lib/controls/notify";
 import { approvalCapPaise, normaliseLineKeys, type PendingRequest } from "@/lib/controls/types";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -61,6 +62,7 @@ export function ApprovalsInbox() {
       <h2 id="inbox-title" className="flex items-center gap-2 font-semibold">
         <Smartphone className="size-4 text-navy" aria-hidden /> Waiting for you
         {requests && requests.length > 0 ? <span className="rounded-full bg-red-600 px-2 text-xs font-bold text-white">{requests.length}</span> : null}
+        <AlertsToggle />
       </h2>
       {error ? (
         <p className="text-sm text-destructive" role="alert">
@@ -74,6 +76,33 @@ export function ApprovalsInbox() {
       ) : null}
       {requests?.map((r) => <RequestCard key={r.id} request={r} onDone={() => void load()} />)}
     </section>
+  );
+}
+
+/** "Turn on alerts on this phone": a notification when a cashier asks, while the app is open (wave 3). */
+function AlertsToggle() {
+  const [permission, setPermission] = useState<AlertPermission>("unsupported");
+  useEffect(() => {
+    const t = setTimeout(() => setPermission(alertPermission()), 0);
+    return () => clearTimeout(t);
+  }, []);
+  if (permission === "unsupported" || permission === "granted") return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="ml-auto font-normal"
+      disabled={permission === "denied"}
+      title={permission === "denied" ? "Alerts are blocked for this site in the browser settings" : undefined}
+      onClick={async () => {
+        const next = await askAlertPermission();
+        setPermission(next);
+        if (next === "granted") toast.success("Alerts are on: this phone will ping when a cashier asks.");
+      }}
+    >
+      {permission === "denied" ? "Alerts blocked in the browser" : "Turn on alerts on this phone"}
+    </Button>
   );
 }
 

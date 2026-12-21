@@ -27,11 +27,14 @@ export function PosStatus({
   outletId,
   canDiscard,
   canAcceptOwn = false,
+  userId = null,
 }: {
   businessId: string;
   outletId: string | null;
   canDiscard: boolean;
   canAcceptOwn?: boolean;
+  /** Who is signed in: their own late bills go again by themselves; someone else's wait for a tap (wave 3). */
+  userId?: string | null;
 }) {
   const online = useOnline();
   const now = useNow();
@@ -128,6 +131,8 @@ export function PosStatus({
 
   // The owner's own back-dated bill: the server takes it without a PIN (a closed day's bill dated
   // today), so it never waits for an OK nobody can give. Once per bill, so a refusal cannot loop.
+  // Wave 3: only bills this person made (or an older app's bills that do not say who made them);
+  // a cashier's bill waits in Pending bills for the owner's "Accept" tap.
   const onOwnerConflicts = useEffectEvent(async () => {
     const repo = getOfflineRepo(businessId);
     if (!repo || !navigator.onLine) return;
@@ -136,18 +141,25 @@ export function PosStatus({
     );
     if (stuck.length === 0) return;
     let sent = 0;
+    let first = "";
     for (const r of stuck) {
       ownerTried.current.add(r.clientUuid);
-      if (await ownerAcceptBackdatedBill(repo, r.clientUuid, istDateString()).catch(() => false)) sent += 1;
+      if (await ownerAcceptBackdatedBill(repo, r.clientUuid, istDateString(), userId).catch(() => false)) {
+        sent += 1;
+        first ||= r.number;
+      }
     }
     if (sent === 0) return;
-    toast.message(`${sent === 1 ? `Bill ${stuck[0].number}` : `${sent} bills`} sent again as yours`, {
+    toast.message(`${sent === 1 ? `Bill ${first}` : `${sent} bills`} sent again as yours`, {
       description: "Made on this tablet earlier. A bill whose day is already closed is posted dated today; its slip keeps the date it was printed with.",
     });
     void sync(true);
   });
   useEffect(() => {
-    if (canAcceptOwn && online) void onOwnerConflicts();
+    if (!canAcceptOwn || !online) return;
+    // Next tick, like the wake-up above: it may sync (and set state) when it is done.
+    const t = setTimeout(() => void onOwnerConflicts(), 0);
+    return () => clearTimeout(t);
   }, [rows, canAcceptOwn, online]);
 
   // Every minute while anything is waiting.
@@ -303,6 +315,7 @@ export function PosStatus({
               device={activeDevice}
               canDiscard={canDiscard}
               canAcceptOwn={canAcceptOwn}
+              userId={userId}
               onChanged={() => void sync(true)}
             />
           </div>

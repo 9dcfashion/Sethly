@@ -52,6 +52,8 @@ export interface ApprovalRequest {
    * narrow it ("bakery items only"); the rupee cap is then worked out from those lines.
    */
   lines?: ApprovalLine[] | null;
+  /** Open straight on "Ask on their phone" (wave 3: one tap at the till when the manager is away). */
+  startRemote?: boolean;
 }
 
 /** A line of the bill a discount may cover. amountPaise: what the line comes to before the discount. */
@@ -115,7 +117,7 @@ export const APPROVAL_HINT_MESSAGES: Record<string, string> = {
   day_locked: "This day has been closed. A manager has to approve this.",
   not_approver: "Only people who can approve need a PIN. Give their role \"Approve with a PIN\" first.",
   request_closed: "This request has already been answered or withdrawn.",
-  request_expired: "This request has run out (15 minutes). The cashier can ask again.",
+  request_expired: "This request has run out (10 minutes). The cashier can ask again.",
   no_approver: "Nobody at this outlet can approve this. The owner can give a manager the \"Approve with a PIN\" permission.",
   too_many: "Too many requests. Wait a few minutes and try again.",
 };
