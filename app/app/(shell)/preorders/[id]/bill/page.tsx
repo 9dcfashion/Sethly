@@ -4,7 +4,7 @@ import { AdvanceBillForm } from "@/components/advances/bill-form";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { requirePage } from "@/lib/auth/context";
-import { KIND_LABELS } from "@/lib/advances/format";
+import { KIND_LABELS, refundReference } from "@/lib/advances/format";
 import { loadOrderCreditCap, loadOrderPacks } from "@/lib/advances/order-extras";
 import { loadAdvanceOrder, loadOrderProgress, loadShipToOptions, sameGstinOutlets } from "@/lib/advances/queries";
 import { uuid } from "@/lib/validation/common";
@@ -103,7 +103,11 @@ export default async function BillPreorderPage({ params }: { params: Promise<{ i
         allowExchange={order.supply_kind === "goods"}
         packs={packs}
         creditCap={creditCap}
-        defaultCredit={onKhata && detail.money.availablePaise === 0}
+        // Also with an advance (D07: ₹1,00,000 taken, ₹82,700 left): the rest of a business customer's bill goes on the khata,
+        // so a tap on the big button never records UPI money that did not come.
+        defaultCredit={onKhata}
+        refundTo={{ card: refundReference(detail.vouchers, "card"), upi: refundReference(detail.vouchers, "upi") }}
+        refundDefault={detail.vouchers.some((v) => v.kind === "receipt" && v.mode === "card") ? "card" : detail.vouchers.some((v) => v.kind === "receipt" && v.mode === "upi") ? "upi" : "cash"}
         defaultGstRate={Number(detail.items[0]?.gst_rate ?? (order.supply_kind === "service" ? order.service_gst_rate : 5))}
         defaultHsn={detail.items.find((i) => i.hsn_code)?.hsn_code ?? (order.kind === "booking" ? RESTAURANT_SAC : null)}
         businessName={ctx.business.trade_name || ctx.business.legal_name}

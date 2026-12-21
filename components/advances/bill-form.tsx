@@ -70,6 +70,8 @@ export function AdvanceBillForm({
   packs = {},
   creditCap = null,
   defaultCredit = false,
+  refundTo = {},
+  refundDefault = "cash",
 }: {
   order: {
     id: string;
@@ -110,6 +112,10 @@ export function AdvanceBillForm({
   creditCap?: { capPaise: number; approvedByName: string | null } | null;
   /** A business customer who buys on khata: the balance goes on credit unless the cashier picks another way. */
   defaultCredit?: boolean;
+  /** The card / UPI the advance came on ("••1234, the card of RV/…"): a refund goes back there (D16). */
+  refundTo?: Partial<Record<MoneyMode, string | null>>;
+  /** Advance refunds go back the way the money came: card first, then UPI, else cash. */
+  refundDefault?: MoneyMode;
 }) {
   const { run, pending } = useAction();
   const approval = useApproval();
@@ -135,7 +141,7 @@ export function AdvanceBillForm({
   );
   const [mode, setMode] = useState<BalanceMode>(defaultCredit && canCredit ? "credit" : "upi");
   const [reference, setReference] = useState("");
-  const [refundMode, setRefundMode] = useState<MoneyMode>("cash");
+  const [refundMode, setRefundMode] = useState<MoneyMode>(refundDefault);
   const [refundFailed, setRefundFailed] = useState<{ mode: MoneyMode; reason: string } | null>(null);
   const [refundLater, setRefundLater] = useState(false);
   const [chargeOn, setChargeOn] = useState(false);
@@ -217,7 +223,8 @@ export function AdvanceBillForm({
   } catch (e) {
     planError = e instanceof Error ? e.message : "Check the weights and prices";
   }
-  const refundNow = !!plan && plan.extraPaise > 0 && orderDone && canRefund && !refundLater;
+  // A cashier who may not refund gives it back here too, with a manager's PIN (D04).
+  const refundNow = !!plan && plan.extraPaise > 0 && orderDone && !refundLater;
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -251,16 +258,18 @@ export function AdvanceBillForm({
       }
     }
     let refundApproval: string | null = null;
-    if (refundNow && refundFailed && !canApprove) {
+    if (refundNow && (!canRefund || (refundFailed && !canApprove))) {
       refundApproval = granted.current.refund ?? null;
       if (!refundApproval) {
         const ok = await approval.request("payment_mode", {
           outletId: outletForApproval,
           amountPaise: plan.extraPaise,
-          reason: `${MONEY_MODE_LABELS[refundFailed.mode]} refund failed: ${refundFailed.reason}`,
+          reason: refundFailed ? `${MONEY_MODE_LABELS[refundFailed.mode]} refund failed: ${refundFailed.reason}` : `Advance left after the bill on ${order.kind === "booking" ? "booking" : "order"} #${order.order_no}`,
           documentType: "cart",
           documentRef: ticket,
-          summary: `Give back ${formatINR(plan.extraPaise)} by ${MONEY_MODE_LABELS[refundMode]} instead of ${MONEY_MODE_LABELS[refundFailed.mode]}.`,
+          summary: refundFailed
+            ? `Give back ${formatINR(plan.extraPaise)} by ${MONEY_MODE_LABELS[refundMode]} instead of ${MONEY_MODE_LABELS[refundFailed.mode]}.`
+            : `Give back ${formatINR(plan.extraPaise)} of the advance by ${MONEY_MODE_LABELS[refundMode]}.`,
         });
         if (!ok) return;
         granted.current.refund = ok.id;
@@ -283,7 +292,7 @@ export function AdvanceBillForm({
           }),
           expected_total_paise: total,
           payments: balance > 0 ? [{ mode, amount_paise: balance, reference: reference || null }] : [],
-          refund_extra_mode: extraNow > 0 && canRefund ? refundMode : null,
+          refund_extra_mode: extraNow > 0 && (canRefund || refundApproval) && !refundLater ? refundMode : null,
           notify_whatsapp: false,
           outlet_id: outletId && outletId !== order.outlet_id ? outletId : undefined,
           skip_lines: skipLines,
@@ -311,7 +320,8 @@ export function AdvanceBillForm({
           <CheckCircle2 className="size-12 text-emerald-600" aria-hidden />
           <p className="mt-1 text-lg font-semibold">Bill {done.invoiceNumber} saved</p>
           <p className="tabular text-sm text-muted-foreground">
-            {formatINR(done.totalPaise)} · advance {formatINR(done.advancePaise)}
+            {formatINR(done.totalPaise)}
+            {done.advancePaise > 0 ? ` · advance ${formatINR(done.advancePaise)}` : ""}
             {done.balancePaise > 0
               ? mode === "credit"
                 ? ` · ${formatINR(done.balancePaise)} on credit (khata)`
@@ -566,11 +576,12 @@ export function AdvanceBillForm({
           orderDone ? (
             <div className="grid gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
               <p>
-                The advance is {formatINR(plan.extraPaise)} more than the bill. {canRefund ? "Give it back by:" : "A manager can refund it from the order."}
+                The advance is {formatINR(plan.extraPaise)} more than the bill. Give it back by{canRefund ? "" : " (manager PIN)"}:
               </p>
-              {canRefund ? (
+              {plan.extraPaise > 0 ? (
                 <>
                   <Chips label="Give back by" value={refundMode} onChange={setRefundMode} options={MONEY_MODES.map((m) => ({ value: m, label: MONEY_MODE_LABELS[m] }))} />
+                  {!refundFailed && refundTo[refundMode] ? <p className="text-xs">Back to {refundTo[refundMode]}.</p> : null}
                   {refundFailed ? (
                     <div className="grid gap-2 rounded-md border border-amber-300 bg-white/60 p-2">
                       <p className="text-xs font-medium">The refund was tried by</p>
