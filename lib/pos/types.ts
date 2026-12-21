@@ -3,6 +3,7 @@
  * Framework-free on purpose: the offline POS uses exactly the same shapes
  * with a local catalog, a local customer cache and a local queue.
  */
+import type { CouponTerms } from "@/lib/coupons/engine";
 import type { ClearanceRule } from "@/lib/clearance/rules";
 import type { DocumentType, GstScheme } from "@/lib/gst/config";
 import type { PaymentMode, PrintFormat } from "@/lib/types/db";
@@ -166,6 +167,8 @@ export interface CartState {
   channelOrder?: CartChannelOrder | null;
   /** Facts for the server, copied onto the bill (payload meta), e.g. the prescription (lib/pos/stock-lines). */
   meta?: Record<string, unknown>;
+  /** Wave 3: a coupon code applied at the till (lib/coupons), spread over the lines after offers. */
+  coupon?: CouponTerms | null;
 }
 
 /** See lib/channels/marketplace.ts (ChannelOrder). */

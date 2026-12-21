@@ -47,6 +47,8 @@ export const settleOrderBillSchema = z
     company: companyBillSchema.nullish(),
     /** A voluntary tip taken with the bill (not part of the invoice). */
     tip: tipSchema.nullish(),
+    /** Wave 3: a coupon code applied on the settle screen (lib/coupons). The server looks it up and prices it. */
+    coupon_code: z.string().trim().max(40).nullish(),
   })
   .superRefine((v, ctx) => {
     const sum = v.payments.reduce((s, p) => s + p.amount_paise, 0) + v.advance_paise;

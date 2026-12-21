@@ -26,6 +26,7 @@ import {
   type TotalsOnly,
 } from "@/lib/gst";
 import { Decimal, allocateProportionally, type Paise } from "@/lib/money";
+import { couponShortMessage, spreadCoupon, type CouponTerms } from "@/lib/coupons/engine";
 import { withShareLabel } from "@/lib/table-bills/share-label";
 import { itemDisplayName } from "./labels";
 import type { ItemModifier, ItemStatus, OrderDiscount, OrderRow } from "./types";
@@ -91,7 +92,7 @@ export interface OrderBillLine {
    * waiter, for the tip split) and `restaurant_service` (a shelf item served at the table).
    * Absent when there are none.
    */
-  meta?: { served_by?: string; restaurant_service?: true };
+  meta?: { served_by?: string; restaurant_service?: true; coupon_paise?: number };
 }
 
 export type BillLineKind = "dish" | "addon" | "comp" | "service_charge" | "charge";
@@ -142,6 +143,12 @@ export interface OrderBillOptions {
    * (`RESTAURANT_SERVICE_GST_RATE`); an outlet that is "specified premises" passes 18.
    */
   restaurantServiceGstRate?: number | null;
+  /**
+   * Wave 3 (coupons): a coupon code applied at payment. It is spread over the food and shelf
+   * lines after the order discount (before the service charge), and each covered line carries
+   * its share in `meta.coupon_paise` for the server's re-check (lib/coupons).
+   */
+  coupon?: CouponTerms | null;
 }
 
 export interface OrderBill {
@@ -166,6 +173,12 @@ export interface OrderBill {
   chargesPaise: Paise;
   /** Same index as `lines`: GST on this line is paid by the app (section 9(5)), none is charged. */
   operatorTaxed: boolean[];
+  /** Wave 3: the coupon's amount on this bill (part of the line discounts), 0 without one. */
+  couponPaise?: Paise;
+  /** Wave 3: the coupon given, or null (none, or the bill is below its minimum). */
+  coupon?: { id: string; code: string } | null;
+  /** Wave 3: why the coupon gives nothing on this bill ("Add ₹35 more …"), or null. */
+  couponProblem?: string | null;
 }
 
 /** Charge lines of an order, in print order (lib/invoices/view.ts prints them as charges). */
@@ -515,6 +528,25 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
     lines[i].discount_paise = share;
   });
 
+  // ── Wave 3: a coupon on what is left of the food and shelf lines (free dishes weigh nothing) ──
+  let couponPaise = 0;
+  let couponProblem: string | null = null;
+  if (opts.coupon) {
+    const spread = spreadCoupon(
+      opts.coupon,
+      lines.map((l, i) => (sources[i].kind === "comp" ? 0 : weights[i] - l.discount_paise)),
+    );
+    couponProblem = couponShortMessage(opts.coupon, spread);
+    if (spread.ok) {
+      couponPaise = spread.paise;
+      lines.forEach((l, i) => {
+        if (sources[i].kind === "comp") return;
+        l.discount_paise += spread.shares[i];
+        l.meta = { ...(l.meta ?? {}), coupon_paise: spread.shares[i] };
+      });
+    }
+  }
+
   // ── Service charge on the discounted taxable food value (shelf goods are not served: none on them) ──
   let serviceChargePaise = 0;
   const servicePercent = toPercent(opts.serviceChargePercent);
@@ -614,5 +646,8 @@ export function computeOrderBill(items: readonly BillItem[], opts: OrderBillOpti
     itemCount: selected.length,
     chargesPaise,
     operatorTaxed,
+    couponPaise,
+    coupon: opts.coupon && couponPaise > 0 ? { id: opts.coupon.id, code: opts.coupon.code } : null,
+    couponProblem,
   };
 }

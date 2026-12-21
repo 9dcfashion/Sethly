@@ -5,7 +5,8 @@ import { formatRate, summariseByRate, type RateSummaryRow } from "@/lib/gst/engi
 import { getState, stateLabel, stateTaxName } from "@/lib/gst/states";
 import { displayHsn, maskAccountNumber } from "@/lib/gst/validators";
 import { amountInWords } from "@/lib/gst/words";
-import { Decimal, formatQty, roundPaise } from "@/lib/money";
+import { Decimal, formatQty, fractionalPaise, roundPaise } from "@/lib/money";
+import { invoiceCoupon } from "@/lib/coupons/rules";
 import type { PaymentMode } from "@/lib/types/db";
 import { lineSavingPaise, mrpSavingsPaise } from "./savings";
 import { invoiceOperatorNote } from "@/lib/channels/gst";
@@ -76,6 +77,27 @@ export interface InvoiceViewLine {
   totalPaise: number;
   /** Printed MRP per unit, only when the line sold below it ("MRP 520.00" under the item). */
   mrpPaise?: number | null;
+  /** D01: on a bill with both, "service" (restaurant service, SAC 9963) or "goods". Absent otherwise. */
+  part?: InvoicePart;
+}
+
+/** D01: the two parts of a mixed café bill, in print order. */
+export type InvoicePart = "service" | "goods";
+export const INVOICE_PART_LABELS: Record<InvoicePart, string> = { service: "Restaurant service", goods: "Goods" };
+
+/**
+ * D01 "one tax invoice with two parts": when a bill has restaurant service (SAC 9963…) and goods
+ * (any other code), every line is marked with its part and the lines print service first, then
+ * goods (in their own order within each part). A bill with only one kind, or a line without a
+ * code, prints as before.
+ */
+export function withInvoiceParts(lines: InvoiceViewLine[]): InvoiceViewLine[] {
+  if (lines.length < 2 || lines.some((l) => !l.hsn)) return lines;
+  const partOf = (l: InvoiceViewLine): InvoicePart => (l.hsn.startsWith("9963") ? "service" : "goods");
+  const parts = new Set(lines.map(partOf));
+  if (parts.size < 2) return lines;
+  const marked = lines.map((l) => ({ ...l, part: partOf(l) }));
+  return [...marked.filter((l) => l.part === "service"), ...marked.filter((l) => l.part === "goods")];
 }
 
 export interface InvoiceViewPayment {
@@ -194,6 +216,8 @@ export interface InvoiceView {
   signatoryLabel: string;
   /** E-invoice: IRN, ack no / date and the IRP's signed QR (printed as a QR code). Optional for saved slips. */
   irn?: { irn: string; ackNo: string; ackDate: string; signedQr: string | null } | null;
+  /** Wave 3: the coupon code given on this bill and its amount (already in the line discounts). Optional for saved slips. */
+  coupon?: { code: string; discountPaise: number } | null;
 }
 
 export const DEFAULT_SIGNATORY_LABEL = "Authorised Signatory";
@@ -318,6 +342,21 @@ export function preTaxPricing(item: {
 }
 
 /**
+ * The Rate (before GST) of a line priced with fractions of a paisa, to 2 decimals of a paisa:
+ * (taxable + pre-tax discount) / qty, so Qty x Rate - Disc. = Amount reads true on the bill.
+ */
+function exactRatePaise(
+  item: { quantity: number | string; price_includes_tax: boolean; taxable_paise: number; gst_rate: number | string; cess_rate: number | string },
+  exactPaise: number,
+  preTaxDiscountPaise: number,
+): number {
+  const rate = new Decimal(item.gst_rate || 0).plus(item.cess_rate || 0);
+  const qty = new Decimal(String(item.quantity || 0));
+  if (!item.price_includes_tax || rate.isZero() || qty.lessThanOrEqualTo(0)) return exactPaise;
+  return new Decimal(item.taxable_paise + preTaxDiscountPaise).dividedBy(qty).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber();
+}
+
+/**
  * Turns the stored invoice into everything a renderer needs (A4 PDF, thermal
  * slip, public page, email). Pure: no I/O, no clock, no formatting of money
  * (each renderer formats paise for its own medium).
@@ -374,6 +413,9 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
   const items = [...bundle.items].sort((a, b) => a.line_no - b.line_no);
   const lines: InvoiceViewLine[] = items.map((item) => {
     const pricing = preTaxPricing(item);
+    // Display bug 2b: an exact price (₹2.0627 a tablet) prints its rate exactly too, so that
+    // Qty x Rate visibly gives the Amount (10 x 1.965 = 19.65, not 10 x 1.97).
+    const exact = fractionalPaise(item.unit_price_exact_paise != null ? Number(item.unit_price_exact_paise) : null);
     return {
       lineNo: item.line_no,
       kind: invoiceLineKind(item),
@@ -385,7 +427,7 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
       unitPricePaise: item.unit_price_exact_paise != null ? Number(item.unit_price_exact_paise) : item.unit_price_paise,
       priceIncludesTax: item.price_includes_tax,
       discountPaise: item.discount_paise,
-      ratePaise: pricing.ratePaise,
+      ratePaise: exact !== null ? exactRatePaise(item, exact, pricing.discountPaise) : pricing.ratePaise,
       preTaxDiscountPaise: pricing.discountPaise,
       taxablePaise: item.taxable_paise,
       gstRate: showTax ? formatRate(item.gst_rate) : "",
@@ -398,6 +440,8 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
       mrpPaise: lineSavingPaise({ mrpPaise: item.mrp_paise, quantity: item.quantity, totalPaise: item.total_paise }) > 0 ? item.mrp_paise : null,
     };
   });
+
+  const printedLines = showGstFields ? withInvoiceParts(lines) : lines;
 
   const taxSummary = showTax
     ? summariseByRate(
@@ -497,7 +541,7 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
     placeOfSupply: showGstFields ? printState(invoice.place_of_supply_state, true) : null,
     reverseCharge: showGstFields ? (invoice.reverse_charge ? "Yes" : "No") : null,
 
-    lines,
+    lines: printedLines,
     totals: {
       subtotalPaise: invoice.subtotal_paise,
       discountPaise: invoice.discount_paise,
@@ -533,6 +577,10 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
         : null,
     signatoryFor: `For ${sellerName}`,
     signatoryLabel: clean(business.signatory_label) ?? DEFAULT_SIGNATORY_LABEL,
+    coupon: (() => {
+      const c = invoiceCoupon((invoice as { meta?: unknown }).meta);
+      return c ? { code: c.code, discountPaise: c.paise } : null;
+    })(),
     irn:
       bundle.irn && !cancelled
         ? { irn: bundle.irn.irn, ackNo: bundle.irn.ack_no, ackDate: bundle.irn.ack_date, signedQr: bundle.irn.signed_qr }

@@ -10,7 +10,9 @@ import { formatRate, normaliseMobile } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
 import { formatClock } from "@/lib/orders/time";
 import { updateOrderAction } from "@/lib/restaurant/actions";
-import { orderBillOptions, type OrderBill } from "@/lib/restaurant/bill";
+import { computeOrderBill, orderBillOptions, type OrderBill, type OrderBillOptions } from "@/lib/restaurant/bill";
+import type { CouponTerms } from "@/lib/coupons/engine";
+import { CouponEntry } from "@/components/coupons/coupon-entry";
 import { servedValues } from "@/lib/cafe/tips";
 import { ORDER_TYPE, orderTitle } from "@/lib/restaurant/labels";
 import type { SettleResult } from "@/lib/settle/sale";
@@ -212,6 +214,8 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
   const [splitting, setSplitting] = useState(false);
   const [paid, setPaid] = useState<PaidState | null>(null);
   const [round, setRound] = useState(0);
+  // Wave 3: a coupon typed or scanned for one bill (priced into that bill only, checked again on Pay).
+  const [coupon, setCoupon] = useState<{ billNo: number; terms: CouponTerms } | null>(null);
 
   const orderHref = `/app/orders/${order.id}`;
   const wrap = (children: React.ReactNode) => (
@@ -311,7 +315,9 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
     return wrap(<PaidSummary bills={bills} invoices={invoices} settings={settings} />);
   }
 
-  const active = bills.find((b) => b.billNo === picked) ?? bills.find((b) => b.billNo === defaultBillNo(bills)) ?? bills[0];
+  const shown = bills.find((b) => b.billNo === picked) ?? bills.find((b) => b.billNo === defaultBillNo(bills)) ?? bills[0];
+  const couponTerms = coupon && coupon.billNo === shown.billNo && !shown.paid ? coupon.terms : null;
+  const active = couponTerms ? { ...shown, bill: withCoupon(items, options, shown.billNo, couponTerms) ?? shown.bill } : shown;
   const locked = anyBillPaid(links);
   const canChangeTotals = perms.editOrder && !locked;
   const foodPaise = bills.reduce((sum, b) => sum + b.bill.subtotalPaise, 0);
@@ -394,6 +400,20 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
                     </ServiceChargeButton>
                   ) : undefined
                 }
+                couponRow={
+                  active.paid ? undefined : (
+                    <CouponEntry
+                      outletId={order.outlet_id}
+                      where="cafe"
+                      applied={couponTerms ? { code: couponTerms.code, paise: active.bill.couponPaise ?? 0, problem: active.bill.couponProblem ?? null } : null}
+                      onApplied={(checked) => setCoupon({ billNo: active.billNo, terms: checked.terms })}
+                      onRemove={() => setCoupon(null)}
+                      customer={{ phone: defaults.phone ? `+91${defaults.phone}` : null }}
+                      disabled={!online}
+                      className="py-1"
+                    />
+                  )
+                }
                 serviceOffer={
                   canChangeTotals && sc === 0 && order.order_type === "dine_in" && outletSc > 0 ? (
                     <ServiceChargeButton orderId={order.id} percent={outletSc}>
@@ -466,9 +486,11 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
               tips
               tipWaiters={billWaiters(active.bill, waiterNames)}
               outletId={order.outlet_id}
+              couponCode={active.bill.coupon?.code ?? null}
               onPaid={(result, changePaise) => {
                 setPaid({ result, changePaise, billNo: active.billNo, billCount: bills.length });
                 setSplitting(false);
+                setCoupon(null);
               }}
             />
           </div>
@@ -481,6 +503,15 @@ export function SettleScreen({ order, items, links, invoices, foodTypes, guest, 
       ) : null}
     </>,
   );
+}
+
+/** The bill priced with a coupon (the same computeOrderBill the settle action uses), or null when it cannot be. */
+function withCoupon(items: SettleScreenProps["items"], options: OrderBillOptions, billNo: number, terms: CouponTerms): OrderBill | null {
+  try {
+    return computeOrderBill(items, { ...options, billNo, coupon: terms });
+  } catch {
+    return null;
+  }
 }
 
 /** Café: what each waiter served on this bill, for the tip split preview (lines carry meta.served_by). */

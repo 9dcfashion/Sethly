@@ -1,6 +1,6 @@
 import { Decimal } from "@/lib/money";
 import { pdfMoney, pdfSigned } from "@/lib/pdf/format";
-import { FREE_LABEL, codeLabel, isCountUnit, type InvoiceView, type InvoiceViewLine } from "./view";
+import { FREE_LABEL, INVOICE_PART_LABELS, codeLabel, isCountUnit, type InvoicePart, type InvoiceView, type InvoiceViewLine } from "./view";
 
 /**
  * The A4 bill as the shopkeepers already know it: an Excel-style grid with a
@@ -90,6 +90,13 @@ export const QR_ROWS = 3;
 
 /** The Rate cell of a free line: it has no price to show, and "Free" is said once, in Amount. */
 const NO_RATE = "-";
+
+/** A rate with fractions of a paisa prints them (196.5 paise → "1.965"); a whole-paise rate as money ("1.97"). */
+function rateText(paise: number): string {
+  if (Number.isInteger(paise)) return pdfMoney(paise);
+  const [rupees, decimals] = new Decimal(paise).dividedBy(100).toFixed(4).replace(/0$/, "").split(".");
+  return `${pdfMoney(Number(rupees) * 100).split(".")[0]}.${decimals}`;
+}
 
 /** "18.00" → "9%", "3" → "1.5%", "0.25" → "0.125%". */
 function halfRate(rate: string): string {
@@ -193,7 +200,7 @@ function cellValue(key: SheetColumnKey, line: InvoiceViewLine, serial: number | 
     case "qty":
       return showUnits && line.unit ? `${line.quantity} ${line.unit}` : line.quantity;
     case "rate":
-      return free ? NO_RATE : pdfMoney(line.ratePaise);
+      return free ? NO_RATE : rateText(line.ratePaise);
     case "discount":
       return line.preTaxDiscountPaise > 0 ? pdfMoney(line.preTaxDiscountPaise) : "";
     case "gst":
@@ -278,10 +285,15 @@ export function buildInvoiceSheet(view: InvoiceView): InvoiceSheet {
   // shows its unit. Dishes in PCS next to add-ons in NOS are all plain counts and print none.
   const showUnits = view.lines.some((l) => !isCountUnit(l.unit));
   let serial = 0;
-  const rows = view.lines.map((line) => {
+  const rows: Array<{ key: string; cells: string[] }> = [];
+  view.lines.forEach((line, i) => {
+    // D01: a bill with restaurant service and goods prints a heading before each part.
+    if (line.part && line.part !== view.lines[i - 1]?.part) {
+      rows.push({ key: `part-${line.part}`, cells: columns.map((c) => (c.key === "description" ? INVOICE_PART_LABELS[line.part as InvoicePart] : "")) });
+    }
     // An add-on is part of the dish above it, so it takes no number of its own.
     const number = line.kind === "addon" && serial > 0 ? null : ++serial;
-    return { key: `${line.lineNo}`, cells: columns.map((c) => cellValue(c.key, line, number, showUnits)) };
+    rows.push({ key: `${line.lineNo}`, cells: columns.map((c) => cellValue(c.key, line, number, showUnits)) });
   });
 
   const t = view.totals;
@@ -295,6 +307,11 @@ export function buildInvoiceSheet(view: InvoiceView): InvoiceSheet {
     const needed = Math.max(bank.lines.length, bank.upiId ? QR_ROWS : 0);
     while (charges.length < needed) charges.push(null);
   }
+
+  // Wave 3: the coupon given (its amount is already in each line's Disc.).
+  const noteParts = [view.notes, view.coupon ? `Coupon ${view.coupon.code}: Rs ${pdfMoney(view.coupon.discountPaise)} off` : null].filter(
+    (p): p is string => !!p,
+  );
 
   const upper = (s: string) => s.toUpperCase();
   const words: [string, string] = view.showTax
@@ -323,7 +340,7 @@ export function buildInvoiceSheet(view: InvoiceView): InvoiceSheet {
     rows,
     subtotalLabel: view.showTax ? "Total Taxable Amount" : "Total",
     subtotal: pdfMoney(t.taxablePaise),
-    note: view.notes ? `Note: ${view.notes}` : null,
+    note: noteParts.length > 0 ? `Note: ${noteParts.join(" · ")}` : null,
     charges,
     bank,
     wordsLabel: view.showTax ? ["Tax", "Amount"] : ["Amount", "in words"],

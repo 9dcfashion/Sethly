@@ -262,6 +262,7 @@ export function BillSheet({
   onClear,
   onPay,
   extraAction,
+  couponSlot,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -281,6 +282,8 @@ export function BillSheet({
   onPay: () => void;
   /** One more button next to Hold (a shop-and-café counter's "Add to a table"). */
   extraAction?: React.ReactNode;
+  /** Wave 3: the coupon code box, or the coupon applied (components/coupons). */
+  couponSlot?: React.ReactNode;
 }) {
   const inset = useKeyboardInset();
   const customer = cart.customer;
@@ -370,6 +373,7 @@ export function BillSheet({
                   <span className="shrink-0 text-sm text-primary">{isDiscountSet(cart.billDiscount) ? "Change" : "Add"}</span>
                 </button>
               ) : null}
+              {couponSlot ? <div className="rounded-xl border bg-background px-3 py-2">{couponSlot}</div> : null}
               <Totals summary={summary} ctx={ctx} lines={cart.lines} />
             </div>
           ) : null}

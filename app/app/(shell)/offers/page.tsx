@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BarChart3, Plus, Tag } from "lucide-react";
+import { BarChart3, Plus, Tag, TicketPercent } from "lucide-react";
 import { OfferActiveSwitch } from "@/components/retail/offer-row-actions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -50,6 +50,12 @@ export default async function OffersPage() {
         description="Buy 2 Get 1, combos, % off and spend-more offers. Billing applies them by itself as items go on the bill."
         actions={
           <>
+            {/* Wave 3: coupon codes typed or scanned at the till. */}
+            <Button variant="outline" asChild>
+              <Link href="/app/offers/coupons">
+                <TicketPercent aria-hidden /> Coupon codes
+              </Link>
+            </Button>
             {ctx.can(["reports.view", "products.manage"]) ? (
               <Button variant="outline" asChild>
                 <Link href="/app/offers/report">

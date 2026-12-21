@@ -16,7 +16,8 @@ import { formatDate, formatDateTime, istDateString } from "@/lib/dates";
 import { DOCUMENT_TITLES, displayHsn, formatMobile, formatRate, stateLabel, stateTaxName, summariseByRate } from "@/lib/gst";
 import { mrpSavingsPaise } from "@/lib/invoices/savings";
 import { withAdvanceVouchers } from "@/lib/invoices/load";
-import { formatINR, formatQty } from "@/lib/money";
+import { formatINR, formatQty, formatUnitPrice } from "@/lib/money";
+import { invoiceCoupon } from "@/lib/coupons/rules";
 import type { CreditNote, Outlet, SalesInvoice, SalesInvoiceItem, SalesPayment } from "@/lib/types/db";
 import { SOURCE_LABELS, PAYMENT_MODE_LABELS } from "../labels";
 import { InvoiceActions } from "./invoice-actions";
@@ -44,6 +45,11 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
       <div className="grid gap-0.5 text-sm">{children}</div>
     </section>
   );
+}
+
+/** Display bug 2b: the price as billed, with fractions of a paisa when it has them (₹2.0627 a tablet). */
+function exactPrice(item: Pick<SalesInvoiceItem, "unit_price_paise" | "unit_price_exact_paise">): number {
+  return item.unit_price_exact_paise != null ? Number(item.unit_price_exact_paise) : item.unit_price_paise;
 }
 
 function TotalRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
@@ -104,6 +110,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
   const business = ctx.business;
   const cancelled = invoice.status === "cancelled";
   const taxed = invoice.document_type === "tax_invoice";
+  const coupon = invoiceCoupon((invoice as { meta?: unknown }).meta);
   const rateSummary = taxed
     ? summariseByRate(
         items.map((i) => ({
@@ -273,7 +280,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
               <div className="min-w-0 flex-1">
                 <p className="text-sm leading-snug font-medium break-words">{item.description}</p>
                 <p className="tabular mt-0.5 text-xs text-muted-foreground">
-                  {formatQty(item.quantity)} {item.unit_code} × {formatINR(item.unit_price_paise, { symbol: false })}
+                  {formatQty(item.quantity)} {item.unit_code} × {formatUnitPrice(exactPrice(item), { symbol: false })}
                   {taxed ? ` ${item.price_includes_tax ? "incl. tax" : "plus tax"}` : ""}
                   {item.discount_paise > 0 ? ` · Discount ${formatINR(item.discount_paise, { symbol: false })}` : ""}
                   {taxed ? ` · GST ${formatRate(item.gst_rate)}` : ""}
@@ -317,7 +324,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
                     {formatQty(item.quantity)} <span className="text-xs text-muted-foreground">{item.unit_code}</span>
                   </TableCell>
                   <TableCell className="tabular text-right whitespace-nowrap">
-                    {formatINR(item.unit_price_paise, { symbol: false })}
+                    {formatUnitPrice(exactPrice(item), { symbol: false })}
                     {taxed ? <span className="block text-xs text-muted-foreground">{item.price_includes_tax ? "incl. tax" : "plus tax"}</span> : null}
                   </TableCell>
                   <TableCell className="tabular text-right">{item.discount_paise > 0 ? formatINR(item.discount_paise, { symbol: false }) : "-"}</TableCell>
@@ -446,6 +453,8 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
           <dl className="grid gap-1.5">
             <TotalRow label="Subtotal" value={formatINR(invoice.subtotal_paise)} />
             {invoice.discount_paise > 0 ? <TotalRow label="Discount" value={`− ${formatINR(invoice.discount_paise)}`} /> : null}
+            {/* Wave 3: the coupon code given (part of the discount above). */}
+            {coupon ? <TotalRow label={`incl. coupon ${coupon.code}`} value={`− ${formatINR(coupon.paise)}`} /> : null}
             {taxed ? (
               <>
                 <TotalRow label="Taxable value" value={formatINR(invoice.taxable_paise)} />

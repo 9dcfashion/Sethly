@@ -65,6 +65,7 @@ export function BillPreview({
   discountAction,
   serviceAction,
   serviceOffer,
+  couponRow,
   className,
 }: {
   bill: OrderBill;
@@ -78,6 +79,8 @@ export function BillPreview({
   serviceAction?: React.ReactNode;
   /** Shown when there is no service charge but the outlet has one ("Add 10%"). */
   serviceOffer?: React.ReactNode;
+  /** Wave 3: the coupon code box, or the coupon applied with its amount (components/coupons). */
+  couponRow?: React.ReactNode;
   className?: string;
 }) {
   const lines = billDisplayLines(bill, items);
@@ -153,6 +156,7 @@ export function BillPreview({
             action={discountAction}
           />
         ) : null}
+        {couponRow}
         {b.serviceChargePaise > 0 ? (
           <SummaryRow
             label={serviceChargeLabel(serviceChargePercent)}

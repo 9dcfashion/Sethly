@@ -76,6 +76,10 @@ export function buildOrderSaleInput(args: OrderSaleArgs): SaleInput {
       ...(l.meta ? { meta: l.meta } : {}),
     })),
     bill_discount_paise: 0,
+    // Wave 3 (coupons): the coupon on this bill, checked again by postInvoice and recorded by the database.
+    ...(bill.coupon && (bill.couponPaise ?? 0) > 0
+      ? { meta: { coupon_id: bill.coupon.id, coupon_code: bill.coupon.code, coupon_paise: bill.couponPaise } }
+      : {}),
     payments: args.payments
       .filter((p) => p.amount_paise > 0)
       .map((p) => ({ mode: p.mode, amount_paise: p.amount_paise, reference: p.reference?.trim() || null })),
@@ -166,16 +170,18 @@ function formatLimit(percent: number): string {
  * (0 without the discount permission).
  */
 export function discountWithinLimit(
-  bill: Pick<OrderBill, "totals">,
+  bill: Pick<OrderBill, "totals"> & Partial<Pick<OrderBill, "couponPaise">>,
   limitPercent: number,
 ): { ok: boolean; givenPercent: number; limitPercent: number } {
   const limit = Number.isFinite(limitPercent) ? Math.max(limitPercent, 0) : 0;
-  const given = discountPercent(bill.totals.discountPaise, bill.totals.subtotalPaise);
-  return { ok: bill.totals.discountPaise <= 0 || given <= limit, givenPercent: given, limitPercent: limit };
+  // A listed coupon (wave 3) is the shop's own offer, not the cashier's discount.
+  const own = Math.max(bill.totals.discountPaise - (bill.couponPaise ?? 0), 0);
+  const given = discountPercent(own, bill.totals.subtotalPaise);
+  return { ok: own <= 0 || given <= limit, givenPercent: given, limitPercent: limit };
 }
 
 /** Why this user cannot take payment for a discounted bill, or null when they can. */
-export function discountBlockMessage(bill: Pick<OrderBill, "totals">, limitPercent: number): string | null {
+export function discountBlockMessage(bill: Pick<OrderBill, "totals"> & Partial<Pick<OrderBill, "couponPaise">>, limitPercent: number): string | null {
   const check = discountWithinLimit(bill, limitPercent);
   if (check.ok) return null;
   return check.limitPercent > 0

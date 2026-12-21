@@ -31,6 +31,8 @@ import {
 } from "./sale";
 import { settleOrderBillSchema, type SettleOrderBillData } from "./schema";
 import { channelSettleSchema } from "@/lib/channels/schema";
+import { couponTermsByCode, findCouponForBill } from "@/lib/coupons/server";
+import { normaliseMobile } from "@/lib/gst";
 
 /**
  * Taking payment for one bill of a restaurant order (docs/RESTAURANTS.md §1,
@@ -171,6 +173,19 @@ async function itemsAddedMeanwhile(ctx: AppContext, orderId: string, billNo: num
     .map((i) => itemDisplayName(i));
 }
 
+/** This bill was already saved as an invoice by an earlier try (its idempotency key was used). */
+async function billPostedEarlier(ctx: AppContext, orderId: string, billNo: number): Promise<boolean> {
+  const { data: link } = await ctx.supabase
+    .from("order_bills")
+    .select("client_uuid")
+    .eq("order_id", orderId)
+    .eq("bill_no", billNo)
+    .maybeSingle<{ client_uuid: string | null }>();
+  if (!link?.client_uuid) return false;
+  const { data: invoice } = await ctx.supabase.from("sales_invoices").select("id").eq("client_uuid", link.client_uuid).maybeSingle();
+  return !!invoice;
+}
+
 async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<SettleResult> {
   // Split parts ("shared by 3") and discounts of single split bills come with the order.
   const [detail, extras] = await Promise.all([loadOrder(ctx, data.order_id), loadTableBillExtras(ctx, data.order_id)]);
@@ -188,8 +203,31 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
     ...orderBillOptions(order, ctx.business, { restaurantServiceGstRate }),
     billDiscounts: extras.billDiscounts,
   };
+  // Wave 3: a coupon typed or scanned on the settle screen. Looked up again here (dates, outlet,
+  // café bills, use limits) and priced into this bill only; the database has the final word.
+  const linkedEarlier = detail.bills.some((b) => b.bill_no === data.bill_no && !!b.invoice_id);
+  if (data.coupon_code && !linkedEarlier) {
+    const found = await findCouponForBill(ctx, {
+      code: data.coupon_code,
+      outletId: order.outlet_id,
+      where: "cafe",
+      customerId: order.customer_id ?? null,
+      phone: normaliseMobile(data.customer.phone ?? order.customer_phone ?? null),
+    });
+    if (found.ok) options.coupon = found.terms;
+    else {
+      // A retry of this bill after it was saved with the coupon (the link failed): its own use is
+      // what the lookup counted. Price it as it was posted; postInvoice hands that bill back.
+      const terms = (await billPostedEarlier(ctx, order.id, data.bill_no)) ? await couponTermsByCode(ctx, data.coupon_code) : null;
+      if (!terms) throw new ActionError(found.message);
+      options.coupon = terms;
+    }
+  }
   const bill = priceBill(items, options, data.bill_no);
   if (bill.itemCount === 0) throw new ActionError(settleHintMessage("bill_empty") ?? "This bill has no items.");
+  if (options.coupon && !bill.coupon) {
+    throw new ActionError(bill.couponProblem ?? `Coupon ${options.coupon.code} gives nothing on this bill. Remove it.`);
+  }
 
   // Nothing is charged when the bill changed after the cashier read out the total.
   const linkedBefore = detail.bills.some((b) => b.bill_no === data.bill_no && !!b.invoice_id);
@@ -330,7 +368,7 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
     ? []
     : billNumbers(items)
         .filter((n) => !paidNos.has(n))
-        .map((n) => ({ billNo: n, totalPaise: remainingTotal(items, options, n) }));
+        .map((n) => ({ billNo: n, totalPaise: remainingTotal(items, { ...options, coupon: null }, n) }));
 
   const whatsappQueued = parsed.data.notify.whatsapp && ctx.business.notify_whatsapp_enabled;
   const emailQueued = parsed.data.notify.email && ctx.business.notify_email_enabled;
