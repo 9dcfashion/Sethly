@@ -48,16 +48,19 @@ export function SidebarNav({
   permissions,
   outletKind = "shop",
   outletCount,
+  hasRooms = false,
   onNavigate,
 }: {
   permissions: string[];
   outletKind?: NavMode;
   /** Outlets this user can open: "Transfers" needs two. */
   outletCount?: number;
+  /** The outlet in use has rooms: "Rooms" shows. */
+  hasRooms?: boolean;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const items = allowedItems(permissions, outletKind, outletCount);
+  const items = allowedItems(permissions, outletKind, outletCount, hasRooms);
 
   return (
     <nav aria-label="Main" className="flex flex-col gap-5">
@@ -97,9 +100,19 @@ export function SidebarNav({
 }
 
 /** Tablet rail: icon over a short label, one column. */
-export function RailNav({ permissions, outletKind = "shop", outletCount }: { permissions: string[]; outletKind?: NavMode; outletCount?: number }) {
+export function RailNav({
+  permissions,
+  outletKind = "shop",
+  outletCount,
+  hasRooms = false,
+}: {
+  permissions: string[];
+  outletKind?: NavMode;
+  outletCount?: number;
+  hasRooms?: boolean;
+}) {
   const pathname = usePathname();
-  const items = allowedItems(permissions, outletKind, outletCount);
+  const items = allowedItems(permissions, outletKind, outletCount, hasRooms);
 
   return (
     <nav aria-label="Main">

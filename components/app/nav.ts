@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   Barcode,
   BarChart3,
+  BedDouble,
   Boxes,
   Building2,
   CakeSlice,
@@ -57,6 +58,8 @@ export interface NavItem {
   only?: OutletKind;
   /** Only useful with two or more outlets (moving stock between them): hidden for a single shop. */
   multiOutlet?: boolean;
+  /** Shown only at an outlet with rooms (a hotel of its own: lib/folio). */
+  rooms?: boolean;
 }
 
 /** The big saffron button above the menu and in the middle of the phone bar. */
@@ -81,6 +84,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/app/kitchen", label: "Kitchen", hint: "Tickets to cook, tap when ready", icon: ChefHat, perms: ["kitchen.use"], group: "Sell", tint: "rose", only: "restaurant" },
   { href: "/app/sales", label: "Sales", hint: "Every bill you've made", icon: ReceiptText, perms: ["sales.view_all", "sales.view_own"], group: "Sell", tint: "orange" },
   { href: "/app/preorders", label: "Pre-orders", hint: "Custom orders, bookings and advances", icon: CakeSlice, perms: ["sales.create", "orders.take", "kitchen.use"], group: "Sell", tint: "rose" },
+  { href: "/app/rooms", label: "Rooms", hint: "Guests staying, room service on the room, check-out", icon: BedDouble, perms: ["sales.create", "sales.view_all"], group: "Sell", tint: "sky", rooms: true },
   { href: "/app/day-close", label: "Day close", hint: "Shifts, cash in and out, count and close", icon: CalendarCheck, perms: ["day.close"], group: "Sell", tint: "violet" },
   { href: "/app/shipments", label: "Shipments", hint: "Courier parcels and tracking", icon: Truck, perms: ["shipments.view"], group: "Sell", tint: "sky", only: "shop" },
   { href: "/app/trade", label: "Serials & vouchers", hint: "IMEI lookup, swaps, old items, gift vouchers, finance dues", icon: Barcode, perms: ["sales.create", "products.manage"], group: "Sell", tint: "teal", only: "shop" },
@@ -159,12 +163,13 @@ function hasAny(permissions: readonly string[], perms: readonly Permission[]): b
 }
 
 /** Nav items this user may see on an outlet of this kind. Hiding a link is UX only; pages re-check. */
-export function allowedItems(permissions: string[], outletKind: NavMode = "shop", outletCount = 2): NavItem[] {
+export function allowedItems(permissions: string[], outletKind: NavMode = "shop", outletCount = 2, hasRooms = false): NavItem[] {
   const allowed = new Set(permissions);
   return NAV_ITEMS.filter(
     (item) =>
       (!item.only || outletKind === "both" || item.only === outletKind) &&
       (!item.multiOutlet || outletCount > 1) &&
+      (!item.rooms || hasRooms) &&
       item.perms.some((p) => allowed.has(p)),
   );
 }

@@ -31,6 +31,7 @@ import {
 } from "./sale";
 import { settleOrderBillSchema, type SettleOrderBillData } from "./schema";
 import { channelSettleSchema } from "@/lib/channels/schema";
+import { roomSettleSchema } from "@/lib/folio/schema";
 
 /**
  * Taking payment for one bill of a restaurant order (docs/RESTAURANTS.md §1,
@@ -171,7 +172,13 @@ async function itemsAddedMeanwhile(ctx: AppContext, orderId: string, billNo: num
     .map((i) => itemDisplayName(i));
 }
 
-async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<SettleResult> {
+/** Room service put on a hotel guest's room (lib/folio): the bill is the guest's, to be paid at check-out. */
+interface RoomCharge {
+  folioId: string;
+  customerId: string;
+}
+
+async function settle(data: SettleOrderBillData, ctx: AppContext, room?: RoomCharge): Promise<SettleResult> {
   // Split parts ("shared by 3") and discounts of single split bills come with the order.
   const [detail, extras] = await Promise.all([loadOrder(ctx, data.order_id), loadTableBillExtras(ctx, data.order_id)]);
   if (!detail) throw new ActionError("This order was not found. Go back to the orders and open it again.");
@@ -208,9 +215,11 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
   if (blocked) throw new ActionError(blocked);
 
   // A company's GST bill goes on the company's record (found by its GSTIN, or saved now).
-  const guest = data.company
-    ? await resolveCompanyGuest(ctx, data.company, data.payments.some((p) => p.mode === "credit"))
-    : await resolveGuest(ctx, detail, data);
+  const guest = room
+    ? { record: null, customerId: room.customerId, warning: null }
+    : data.company
+      ? await resolveCompanyGuest(ctx, data.company, data.payments.some((p) => p.mode === "credit"))
+      : await resolveGuest(ctx, detail, data);
   const warnings: string[] = guest.warning ? [guest.warning] : [];
 
   // Pay first, cook after (QSR): new items go to the kitchen with the payment.
@@ -249,6 +258,8 @@ async function settle(data: SettleOrderBillData, ctx: AppContext): Promise<Settl
     whatsappOptIn: data.whatsapp_opt_in,
     notes: orderNotes(order, detail.table?.name),
   });
+  // Charged to a room: the database links the bill to the stay (meta.folio_id) or refuses it.
+  if (room) input.meta = { ...(input.meta ?? {}), folio_id: room.folioId };
   // A booking's advance (lib/advances) is the bill's first payment, by its receipt number.
   if (data.advance_paise > 0 && !linkedBefore) {
     const advance = await loadOrderAdvance(ctx, order.id);
@@ -409,6 +420,43 @@ export async function settleChannelOrderAction(input: unknown): Promise<ActionRe
         advance_paise: 0,
       },
       ctx,
+    );
+  });
+}
+
+/**
+ * Room service at a hotel (lib/folio): "Charge to room 203". The bill goes on the guest of
+ * that room, to be paid at check-out (no money now); the database links it to the stay and
+ * refuses it once the guest has checked out. Two taps: Charge to room, then the room.
+ */
+export async function settleOrderToRoomAction(input: unknown): Promise<ActionResult<SettleResult>> {
+  return runAction(roomSettleSchema, input, { perm: "sales.create" }, async (data, ctx) => {
+    const { data: row, error } = await ctx.supabase
+      .from("folios")
+      .select("id, outlet_id, room_no, guest_name, guest_phone, customer_id, status")
+      .eq("business_id", ctx.business.id)
+      .eq("id", data.folio_id)
+      .maybeSingle();
+    if (error) throw new ActionError("Could not load the room. Please try again.");
+    const folio = row as { id: string; outlet_id: string; room_no: string; guest_name: string; guest_phone: string | null; customer_id: string; status: string } | null;
+    if (!folio) throw new ActionError("This room was not found. Pick the room again.");
+    if (folio.status !== "open") throw new ActionError(`Room ${folio.room_no} has checked out. Take the payment another way.`);
+    const payments = [{ mode: "credit", amount_paise: data.expected_total_paise, reference: `Room ${folio.room_no}` }] as unknown as SettleOrderBillData["payments"];
+    return settle(
+      {
+        order_id: data.order_id,
+        bill_no: data.bill_no,
+        expected_total_paise: data.expected_total_paise,
+        payments,
+        customer: { name: folio.guest_name, phone: folio.guest_phone },
+        email: null,
+        notify: { whatsapp: false, email: false },
+        whatsapp_opt_in: false,
+        marketing_opt_in: false,
+        advance_paise: 0,
+      },
+      ctx,
+      { folioId: folio.id, customerId: folio.customer_id },
     );
   });
 }

@@ -107,6 +107,8 @@ export interface Outlet {
   google_review_url: string | null;
   /** GST on restaurant service here: null = each dish's own rate, 5, or 18 (specified premises). 20261221010100. */
   restaurant_gst_rate?: number | string | null;
+  /** The outlet has rooms: guest folios and "Charge to room" (lib/folio, 20261223030000). */
+  has_rooms?: boolean;
 }
 
 export interface Role {

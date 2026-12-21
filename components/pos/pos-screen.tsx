@@ -79,6 +79,7 @@ import { DiscountDialog } from "./discount-dialog";
 import { ManualItemDialog } from "./manual-item-dialog";
 import { ParkedDialog } from "./parked-dialog";
 import { PaymentDialog, type CustomerChoice, type PayError, type PaymentConfirmation } from "./payment-dialog";
+import { setBillInProgress } from "@/lib/pos/bill-in-progress";
 import { ProductSearch } from "./product-search";
 import { QuickBill } from "./quick-bill";
 import { QuickItemDialog } from "./quick-item-dialog";
@@ -504,7 +505,10 @@ export function PosScreen({
   async function confirmPayment(confirmation: PaymentConfirmation) {
     // The ref (not state) is the guard: a double click or key repeat arrives before React re-renders.
     if (postingRef.current) return;
-    const withCustomer = applyCustomerChoice(cart, confirmation.customer);
+    // "Charge to room" (lib/folio): the bill is the hotel guest's, linked to the stay by meta.folio_id.
+    const withCustomer = confirmation.folio
+      ? { ...attachCustomerRecord(cart, confirmation.folio.customer), supplyType: "b2c" as const, meta: { ...(cart.meta ?? {}), folio_id: confirmation.folio.folioId } }
+      : applyCustomerChoice(cart, confirmation.customer);
     const billCart = confirmation.email ? patchCustomer(withCustomer, { email: confirmation.email }) : withCustomer;
     const built = buildSaleInput(billCart, ctx, confirmation.payments, confirmation.options);
     if (!built.ok) {
@@ -516,7 +520,8 @@ export function PosScreen({
     postingRef.current = true;
     setPosting(true);
     setPayError(null);
-    if (billCart !== cart) setRawCart(billCart);
+    // A room charge that fails leaves the bill as it was, so it can still be paid another way.
+    if (billCart !== cart && !confirmation.folio) setRawCart(billCart);
 
     let result: SubmitSaleResult;
     try {
@@ -594,6 +599,12 @@ export function PosScreen({
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, []);
+
+  // The outlet picker in the top bar asks before clearing a bill in progress, and only then.
+  useEffect(() => {
+    setBillInProgress(dirty);
+    return () => setBillInProgress(false);
+  }, [dirty]);
 
   // Warn before a reload or tab close throws away a bill in progress.
   useEffect(() => {

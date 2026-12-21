@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
   inserted: [] as unknown[],
   updated: [] as unknown[],
   sendSoon: 0,
+  folio: null as unknown,
 }));
 
 vi.mock("@/lib/auth/context", () => ({ loadContext: async () => h.ctx }));
@@ -52,7 +53,7 @@ vi.mock("./load", () => ({
   loadPaidInvoices: async (_ctx: unknown, ids: string[]) => Object.fromEntries(ids.filter((id) => h.paid[id]).map((id) => [id, h.paid[id]])),
 }));
 
-const { settleOrderBillAction } = await import("./actions");
+const { settleOrderBillAction, settleOrderToRoomAction } = await import("./actions");
 
 function fakeSupabase() {
   const query = (result: () => { data: unknown; error: unknown }) => {
@@ -84,12 +85,14 @@ function fakeSupabase() {
       },
       select: () => {
         // Rows with eq filters applied (order_items only; the guest loaders are stood in above).
-        let rows: Array<Record<string, unknown>> = table === "order_items" ? [...(h.detail as OrderDetail).items] as never : [];
+        let rows: Array<Record<string, unknown>> =
+          table === "order_items" ? [...(h.detail as OrderDetail).items] as never : table === "folios" && h.folio ? [h.folio as Record<string, unknown>] : [];
         const q = {
           eq: (column: string, value: unknown) => {
             rows = rows.filter((r) => !(column in r) || r[column] === value);
             return q;
           },
+          maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
           then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve, reject),
         };
         return q;
@@ -225,6 +228,7 @@ beforeEach(() => {
   h.found = null;
   h.linked = null;
   h.paid = {};
+  h.folio = null;
   h.ctx = makeCtx(OWNER, 100);
   h.rpc = {
     send_kot: () => ok({ kot_id: "0f000000-0000-4000-8000-000000000001", kot_no: 7, item_count: 1 }),
@@ -437,6 +441,32 @@ describe("settleOrderBillAction", () => {
   it("needs sales.create", async () => {
     h.ctx = makeCtx(["orders.take"], 0);
     expect(await pay()).toMatchObject({ ok: false, error: expect.stringMatching(/permission/) });
+    expect(names()).toEqual([]);
+  });
+});
+
+describe("settleOrderToRoomAction (D19 room service on the folio)", () => {
+  const FOLIO = "0f000000-0000-4000-8000-0000000000f1";
+  const GUEST = "7c1f0a6e-2b55-4f0e-8c51-1d2f3a4b5c99";
+
+  it("puts the bill on the guest of room 203: credit in the guest's name, linked by meta.folio_id, no money now", async () => {
+    h.folio = { id: FOLIO, business_id: BUSINESS, outlet_id: OUTLET, room_no: "203", guest_name: "Ankit Shah", guest_phone: "+919812345678", customer_id: GUEST, status: "open" };
+    const total = totalOf();
+    const result = await settleOrderToRoomAction({ order_id: ORDER, bill_no: 1, expected_total_paise: total, folio_id: FOLIO });
+    expect(result.ok).toBe(true);
+    const post = posted();
+    expect(post?.data.customer_id).toBe(GUEST);
+    expect(post?.data.customer).toMatchObject({ name: "Ankit Shah", phone: "+919812345678" });
+    expect(post?.data.payments).toEqual([expect.objectContaining({ mode: "credit", amount_paise: total, reference: "Room 203" })]);
+    expect(post?.data.meta).toMatchObject({ folio_id: FOLIO });
+    // No guest record is searched for or created: the stay already has one.
+    expect(h.inserted).toEqual([]);
+  });
+
+  it("refuses a room whose guest has checked out, before anything is cooked or charged", async () => {
+    h.folio = { id: FOLIO, business_id: BUSINESS, outlet_id: OUTLET, room_no: "203", guest_name: "Ankit Shah", guest_phone: null, customer_id: GUEST, status: "checked_out" };
+    const result = await settleOrderToRoomAction({ order_id: ORDER, bill_no: 1, expected_total_paise: totalOf(), folio_id: FOLIO });
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/Room 203 has checked out/) });
     expect(names()).toEqual([]);
   });
 });

@@ -47,6 +47,8 @@ export interface ShellData {
   /** How the menus work at the outlet in use (see navModeOf). */
   outletKind: NavMode;
   permissions: string[];
+  /** The outlet in use has rooms (lib/folio): "Rooms" shows in the menu. */
+  hasRooms?: boolean;
 }
 
 const ShellDataContext = createContext<ShellData | null>(null);
@@ -229,7 +231,7 @@ export function UserMenu({ data }: { data: ShellData }) {
 export function MoreSheet({ data, trigger }: { data: ShellData; trigger: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
-  const items = allowedItems(data.permissions, data.outletKind, data.outlets.length);
+  const items = allowedItems(data.permissions, data.outletKind, data.outlets.length, !!data.hasRooms);
   const close = () => setOpen(false);
 
   return (

@@ -152,6 +152,7 @@ export default async function PosPage() {
     quickItems,
     ...(trade ? { trade } : {}),
     ...(marketplaces.length > 0 ? { marketplaces } : {}),
+    ...(outlet.has_rooms ? { roomsOutletId: outlet.id } : {}),
   };
 
   const b = ctx.business;

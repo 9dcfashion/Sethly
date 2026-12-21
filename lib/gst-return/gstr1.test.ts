@@ -44,12 +44,12 @@ describe("buildGstr1", () => {
     expect(g.cdnur).toEqual([]);
   });
 
-  it("builds the HSN summary (12) split B2B / B2C, trimmed to the business's 4 digits, services in NA with qty 0", () => {
+  it("builds the HSN summary (12) split B2B / B2C, trimmed to the business's 4 digits (services keep their 6-digit SAC), services in NA with qty 0", () => {
     expect(g.hsnB2b).toEqual([
       expect.objectContaining({ num: 1, hsn: "1905", uqc: "KGS", rate: 0, quantity: 12.5, taxablePaise: 500_00 }),
       expect.objectContaining({ num: 2, hsn: "1905", uqc: "PCS", rate: 18, quantity: 300, taxablePaise: 59_000_00, igstPaise: 9_000_00, cgstPaise: 810_00, sgstPaise: 810_00 }),
     ]);
-    const services = g.hsnB2c.find((h) => h.hsn === "9963");
+    const services = g.hsnB2c.find((h) => h.hsn === "996331");
     expect(services).toMatchObject({ uqc: "NA", quantity: 0, rate: 5, taxablePaise: 2_00_000_00 });
     expect(g.hsnB2c.find((h) => h.hsn === "2202")).toMatchObject({ uqc: "BTL", quantity: 300, rate: 40 });
   });
@@ -159,7 +159,7 @@ describe("buildGstr1Json", () => {
       { sply_ty: "INTRB2C", expt_amt: 0, nil_amt: 0, ngsup_amt: 0 },
       { sply_ty: "INTRAB2C", expt_amt: 0, nil_amt: 38000, ngsup_amt: 0 },
     ]);
-    const services = json.hsn.hsn_b2c.find((h) => h.hsn_sc === "9963")!;
+    const services = json.hsn.hsn_b2c.find((h) => h.hsn_sc === "996331")!;
     expect(services).toMatchObject({ uqc: "NA", qty: 0, rt: 5, txval: 200000, camt: 5000, samt: 5000 });
     expect(Object.keys(services)).toEqual(["num", "hsn_sc", "desc", "user_desc", "uqc", "qty", "rt", "txval", "iamt", "camt", "samt", "csamt"]);
     expect(json.doc_issue.doc_det).toEqual([

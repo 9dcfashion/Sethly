@@ -96,7 +96,7 @@ const HINT_CODES: Record<string, PostErrorCode> = {
  */
 export interface PostInvoiceOptions {
   /** post_exchange_approved: the same, with a manager's approval for a late return. */
-  rpc?: "post_exchange" | "post_exchange_approved";
+  rpc?: "post_exchange" | "post_exchange_approved" | "folio_check_out";
   extra?: Record<string, unknown>;
   /** Section 9(5) app orders (lib/channels): lines whose GST the app pays, by line index. */
   operatorTaxedLines?: readonly boolean[];

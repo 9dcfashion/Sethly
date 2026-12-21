@@ -229,6 +229,8 @@ export interface PosSettings {
   trade?: PosTrade;
   /** Switched-on marketplaces (lib/channels): the "Online order" button. Absent offline and when there are none. */
   marketplaces?: Array<{ id: string; name: string }>;
+  /** The outlet has rooms (lib/folio): "Charge to room" at payment, for this outlet's open stays. Absent otherwise. */
+  roomsOutletId?: string;
 }
 
 /**

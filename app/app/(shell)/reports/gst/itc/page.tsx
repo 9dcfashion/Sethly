@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { ItcTagToggle } from "@/components/gst/itc-tag-toggle";
+import { ItcLineTagChoice } from "@/components/gst/itc-line-tag-choice";
 import { GstPeriodPicker } from "@/components/gst-return/period-picker";
 import { ReportTable } from "@/components/reports/report-table";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -83,6 +83,12 @@ export default async function ItcSplitPage({ searchParams }: { searchParams: Pro
     formatINR(Number(i.held_paise)),
   ]);
   const commonLines = (split?.lines ?? []).filter((l) => l.eligible);
+  // D19: outlets under this GSTIN (a line can be split between them).
+  const gstinOutlets = ctx.outlets
+    .filter((o) => (o.gstin ?? business.gstin ?? "") === (data.gstin ?? ""))
+    .map((o) => ({ id: o.id, name: o.name }));
+  const outletParts = split?.outlets?.parts ?? [];
+  const outletTurnover = (split?.outlets?.turnover ?? []).filter((t) => Number(t.total_paise) !== 0);
 
   return (
     <>
@@ -91,7 +97,7 @@ export default async function ItcSplitPage({ searchParams }: { searchParams: Pro
 
       <section aria-label="The month's ITC" className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
         <Stat label="ITC on purchases" value={b.itc.hidden ? "Hidden" : formatINR(available)} />
-        <Stat label="Given back (GSTR-3B 4(B))" value={formatINR(taxTotal(b.itc.reversed[0]))} hint={`Food at 5 %, exempt, thrown away: ${formatINR(s.tracedReversePaise)}`} />
+        <Stat label="Given back (GSTR-3B 4(B))" value={formatINR(taxTotal(b.itc.reversed[0]))} hint={`Food at 5 %, exempt, thrown away: ${formatINR(s.tracedReversePaise + s.outletReversePaise)}`} />
         <Stat label="Net ITC" value={formatINR(taxTotal(b.itc.net))} hint={s.heldPaise > 0 ? `Includes ${formatINR(s.heldPaise)} on stock still on the shelf` : undefined} />
         <Stat
           label="GST to pay in cash"
@@ -142,6 +148,9 @@ export default async function ItcSplitPage({ searchParams }: { searchParams: Pro
 
       <section aria-label="Common costs" className="mb-4">
         <h2 className="mb-1 text-base font-semibold">Costs shared by the whole shop</h2>
+        {gstinOutlets.length > 1 ? (
+          <p className="mb-1 text-sm text-muted-foreground">Bought for one outlet only (or split between them)? Tap &quot;By outlet&quot; on the line and give each outlet its share.</p>
+        ) : null}
         <p className="mb-2 text-sm text-muted-foreground">
           Rent, software and other costs with no stock item are split by sales: {shareLabel(s.reverseShare)} of this month&apos;s sales earn no credit (food at 5 %{" "}
           {formatINR(Number(split?.turnover.no_itc_paise ?? 0))}, sold at 0 % {formatINR(Number(split?.turnover.exempt_paise ?? 0))}, out of{" "}
@@ -160,18 +169,51 @@ export default async function ItcSplitPage({ searchParams }: { searchParams: Pro
                   </span>
                 </span>
                 <span className="tabular shrink-0">{formatINR(Number(l.tax_paise))}</span>
-                <ItcTagToggle itemId={l.id} tag={l.tag} hasProduct={!!l.product_id} canEdit={canEdit} />
+                <ItcLineTagChoice itemId={l.id} tag={l.tag} hasProduct={!!l.product_id} canEdit={canEdit} outlets={gstinOutlets} shares={l.outlet_shares} />
               </li>
             ))}
           </ul>
         )}
       </section>
 
-      {s.tracedReversePaise + s.commonReversePaise > 0 ? (
+      {outletParts.length > 0 ? (
+        <section aria-label="Bought for one outlet" className="mb-4">
+          <h2 className="mb-1 text-base font-semibold">Bought for an outlet</h2>
+          <p className="mb-2 text-sm text-muted-foreground">
+            Each outlet&apos;s share keeps or gives back its credit by what that outlet sells:{" "}
+            {outletTurnover
+              .map((t) => `${t.name} ${shareLabel(Number(t.reverse_share))} of sales earn no credit`)
+              .join(" · ")}
+            . Given back: {formatINR(s.outletReversePaise)} of {formatINR(s.outletItcPaise)}.
+          </p>
+          <ReportTable
+            title="Bought for an outlet"
+            columns={[
+              { header: "Purchase", numeric: false },
+              { header: "Outlet", numeric: false },
+              { header: "Share", numeric: true },
+              { header: "ITC", numeric: true },
+              { header: "Given back", numeric: true },
+              { header: "Kept", numeric: true },
+            ]}
+            rows={outletParts.map((p) => [
+              p.description,
+              p.name,
+              `${Number(p.percent)} %`,
+              formatINR(Number(p.tax_paise)),
+              formatINR(Number(p.reverse_paise)),
+              formatINR(Number(p.tax_paise) - Number(p.reverse_paise)),
+            ])}
+            totals={["Total", "", "", formatINR(s.outletItcPaise), formatINR(s.outletReversePaise), formatINR(s.outletItcPaise - s.outletReversePaise)]}
+          />
+        </section>
+      ) : null}
+
+      {s.tracedReversePaise + s.commonReversePaise + s.outletReversePaise > 0 ? (
         <p className="mb-4 rounded-xl border bg-muted/40 p-3 text-sm">
           {business.business_type === "retail"
-            ? `The ${formatINR(s.tracedReversePaise + s.commonReversePaise)} of credit given back is a cost of the goods sold at 0 % or thrown away.`
-            : `Café side cost: the ${formatINR(s.tracedReversePaise + s.commonReversePaise)} of credit given back is a cost of serving food, not of the shelf.`}
+            ? `The ${formatINR(s.tracedReversePaise + s.commonReversePaise + s.outletReversePaise)} of credit given back is a cost of the goods sold at 0 % or thrown away.`
+            : `Café side cost: the ${formatINR(s.tracedReversePaise + s.commonReversePaise + s.outletReversePaise)} of credit given back is a cost of serving food, not of the shelf.`}
         </p>
       ) : null}
 

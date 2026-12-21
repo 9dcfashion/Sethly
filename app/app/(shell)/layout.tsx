@@ -27,6 +27,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
     outletId: ctx.outlet?.id ?? null,
     outletKind: navModeOf(businessType, ctx.outlet?.kind),
     permissions: [...ctx.permissions],
+    hasRooms: !!ctx.outlet?.has_rooms,
   };
 
   return (
@@ -42,7 +43,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
             <NewBillButton permissions={data.permissions} outletKind={data.outletKind} />
           </div>
           <div className="flex-1 overflow-y-auto px-3 pb-4">
-            <SidebarNav permissions={data.permissions} outletKind={data.outletKind} outletCount={data.outlets.length} />
+            <SidebarNav permissions={data.permissions} outletKind={data.outletKind} outletCount={data.outlets.length} hasRooms={data.hasRooms} />
           </div>
           <PoweredBy className="border-t px-5 py-3" />
         </aside>
@@ -58,7 +59,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
             <NewBillButton permissions={data.permissions} outletKind={data.outletKind} compact />
           </div>
           <div className="w-full flex-1 overflow-y-auto px-2 pb-4">
-            <RailNav permissions={data.permissions} outletKind={data.outletKind} outletCount={data.outlets.length} />
+            <RailNav permissions={data.permissions} outletKind={data.outletKind} outletCount={data.outlets.length} hasRooms={data.hasRooms} />
           </div>
         </aside>
 

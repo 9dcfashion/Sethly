@@ -196,7 +196,7 @@ describe("the month's GST pack, end to end", () => {
     // HSN at 4 digits: laptops net of the return; the sandwich is a service (SAC) with UQC NA.
     expect(g.hsnB2b.find((h) => h.hsn === "8471")).toMatchObject({ uqc: "PCS", quantity: 5, taxablePaise: 50_000_00 });
     expect(g.hsnB2b.find((h) => h.hsn === "1905")).toMatchObject({ rate: 0, quantity: 10, taxablePaise: 500_00 });
-    expect(g.hsnB2c.find((h) => h.hsn === "9963")).toMatchObject({ uqc: "NA", quantity: 0, rate: 5, taxablePaise: 571_42 });
+    expect(g.hsnB2c.find((h) => h.hsn === "996331")).toMatchObject({ uqc: "NA", quantity: 0, rate: 5, taxablePaise: 571_42 });
     expect(g.hsnB2c.find((h) => h.hsn === "8471")).toMatchObject({ quantity: 10, taxablePaise: 1_00_000_00 });
 
     // Six bills issued in the series (one cancelled), two credit notes.
@@ -221,7 +221,7 @@ describe("the month's GST pack, end to end", () => {
     expect(json.b2cs!.every((r) => r.typ === "OE")).toBe(true);
     expect(json.cdnr![0].nt[0]).toMatchObject({ ntty: "C", val: 11800, pos: "27" });
     expect(json.nil!.inv).toHaveLength(4);
-    expect(json.hsn.hsn_b2c.find((h) => h.hsn_sc === "9963")).toMatchObject({ uqc: "NA", qty: 0 });
+    expect(json.hsn.hsn_b2c.find((h) => h.hsn_sc === "996331")).toMatchObject({ uqc: "NA", qty: 0 });
     expect(json.doc_issue.doc_det.map((d) => d.doc_num)).toEqual([1, 5]);
     expect(JSON.parse(JSON.stringify(json))).toEqual(json);
   });
