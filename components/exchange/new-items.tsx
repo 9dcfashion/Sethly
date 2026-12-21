@@ -157,7 +157,11 @@ export function NewItems({
                       variant="link"
                       size="sm"
                       className="h-auto justify-self-start px-0 text-xs"
-                      onClick={() => setDiscountOpen((prev) => ({ ...prev, [line.key]: true }))}
+                      onClick={() => {
+                        // Opens in % (how a manager gives it: "10 % for the trouble"); the toggle still offers ₹.
+                        if (line.discount.kind === "amount" && !isDiscountSet(line.discount)) onSetDiscount(line.key, { kind: "percent", percent: 0 });
+                        setDiscountOpen((prev) => ({ ...prev, [line.key]: true }));
+                      }}
                     >
                       <Percent aria-hidden /> Discount on this item
                     </Button>

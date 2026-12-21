@@ -522,7 +522,15 @@ export function ExchangeScreen({
         <ChoiceChips
           label="How the customer pays"
           value={payMode}
-          onChange={(v) => v && setPayMode(v)}
+          onChange={(v) => {
+            if (!v) return;
+            setPayMode(v);
+            // Split opens the payment dialog straight away (its Confirm saves): one tap less.
+            if (v === "split" && canConfirm) {
+              setPayError(null);
+              setPayOpen(true);
+            }
+          }}
           options={[
             { value: "cash", label: "Cash" },
             { value: "upi", label: "UPI" },
