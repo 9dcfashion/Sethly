@@ -112,8 +112,10 @@ export async function InvoiceCorrections({
             <Link href={`/app/sales/${data.replaces.otherInvoiceId}`} className="font-semibold underline underline-offset-4">
               {data.replaces.otherInvoiceNumber}
             </Link>{" "}
-            ({data.replaces.method === "cancel" ? "cancelled" : "credit note for the full amount"}) for {data.replaces.oldBuyer.name || "a walk-in buyer"}. The payment moved here; nothing was charged
-            again.
+            ({data.replaces.method === "cancel" ? "cancelled" : "credit note for the full amount"}) for {data.replaces.oldBuyer.name || "a walk-in buyer"}.{" "}
+            {payments.some((p) => p.mode !== "credit" && !p.is_collection)
+              ? "The payment moved here; nothing was charged again."
+              : "Nothing had been paid on it: the unpaid amount is on this customer's khata now."}
           </p>
         </div>
       ) : null}

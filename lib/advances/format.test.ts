@@ -10,6 +10,7 @@ import {
   nextStep,
   orderShareText,
   productionGroups,
+  refundReference,
   reservationVisible,
   statusLabel,
   toIstInput,
@@ -194,5 +195,21 @@ describe("historyText", () => {
     expect(historyText("Advance ₹1,00,000.00 by bank_transfer (RV/2627/00001)")).toBe("Advance ₹1,00,000.00 by Bank transfer (RV/2627/00001)");
     expect(historyText("Billed on A/2627/00001. Refunded ₹1,050.00 by upi")).toBe("Billed on A/2627/00001. Refunded ₹1,050.00 by UPI");
     expect(historyText("Order taken by phone")).toBe("Order taken by phone");
+    expect(historyText("Refunded ₹1,050.00 by cash after the upi refund failed (RF/2627/00001)")).toBe("Refunded ₹1,050.00 by Cash after the UPI refund failed (RF/2627/00001)");
+  });
+});
+
+describe("refundReference (D16: refund back to the card the advance came on)", () => {
+  const v = (kind: string, mode: string, reference: string | null, voucher_number: string) => ({ kind, mode, reference, voucher_number });
+  it("names the card's last 4 digits and its receipt", () => {
+    const vouchers = [v("receipt", "card", "1234", "RV/2627/00001"), v("receipt", "cash", null, "RV/2627/00003")];
+    expect(refundReference(vouchers, "card")).toBe("••1234, the card of RV/2627/00001");
+  });
+  it("keeps a UPI reference as typed", () => {
+    expect(refundReference([v("receipt", "upi", "harish@okaxis", "RV/2627/00002")], "upi")).toBe("harish@okaxis, the UPI of RV/2627/00002");
+  });
+  it("is null for cash, or when no receipt of that mode has a reference", () => {
+    expect(refundReference([v("receipt", "card", "1234", "RV/1")], "cash")).toBeNull();
+    expect(refundReference([v("receipt", "card", " ", "RV/1"), v("refund", "card", "9999", "RF/1")], "card")).toBeNull();
   });
 });

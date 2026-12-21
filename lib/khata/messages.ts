@@ -116,12 +116,13 @@ export function describeRow(row: StatementRow): RowWords {
       const amount = row.cheque?.amount_paise ?? row.pending_paise ?? 0;
       const back = row.cheque?.status === "bounced";
       return {
-        title: back ? `Cheque ${rupees(amount)} returned unpaid` : `Cheque ${rupees(amount)} received, not cleared yet`,
+        // The day it came back has its own "returned unpaid" row: this one, on the day it was given, says so once.
+        title: back ? `Cheque ${rupees(amount)} received` : `Cheque ${rupees(amount)} received, not cleared yet`,
         detail:
           [
             row.cheque?.reference ? `cheque ${row.cheque.reference}` : null,
             row.ref,
-            back ? "it was never counted" : "taken off the khata when it clears",
+            back ? `never counted: it came back unpaid${row.cheque?.bounced_on ? ` on ${formatDate(row.cheque.bounced_on)}` : ""}` : "taken off the khata when it clears",
             row.against ? `given by ${row.against}` : null,
           ]
             .filter(Boolean)

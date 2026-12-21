@@ -20,7 +20,25 @@ export const MONEY_MODE_LABELS: Record<MoneyMode, string> = {
 
 /** History lines are written by the database with the raw mode ("by bank_transfer"): show the word the shop sees elsewhere. */
 export function historyText(summary: string): string {
-  return summary.replace(/ by (cash|upi|card|bank_transfer)\b/g, (_m, mode: MoneyMode) => ` by ${MONEY_MODE_LABELS[mode]}`);
+  // Also "after the upi refund failed" (refund_advance_after_failure writes the raw mode there too).
+  return summary.replace(/ (by|the) (cash|upi|card|bank_transfer)\b/g, (_m, word: string, mode: MoneyMode) => ` ${word} ${MONEY_MODE_LABELS[mode]}`);
+}
+
+/**
+ * A card or UPI refund goes back the way the advance came: name that card / UPI
+ * on the refund voucher ("••1234, the card of RV/2627/00001"), so it can be
+ * checked on paper (D16). Null when no receipt of that mode has a reference.
+ */
+export function refundReference(
+  vouchers: ReadonlyArray<{ kind: string; mode: string; reference: string | null; voucher_number: string }>,
+  mode: string,
+): string | null {
+  if (mode !== "card" && mode !== "upi") return null;
+  const receipt = vouchers.find((v) => v.kind === "receipt" && v.mode === mode && v.reference?.trim());
+  if (!receipt) return null;
+  const ref = receipt.reference!.trim();
+  const shown = mode === "card" && /^\d{4}$/.test(ref) ? `••${ref}` : ref;
+  return `${shown}, the ${mode === "card" ? "card" : "UPI"} of ${receipt.voucher_number}`.slice(0, 100);
 }
 
 export const KIND_LABELS: Record<AdvanceKind, { one: string; title: string }> = {

@@ -14,7 +14,7 @@ import { z } from "zod";
 import { RESTAURANT_SAC } from "@/lib/validation/menu";
 import { billLines, buildBillSale, checkBalance, planBill, type BillLine } from "./bill";
 import { cancellationChargeLine, nothingLeftAfter, shipToKey } from "./sales-order";
-import { describeChanges, type ChangeSnapshot } from "./format";
+import { describeChanges, refundReference, type ChangeSnapshot } from "./format";
 import { orderEstimate } from "./money";
 import { loadOrderPacks } from "./order-extras";
 import { expandOrderPacks, splitBillPacks } from "./packs";
@@ -308,7 +308,18 @@ async function giveBack(
   approvalId: string | null | undefined,
   base: string,
   reason: string,
+  reference: string | null = null,
 ): Promise<string[]> {
+  // A cashier who may not refund: one call with the manager's PIN approval (D04, refund_advance_approved).
+  if (!ctx.can("sales.credit_note")) {
+    if (!approvalId) throw new ActionError("A manager has to approve giving the advance back.");
+    const { data, error } = await ctx.supabase.rpc("refund_advance_approved", {
+      p_order_id: orderId,
+      p: { amount_paise: amountPaise, mode, reference, reason, approval_id: approvalId, failed: failed ?? null, client_uuid: stepUuid(base, "refund-approved") },
+    });
+    if (error) throw rpcError(error, "The money could not be given back");
+    return ((data as { vouchers: Array<{ voucher_number: string }> }).vouchers ?? []).map((v) => v.voucher_number);
+  }
   if (failed) {
     const { data: attempt, error } = await ctx.supabase.rpc("record_advance_refund_failure", {
       p_order_id: orderId,
@@ -324,7 +335,7 @@ async function giveBack(
   }
   const { data, error } = await ctx.supabase.rpc("refund_advance", {
     p_order_id: orderId,
-    p: { amount_paise: amountPaise, mode, reason, client_uuid: stepUuid(base, "refund") },
+    p: { amount_paise: amountPaise, mode, reason, reference, client_uuid: stepUuid(base, "refund") },
   });
   if (error) throw rpcError(error, "The money could not be given back");
   return ((data as { vouchers: Array<{ voucher_number: string }> }).vouchers ?? []).map((v) => v.voucher_number);
@@ -471,9 +482,9 @@ export async function billAdvanceOrderAction(input: unknown): Promise<ActionResu
         warnings.push(`${formatINR(plan.extraPaise)} of the advance stays on the order for the rest of the delivery.`);
       } else if (data.refund_later) {
         warnings.push(`${formatINR(plan.extraPaise)} of the advance is left. Give it back from the order.`);
-      } else if (data.refund_extra_mode && ctx.can("sales.credit_note")) {
+      } else if (data.refund_extra_mode && (ctx.can("sales.credit_note") || data.refund_approval_id)) {
         try {
-          await giveBack(ctx, order.id, plan.extraPaise, data.refund_extra_mode, data.refund_failed, data.refund_approval_id, data.client_uuid, "Advance more than the bill");
+          await giveBack(ctx, order.id, plan.extraPaise, data.refund_extra_mode, data.refund_failed, data.refund_approval_id, data.client_uuid, "Advance more than the bill", refundReference(detail.vouchers, data.refund_extra_mode));
           extraRefunded = true;
         } catch (error) {
           warnings.push(`The bill is saved, but the extra ${formatINR(plan.extraPaise)} could not be given back: ${error instanceof ActionError ? error.message : "try again from the order"}`);
@@ -528,7 +539,7 @@ export async function settleAdvanceLeftAction(input: unknown): Promise<ActionRes
     }
     const available = detail.money.availablePaise;
     if (data.charge_paise + data.refund_paise > available) throw new ActionError(`Only ${formatINR(available)} of the advance is left.`);
-    if (data.refund_paise > 0 && !ctx.can("sales.credit_note")) throw new ActionError("Only a manager can give money back. Ask a manager.");
+    if (data.refund_paise > 0 && !ctx.can("sales.credit_note") && !data.refund_approval_id) throw new ActionError("Only a manager can give money back. Ask a manager.");
     const outlet = ctx.outlets.find((o) => o.id === order.outlet_id);
     if (!outlet) throw new ActionError("You do not have access to this outlet");
     const warnings: string[] = [];
@@ -573,6 +584,7 @@ export async function settleAdvanceLeftAction(input: unknown): Promise<ActionRes
           data.refund_approval_id,
           data.client_uuid,
           data.reason ?? "Rest of the advance given back",
+          refundReference(detail.vouchers, data.refund_mode),
         );
       } catch (error) {
         if (!invoice) throw error;

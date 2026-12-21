@@ -99,6 +99,10 @@ describe("words for the new statement rows", () => {
     expect(describeRow(row({ kind: "cheque_pending", date: "2026-12-13", pending_paise: 5000_00, cheque: { status: "pending", reference: "118822", amount_paise: 5000_00 } })).title).toBe(
       "Cheque ₹5,000 received, not cleared yet",
     );
+    // The cheque's own row, once it came back: "received", not a second "returned unpaid".
+    const given = describeRow(row({ kind: "cheque_pending", date: "2026-12-13", pending_paise: 0, cheque: { status: "bounced", reference: "118822", amount_paise: 5000_00, bounced_on: "2026-12-16" } }));
+    expect(given.title).toBe("Cheque ₹5,000 received");
+    expect(given.detail).toBe("cheque 118822 · never counted: it came back unpaid on 16/12/2026");
     const bounced = describeRow(row({ kind: "cheque_bounced", date: "2026-12-16", cheque: { status: "bounced", reference: "118822", amount_paise: 5000_00, received_on: "2026-12-13" } }));
     expect(bounced.title).toBe("Cheque ₹5,000 returned unpaid");
     expect(bounced.detail).toContain("cheque 118822");
