@@ -368,7 +368,12 @@ const importChunkSchema = z.object({
 function productPatch(r: ParsedImportRow, categoryId: string | null): Record<string, unknown> {
   // Blank cells are left out: new products get the database default and
   // existing products keep their current value.
-  const patch: Record<string, unknown> = { name: r.name, sale_price_paise: r.sale_price_paise };
+  // D09: the exact price (₹2.0627) is kept as on the product page; null clears an old one.
+  const patch: Record<string, unknown> = {
+    name: r.name,
+    sale_price_paise: r.sale_price_paise,
+    sale_price_exact_paise: r.sale_price_exact_paise,
+  };
   if (r.sku !== null) patch.sku = r.sku;
   if (r.barcode !== null) patch.barcode = r.barcode;
   if (categoryId !== null) patch.category_id = categoryId;

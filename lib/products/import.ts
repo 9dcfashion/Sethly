@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isValidHsn } from "@/lib/gst/validators";
-import { rupeesToPaise } from "@/lib/money";
+import { fractionalPaise, rupeesToExactPaise, rupeesToPaise } from "@/lib/money";
 
 /**
  * Product CSV import: pure parsing and validation, shared by the browser
@@ -256,6 +256,18 @@ export function parseMoney(input: string | null | undefined): number | null | un
   return paise;
 }
 
+/**
+ * D09: a selling price with up to 4 decimals ("2.0627", a tablet cut from a strip) → the exact
+ * paise (206.27), as the product page keeps it. Null for a whole-paise price or an invalid cell.
+ */
+export function parseExactPrice(input: string | null | undefined): number | null {
+  const raw = (input ?? "").trim();
+  if (raw === "") return null;
+  const cleaned = raw.replace(/^(rs\.?|inr|₹)\s*/i, "").replace(/\s*\/-$/, "");
+  if (!/^\d[\d,]*(\.\d{1,4})?$|^\.\d{1,4}$/.test(cleaned)) return null;
+  return fractionalPaise(rupeesToExactPaise(cleaned));
+}
+
 /** "18", "18%", "0.25" → number with at most 2 decimals. `undefined` for blank, `null` when invalid. */
 export function parsePercent(input: string | null | undefined): number | null | undefined {
   const raw = (input ?? "").trim();
@@ -366,6 +378,7 @@ export const importRowSchema = z
       gst_rate: gstRate ?? null,
       cess_rate: cessRate ?? null,
       sale_price_paise: salePrice ?? 0,
+      sale_price_exact_paise: parseExactPrice(v.sale_price),
       price_includes_tax: includesTax ?? null,
       mrp_paise: mrp ?? null,
       purchase_price_paise: purchasePrice ?? null,

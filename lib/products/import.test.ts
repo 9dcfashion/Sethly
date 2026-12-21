@@ -8,6 +8,7 @@ import {
   mapHeaders,
   normaliseHeader,
   parseBoolean,
+  parseExactPrice,
   parseMoney,
   parsePercent,
   parseQuantity,
@@ -94,6 +95,20 @@ describe("booleans", () => {
 });
 
 describe("money", () => {
+  it("keeps an exact price with up to 4 decimals (D09)", () => {
+    expect(parseExactPrice("2.0627")).toBe(206.27);
+    expect(parseExactPrice("₹ 2.0627")).toBe(206.27);
+    expect(parseExactPrice("Rs. 1,002.0627")).toBe(1_002_06.27);
+    expect(parseExactPrice("2.06")).toBeNull();
+    expect(parseExactPrice("2.0600")).toBeNull();
+    expect(parseExactPrice("2.06271")).toBeNull();
+    expect(parseExactPrice("")).toBeNull();
+    expect(parseExactPrice("abc")).toBeNull();
+    const row = importRowSchema.parse({ ...IMPORT_TEMPLATE_EXAMPLE, sale_price: "2.0627", mrp: "" });
+    expect(row.sale_price_paise).toBe(206);
+    expect(row.sale_price_exact_paise).toBe(206.27);
+  });
+
   it("parses rupees into paise", () => {
     expect(parseMoney("100")).toBe(100_00);
     expect(parseMoney("99.5")).toBe(99_50);
@@ -155,6 +170,7 @@ describe("importRowSchema", () => {
       gst_rate: 5,
       cess_rate: 0,
       sale_price_paise: 799_00,
+      sale_price_exact_paise: null,
       price_includes_tax: true,
       mrp_paise: 999_00,
       purchase_price_paise: 450_00,

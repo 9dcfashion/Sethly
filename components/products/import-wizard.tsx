@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toCsv } from "@/lib/list";
-import { formatINR } from "@/lib/money";
+import { formatINR, formatUnitPrice } from "@/lib/money";
 import {
   IMPORT_CHUNK_SIZE,
   IMPORT_COLUMNS,
@@ -516,7 +516,7 @@ export function ImportWizard({
                       <TableCell>{r.unit_code ?? "-"}</TableCell>
                       <TableCell className="tabular text-right">{r.gst_rate === null ? "-" : `${r.gst_rate}%`}</TableCell>
                       <TableCell className="text-right">
-                        <span className="tabular">{formatINR(r.sale_price_paise)}</span>
+                        <span className="tabular">{r.sale_price_exact_paise != null ? formatUnitPrice(r.sale_price_exact_paise) : formatINR(r.sale_price_paise)}</span>
                         {r.price_includes_tax === null ? null : (
                           <span className="block text-xs text-muted-foreground">
                             {r.price_includes_tax ? "incl. tax" : "excl. tax"}
