@@ -36,6 +36,8 @@ export function KhataCreditNote({
   className,
   onLimit,
   outletId,
+  allowance = null,
+  orderRef = null,
 }: {
   customerId?: string | null;
   phone?: string | null;
@@ -44,13 +46,18 @@ export function KhataCreditNote({
   onLimit?: (state: KhataLimitState | null) => void;
   /** Where a manager approves a bill over the limit (default: the outlet the user bills at). */
   outletId?: string | null;
+  /** Orders (D12): the owner allowed this order's bills to take the khata up to this much (the database applies it). */
+  allowance?: { upToPaise: number; byName: string | null } | null;
+  /** Orders (D12): the order this bill is made from, so the approver can allow the whole order more from their phone. */
+  orderRef?: { id: string; label: string } | null;
 }) {
   const status = useKhataStatus(customerId, phone);
   const check = status ? creditLimitCheck(status.balancePaise, status.limitPaise, creditPaise) : null;
   const approval = useApproval();
   const [granted, setGranted] = useState<{ customerId: string; afterPaise: number; by: string } | null>(null);
   // Approved for this customer up to this khata total (a bigger bill asks again).
-  const approved = !!granted && !!status && !!check && granted.customerId === status.customerId && check.afterPaise <= granted.afterPaise;
+  const allowed = !!allowance && !!check && check.afterPaise <= allowance.upToPaise;
+  const approved = allowed || (!!granted && !!status && !!check && granted.customerId === status.customerId && check.afterPaise <= granted.afterPaise);
   const blocked = !!status && !!check?.over && status.blockOverLimit && !status.canOverride && !approved;
   const approvalOutlet = outletId ?? status?.outletId ?? null;
 
@@ -61,7 +68,8 @@ export function KhataCreditNote({
       amountPaise: check.afterPaise,
       documentType: "customer",
       documentId: status.customerId,
-      documentLabel: status.name,
+      documentLabel: orderRef ? `${orderRef.label} · ${status.name}`.slice(0, 200) : status.name,
+      ...(orderRef ? { documentRef: `sales_order:${orderRef.id}` } : {}),
       summary: `Put ${formatINR(creditPaise)} on ${status.name}'s khata. It goes to ${formatINR(check.afterPaise)}, ${formatINR(check.overByPaise)} over the limit${
         status.limitPaise !== null ? ` of ${formatINR(status.limitPaise)}` : ""
       }.`,
@@ -121,9 +129,15 @@ export function KhataCreditNote({
                 : "Take more now if you can."}
         </p>
       ) : null}
-      {check.over && approved && granted ? (
+      {check.over && approved && granted && !allowed ? (
         <p className="mt-1 flex items-center gap-1.5 text-xs font-medium">
           <ShieldCheck className="size-3.5 shrink-0" aria-hidden /> Approved by {granted.by}. You can save the bill.
+        </p>
+      ) : null}
+      {check.over && allowed && allowance ? (
+        <p className="tabular mt-1 flex items-center gap-1.5 text-xs font-medium">
+          <ShieldCheck className="size-3.5 shrink-0" aria-hidden /> {allowance.byName ?? "The owner"} allowed this order up to {formatINR(allowance.upToPaise)}. You
+          can save the bill.
         </p>
       ) : null}
       {blocked && approvalOutlet ? (

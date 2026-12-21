@@ -12,6 +12,7 @@ import { ProductForm } from "@/components/products/product-form";
 import { ProductStatusActions } from "@/components/products/product-status-actions";
 import { RetailProductPanels } from "@/components/retail/product-panels";
 import { requirePage } from "@/lib/auth/context";
+import { packStock } from "@/lib/advances/packs";
 import { formatUnitPrice, paiseToRupees } from "@/lib/money";
 import { categoryOptions, loadCategories, loadGstRates, loadUnits } from "@/lib/products/queries";
 import type { Product } from "@/lib/types/db";
@@ -51,8 +52,14 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     if (typeof paise === "number") purchasePrice = paiseToRupees(paise);
   }
 
-  let stock: Array<{ outlet_id: string; name: string; quantity: number }> | null = null;
+  let stock: Array<{ outlet_id: string; name: string; quantity: number; note?: string | null }> | null = null;
   if (canSeeStock && ctx.outlets.length > 0) {
+    // Coils / boxes (D12): 647 m with a 90 m coil reads "7 coils + 17 mtr" (the open coil).
+    const packRows = product.is_menu_item
+      ? []
+      : (((await ctx.supabase.from("product_units").select("unit_code, factor").eq("business_id", ctx.business.id).eq("product_id", id).eq("is_active", true))
+          .data ?? []) as Array<{ unit_code: string; factor: number | string }>);
+    const packs = packRows.map((r) => ({ unitCode: r.unit_code, factor: Number(r.factor) }));
     const { data: levels } = await ctx.supabase
       .from("stock_levels")
       .select("outlet_id, quantity")
@@ -65,7 +72,10 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     const byOutlet = new Map(
       ((levels ?? []) as { outlet_id: string; quantity: number }[]).map((l) => [l.outlet_id, Number(l.quantity)]),
     );
-    stock = ctx.outlets.map((o) => ({ outlet_id: o.id, name: o.name, quantity: byOutlet.get(o.id) ?? 0 }));
+    stock = ctx.outlets.map((o) => {
+      const quantity = byOutlet.get(o.id) ?? 0;
+      return { outlet_id: o.id, name: o.name, quantity, note: packs.length ? packStock(quantity, product.unit_code, packs) : null };
+    });
   }
 
   // Keep the product's own rate and unit selectable even if they were retired later.

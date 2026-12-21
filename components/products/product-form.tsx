@@ -48,7 +48,7 @@ export interface ProductFormProps {
   /** Create: outlets that get an opening stock input. */
   outlets: Array<{ id: string; name: string }>;
   /** Edit: current stock per outlet. Null when the user may not see stock. */
-  stock: Array<{ outlet_id: string; name: string; quantity: number }> | null;
+  stock: Array<{ outlet_id: string; name: string; quantity: number; /** "7 coils + 17 mtr" for a product with pack sizes. */ note?: string | null }> | null;
   canManage: boolean;
   canViewCost: boolean;
   /** False for composition / unregistered businesses: bills carry no tax. */
@@ -542,7 +542,10 @@ export function ProductForm({
                   {stock.map((s) => (
                     <li key={s.outlet_id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                       <span className="min-w-0 truncate">{s.name}</span>
-                      <span className="tabular font-medium">{formatQty(s.quantity)}</span>
+                      <span className="tabular font-medium">
+                        {formatQty(s.quantity)}
+                        {s.note ? <span className="font-normal text-muted-foreground"> · {s.note}</span> : null}
+                      </span>
                     </li>
                   ))}
                 </ul>

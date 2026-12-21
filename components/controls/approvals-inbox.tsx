@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, Loader2, Smartphone, X } from "lucide-react";
 import { toast } from "sonner";
+import { OrderCreditCapField, type OrderCapChoice } from "@/components/advances/order-credit-cap-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { setOrderCreditCapAction } from "@/lib/advances/credit-cap-actions";
 import { APPROVAL_KIND_LABELS } from "@/lib/approvals/types";
 import { decideRequestAction, pendingRequestsAction } from "@/lib/controls/actions";
 import { approvalCapPaise, normaliseLineKeys, type PendingRequest } from "@/lib/controls/types";
@@ -82,6 +84,8 @@ function RequestCard({ request, onDone }: { request: PendingRequest; onDone: () 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Orders (D12): "allow this order up to ₹90,000" with the approval.
+  const [orderCap, setOrderCap] = useState<OrderCapChoice | null>(null);
 
   const percent = Number(percentText);
   const percentOk = !isDiscount || (Number.isFinite(percent) && percent > 0 && percent <= (request.percent ?? 0));
@@ -109,6 +113,12 @@ function RequestCard({ request, onDone }: { request: PendingRequest; onDone: () 
         note: note.trim() || null,
       });
       if (!r.ok) return setError(r.error);
+      if (approve && orderCap) {
+        const c = await setOrderCreditCapAction({ order_id: orderCap.orderId, cap_paise: orderCap.capPaise, request_id: request.id, note: note.trim() || null });
+        if (!c.ok) toast.error(`Approved this bill, but not the order: ${c.error}`);
+        else toast.success(`Approved. This order may take the khata up to ${formatINR(c.data.capPaise)}`);
+        return onDone();
+      }
       toast.success(approve ? `Approved${r.data.amountPaise !== null ? ` up to ${formatINR(r.data.amountPaise)}` : ""}` : "Said no");
       onDone();
     } catch {
@@ -185,6 +195,8 @@ function RequestCard({ request, onDone }: { request: PendingRequest; onDone: () 
           {overOwnLimit ? <p className="text-xs text-amber-700">Your own limit is {request.maxDiscountPercent}%. Lower it, or the owner approves.</p> : null}
         </div>
       ) : null}
+
+      {request.kind === "credit_limit" ? <OrderCreditCapField requestId={request.id} askedPaise={request.amountPaise} onChange={setOrderCap} /> : null}
 
       <Input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Note for the cashier (optional)" aria-label="Note for the cashier" />
 

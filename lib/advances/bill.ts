@@ -151,6 +151,8 @@ export function buildBillSale(args: {
   deliveryStateCode?: string | null;
   /** Old item taken in exchange (a trade tender). */
   exchange?: { amountPaise: number; description: string; hsnCode?: string | null } | null;
+  /** Facts for the whole bill (sales_invoices.meta): the order it is made from (the order's credit allowance reads it). */
+  billMeta?: Record<string, unknown> | null;
 }): SaleInput {
   const { plan, order } = args;
   const payments: SaleInput["payments"] = [];
@@ -205,6 +207,7 @@ export function buildBillSale(args: {
     whatsapp_opt_in: false,
     notes: `${order.kind === "booking" ? "Booking" : "Pre-order"} #${order.order_no}`,
     totals,
+    ...(args.billMeta ? { meta: args.billMeta } : {}),
   };
 }
 

@@ -158,6 +158,8 @@ export interface AdvanceProductOption {
   gst_rate: number;
   hsn_code: string | null;
   is_menu_item: boolean;
+  /** Coil / box sizes (D12): the order form bills full packs first, like the POS. */
+  packs?: Array<{ unitCode: string; factor: number; pricePaise: number; autoPack: boolean }>;
 }
 
 export interface TableOption {

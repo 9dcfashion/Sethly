@@ -187,6 +187,7 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "advance.refunded_after_failure": "Advance given back another way after a failed refund",
   "advance.cancellation_charge": "Cancellation charge kept from an advance",
   "advance.order_rest_closed": "Rest of an order closed",
+  "advance.order_credit_allowed": "More khata credit allowed for one order",
   // Manager approvals, reprints
   "approval.pin_set": "Approval PIN set",
   "approval.pin_locked": "Approval PIN locked after wrong tries",

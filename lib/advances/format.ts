@@ -177,6 +177,8 @@ export function unitWord(unitCode: string): string | null {
       return "L";
     case "MLT":
       return "ml";
+    case "MTR":
+      return "m";
     default:
       return null;
   }

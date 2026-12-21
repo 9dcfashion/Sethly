@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 import { AdvanceOrderActions } from "@/components/advances/order-actions";
+import { OrderCreditCapCard } from "@/components/advances/order-credit-cap";
 import { OrderProgress } from "@/components/advances/order-progress";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -17,6 +18,7 @@ import {
   orderShareText,
   statusLabel,
 } from "@/lib/advances/format";
+import { loadOrderCreditCap } from "@/lib/advances/order-extras";
 import { loadAdvanceOrder, loadOrderProgress } from "@/lib/advances/queries";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { chargesTax, formatMobile, stateName } from "@/lib/gst";
@@ -54,6 +56,19 @@ export default async function AdvanceOrderPage({ params, searchParams }: { param
   if (!detail) notFound();
   const { order, items, tables, vouchers, adjustments, changes, money } = detail;
   const progress = await loadOrderProgress(ctx, order.id);
+  // D12: the khata limit and the extra credit the owner allowed for this order (shop orders on khata only).
+  const [creditCap, khataLimit] =
+    order.kind === "preorder" && order.customer_id
+      ? await Promise.all([
+          loadOrderCreditCap(ctx, order.id),
+          ctx.supabase
+            .from("customer_khata")
+            .select("credit_limit_paise")
+            .eq("customer_id", order.customer_id)
+            .maybeSingle<{ credit_limit_paise: number | string | null }>()
+            .then((r) => (r.data?.credit_limit_paise == null ? null : Number(r.data.credit_limit_paise))),
+        ])
+      : [null, null];
   const shipNames = new Map<string, string>();
   const shipIds = [...new Set(items.map((i) => i.ship_to_customer_id).filter((x): x is string => !!x))];
   if (shipIds.length) {
@@ -232,6 +247,15 @@ export default async function AdvanceOrderPage({ params, searchParams }: { param
         </div>
 
         <div className="grid min-w-0 gap-4">
+          {order.customer_id && (creditCap || (khataLimit !== null && open)) ? (
+            <OrderCreditCapCard
+              orderId={order.id}
+              customerName={order.customer_name}
+              limitPaise={khataLimit}
+              cap={creditCap}
+              canSet={open && ctx.can("approvals.grant") && ctx.can("khata.manage")}
+            />
+          ) : null}
           <section className="rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="money-heading">
             <h2 id="money-heading" className="mb-3 text-sm font-semibold">
               Money

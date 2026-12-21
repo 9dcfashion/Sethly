@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { requirePage } from "@/lib/auth/context";
 import { KIND_LABELS } from "@/lib/advances/format";
+import { loadOrderCreditCap, loadOrderPacks } from "@/lib/advances/order-extras";
 import { loadAdvanceOrder, loadOrderProgress, loadShipToOptions, sameGstinOutlets } from "@/lib/advances/queries";
 import { uuid } from "@/lib/validation/common";
 import { RESTAURANT_SAC } from "@/lib/validation/menu";
@@ -41,7 +42,21 @@ export default async function BillPreorderPage({ params }: { params: Promise<{ i
     );
   }
 
-  const [progress, shipTo] = await Promise.all([loadOrderProgress(ctx, order.id), loadShipToOptions(ctx, order.customer_id)]);
+  const [progress, shipTo, packs, creditCap, onKhata] = await Promise.all([
+    loadOrderProgress(ctx, order.id),
+    loadShipToOptions(ctx, order.customer_id),
+    loadOrderPacks(ctx, detail.items.map((i) => i.product_id)),
+    order.customer_id ? loadOrderCreditCap(ctx, order.id) : Promise.resolve(null),
+    // A business customer with a khata limit (a contractor) usually buys on credit: the bill starts on "Credit".
+    order.customer_id && order.customer_gstin
+      ? ctx.supabase
+          .from("customer_khata")
+          .select("credit_limit_paise")
+          .eq("customer_id", order.customer_id)
+          .maybeSingle<{ credit_limit_paise: number | string | null }>()
+          .then((r) => r.data?.credit_limit_paise != null && Number(r.data.credit_limit_paise) > 0)
+      : Promise.resolve(false),
+  ]);
   const outlets = sameGstinOutlets(ctx, order.outlet_id);
   const shipToCustomers = Object.fromEntries(shipTo.map((c) => [c.id, { name: c.name, gstin: c.gstin }]));
   const partly = (progress?.lines ?? []).some((l) => l.delivered > 0);
@@ -86,6 +101,9 @@ export default async function BillPreorderPage({ params }: { params: Promise<{ i
         outlets={outlets}
         shipToCustomers={shipToCustomers}
         allowExchange={order.supply_kind === "goods"}
+        packs={packs}
+        creditCap={creditCap}
+        defaultCredit={onKhata && detail.money.availablePaise === 0}
         defaultGstRate={Number(detail.items[0]?.gst_rate ?? (order.supply_kind === "service" ? order.service_gst_rate : 5))}
         defaultHsn={detail.items.find((i) => i.hsn_code)?.hsn_code ?? (order.kind === "booking" ? RESTAURANT_SAC : null)}
         businessName={ctx.business.trade_name || ctx.business.legal_name}

@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { requirePage } from "@/lib/auth/context";
 import { KIND_LABELS } from "@/lib/advances/format";
 import { loadFormReference } from "@/lib/advances/form-data";
+import { loadOrderPacks } from "@/lib/advances/order-extras";
 import { loadAdvanceOrder, loadShipToOptions } from "@/lib/advances/queries";
 import { chargesTax } from "@/lib/gst";
 import { uuid } from "@/lib/validation/common";
@@ -20,9 +21,10 @@ export default async function EditPreorderPage({ params }: { params: Promise<{ i
   const { order } = detail;
   if (order.status === "delivered" || order.status === "cancelled") redirect(`/app/preorders/${id}`);
   if (order.kind === "preorder" && !ctx.can("sales.create")) redirect("/app/no-access");
-  const [{ gstRates, tables }, shipToOptions] = await Promise.all([
+  const [{ gstRates, tables }, shipToOptions, packs] = await Promise.all([
     loadFormReference(ctx, order.outlet_id, order.kind === "booking"),
     loadShipToOptions(ctx, order.customer_id),
+    loadOrderPacks(ctx, detail.items.map((i) => i.product_id)),
   ]);
 
   return (
@@ -67,6 +69,7 @@ export default async function EditPreorderPage({ params }: { params: Promise<{ i
         chargeTax={chargesTax(ctx.business.gst_scheme)}
         roundOff={ctx.business.round_off_enabled}
         shipToOptions={shipToOptions}
+        packs={packs}
       />
     </>
   );

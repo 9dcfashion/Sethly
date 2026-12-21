@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { lookupAdvanceCustomerAction, saveAdvanceOrderAction, searchAdvanceProductsAction } from "@/lib/advances/actions";
 import { fromIstInput, MONEY_MODE_LABELS, MONEY_MODES, todayAndTomorrow, toIstInput } from "@/lib/advances/format";
 import { advanceTax, lineAmount, orderEstimate, percentOfAdvance } from "@/lib/advances/money";
+import { describeSplit, expandOrderPacks, packWord, splitQuantity, type PackMap } from "@/lib/advances/packs";
 import { saveAdvanceOrderSchema, type SaveAdvanceOrderInput } from "@/lib/advances/schema";
 import { RESTAURANT_SAC } from "@/lib/validation/menu";
 import type { AdvanceKind, AdvanceProductOption, Fulfilment, MoneyMode, SupplyKind, TableOption } from "@/lib/advances/types";
@@ -109,6 +110,7 @@ export function AdvanceOrderForm({
   chargeTax,
   roundOff,
   shipToOptions = [],
+  packs = {},
 }: {
   businessId: string;
   outletId: string;
@@ -122,6 +124,8 @@ export function AdvanceOrderForm({
   roundOff: boolean;
   /** The customer's group (head office + branches): each line can go to one of them. */
   shipToOptions?: ShipToOption[];
+  /** Coil / box sizes of the products already on the order (D12: full packs first, like the POS). */
+  packs?: PackMap;
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -153,6 +157,7 @@ export function AdvanceOrderForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [shipTo, setShipTo] = useState<ShipToOption[]>(shipToOptions);
+  const [packMap, setPackMap] = useState<PackMap>(packs);
   // One request id for the advance, made on the first save: a retry after a lost reply never takes it twice.
   const advanceRequest = useRef<string | null>(null);
 
@@ -160,12 +165,15 @@ export function AdvanceOrderForm({
     void _key;
     return { ...l, unit_price_paise: rupeesToPaise(price) ?? 0 };
   });
-  const estimate = orderEstimate(items, { chargeTax, roundOff });
+  // 125 m of wire with a 90 m coil is saved as 1 coil + 35 m (the server does the same).
+  const saveItems = expandOrderPacks(items, packMap, { append: !isNew });
+  const estimate = orderEstimate(saveItems, { chargeTax, roundOff });
   const advancePaise = rupeesToPaise(advance) ?? 0;
   const serviceTaxed = chargeTax && supply === "service" && Number(rate) > 0;
   const advanceParts = serviceTaxed && advancePaise > 0 ? advanceTax(advancePaise, rate) : null;
 
   function addProduct(p: AdvanceProductOption) {
+    if (p.packs?.length) setPackMap((m) => ({ ...m, [p.id]: { baseUnit: p.unit_code, packs: p.packs ?? [] } }));
     const line: Line = {
       key: newClientUuid(),
       product_id: p.id,
@@ -247,7 +255,7 @@ export function AdvanceOrderForm({
       note,
       photo_path: photo,
       service_gst_rate: Number(rate) || 0,
-      items,
+      items: saveItems,
       table_ids: booking ? tableIds : [],
       advance:
         isNew && advancePaise > 0 && advanceRequest.current
@@ -397,7 +405,12 @@ export function AdvanceOrderForm({
         ) : null}
         <ul className="grid gap-2" aria-label="Items">
           {lines.map((line, i) => {
-            const amount = lineAmount(line.quantity, rupeesToPaise(line.price) ?? 0);
+            const pricePaise = rupeesToPaise(line.price) ?? 0;
+            const packInfo = line.product_id ? packMap[line.product_id] : undefined;
+            const split = packInfo && line.unit_code === packInfo.baseUnit ? splitQuantity(line.quantity, packInfo.packs, pricePaise) : null;
+            const amount = split
+              ? split.parts.reduce((sum, p) => sum + p.count * p.pack.pricePaise, 0) + lineAmount(split.rest, pricePaise)
+              : lineAmount(line.quantity, pricePaise);
             const err = (f: string) => errors[`items.${i}.${f}`];
             return (
               <li key={line.key} className="grid gap-2 rounded-lg border bg-background p-3">
@@ -433,7 +446,9 @@ export function AdvanceOrderForm({
                     />
                   </label>
                   {line.product_id ? (
-                    <span className="pb-3 text-sm text-muted-foreground">{line.unit_code.toLowerCase()}</span>
+                    <span className="pb-3 text-sm text-muted-foreground">
+                      {packInfo && line.unit_code !== packInfo.baseUnit ? packWord(line.unit_code).toLowerCase() : line.unit_code.toLowerCase()}
+                    </span>
                   ) : (
                     <label className="grid gap-1 text-xs text-muted-foreground">
                       Unit
@@ -464,6 +479,11 @@ export function AdvanceOrderForm({
                   ) : null}
                   <span className="tabular ml-auto pb-3 text-sm font-semibold">{amount > 0 ? formatINR(amount) : ""}</span>
                 </div>
+                {split && packInfo ? (
+                  <p className="tabular text-xs text-muted-foreground" data-testid="pack-split">
+                    Billed as {describeSplit(split, packInfo.baseUnit, (p) => formatINR(p))}
+                  </p>
+                ) : null}
                 {!booking && shipTo.length > 1 ? (
                   <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     Goes to

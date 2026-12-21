@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { packStock } from "@/lib/advances/packs";
 import { requirePage } from "@/lib/auth/context";
 import { PAGE_SIZE, ilikeTerm, pageParam, pageRange, param, type SearchParams } from "@/lib/list";
 import { formatINR, formatQty } from "@/lib/money";
@@ -138,6 +139,27 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     total = count ?? 0;
   }
 
+  // Coils / boxes (D12): "647 MTR · 7 coils + 17 mtr" for products sold in packs too (one small read for this page).
+  const packsOf = new Map<string, Array<{ unitCode: string; factor: number }>>();
+  if (showStock && products.length > 0) {
+    const { data: units } = await ctx.supabase
+      .from("product_units")
+      .select("product_id, unit_code, factor")
+      .eq("business_id", ctx.business.id)
+      .eq("is_active", true)
+      .in(
+        "product_id",
+        products.map((p) => p.id),
+      );
+    for (const u of (units ?? []) as Array<{ product_id: string; unit_code: string; factor: number | string }>) {
+      packsOf.set(u.product_id, [...(packsOf.get(u.product_id) ?? []), { unitCode: u.unit_code, factor: Number(u.factor) }]);
+    }
+  }
+  const packNote = (p: Pick<Product, "id" | "unit_code">, quantity: number) => {
+    const packs = packsOf.get(p.id);
+    return packs ? packStock(quantity, p.unit_code, packs) : null;
+  };
+
   const categories = await categoriesLoad;
   const options = categoryOptions(categories);
   const categoryLabel = new Map(options.map((o) => [o.id, o.label]));
@@ -260,6 +282,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                       p.track_inventory ? (
                         <>
                           {formatQty(quantity)} {p.unit_code} in stock
+                          {packNote(p, quantity) ? ` · ${packNote(p, quantity)}` : ""}
                         </>
                       ) : (
                         "Stock not tracked"
@@ -331,6 +354,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                             <>
                               <span className="tabular">
                                 {formatQty(quantity)} <span className="text-xs text-muted-foreground">{p.unit_code}</span>
+                                {packNote(p, quantity) ? <span className="block text-xs text-muted-foreground">{packNote(p, quantity)}</span> : null}
                               </span>
                               {low ? <StatusBadge tone="amber" label="Low stock" className="ml-2" /> : null}
                             </>

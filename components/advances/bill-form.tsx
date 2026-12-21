@@ -14,6 +14,7 @@ import { billAdvanceOrderAction, type BilledResult } from "@/lib/advances/action
 import { billLines, planBill, type BillContext, type BillLine } from "@/lib/advances/bill";
 import { MONEY_MODE_LABELS, MONEY_MODES, unitWord } from "@/lib/advances/format";
 import { lineAmount, percentOfAdvance } from "@/lib/advances/money";
+import { describeSplit, packWord, splitBillPacks, splitQuantity, type PackMap } from "@/lib/advances/packs";
 import { cancellationChargeLine, nothingLeftAfter, quantityToBill, shipToGroups, shipToKey, type LineLeft } from "@/lib/advances/sales-order";
 import type { AdvanceItemRow, AdvanceKind, MoneyMode, SupplyKind } from "@/lib/advances/types";
 import { stateName } from "@/lib/gst";
@@ -66,6 +67,9 @@ export function AdvanceBillForm({
   outlets = [],
   shipToCustomers = {},
   allowExchange = false,
+  packs = {},
+  creditCap = null,
+  defaultCredit = false,
 }: {
   order: {
     id: string;
@@ -100,6 +104,12 @@ export function AdvanceBillForm({
   shipToCustomers?: Record<string, { name: string; gstin: string | null }>;
   /** Show "Old item in exchange" (goods). */
   allowExchange?: boolean;
+  /** Coil / box sizes of the order's products: a line in metres is billed with full coils first, like the POS (D12). */
+  packs?: PackMap;
+  /** The owner allowed this order's bills to take the khata up to this much (D12). */
+  creditCap?: { capPaise: number; approvedByName: string | null } | null;
+  /** A business customer who buys on khata: the balance goes on credit unless the cashier picks another way. */
+  defaultCredit?: boolean;
 }) {
   const { run, pending } = useAction();
   const approval = useApproval();
@@ -123,7 +133,7 @@ export function AdvanceBillForm({
         ? [{ key: newClientUuid(), description: order.kind === "booking" ? "Food and drinks (à la carte)" : "", price: "" }]
         : [],
   );
-  const [mode, setMode] = useState<BalanceMode>("upi");
+  const [mode, setMode] = useState<BalanceMode>(defaultCredit && canCredit ? "credit" : "upi");
   const [reference, setReference] = useState("");
   const [refundMode, setRefundMode] = useState<MoneyMode>("cash");
   const [refundFailed, setRefundFailed] = useState<{ mode: MoneyMode; reason: string } | null>(null);
@@ -200,7 +210,7 @@ export function AdvanceBillForm({
   let plan: ReturnType<typeof planBill> | null = null;
   let planError: string | null = null;
   try {
-    plan = planBill(ctxForPlan, party, [...billLines(billedItems, edits, extraLines), ...(chargeLine ? [chargeLine] : [])], availablePaise, {
+    plan = planBill(ctxForPlan, party, [...splitBillPacks(billLines(billedItems, edits), packs), ...extraLines, ...(chargeLine ? [chargeLine] : [])], availablePaise, {
       deliveryStateCode: order.supply_kind === "goods" ? (group?.state ?? null) : null,
       exchangePaise,
     });
@@ -364,8 +374,16 @@ export function AdvanceBillForm({
       <section className="grid gap-2 rounded-xl border bg-card p-4 sm:p-5" aria-label="Bill">
         <ul className="grid gap-2">
           {visible.map((l, i) => {
-            const amount = SKIP(l.quantity) ? 0 : lineAmount(l.quantity, rupeesToPaise(l.price) ?? 0);
-            const unit = unitWord(l.unit_code);
+            const linePrice = rupeesToPaise(l.price) ?? 0;
+            const item = items.find((x) => x.line_no === l.line_no);
+            const packInfo = item?.product_id ? packs[item.product_id] : undefined;
+            const split = !SKIP(l.quantity) && packInfo && l.unit_code === packInfo.baseUnit ? splitQuantity(l.quantity.trim(), packInfo.packs, linePrice) : null;
+            const amount = SKIP(l.quantity)
+              ? 0
+              : split
+                ? split.parts.reduce((sum, p) => sum + p.count * p.pack.pricePaise, 0) + lineAmount(split.rest, linePrice)
+                : lineAmount(l.quantity, linePrice);
+            const unit = unitWord(l.unit_code) ?? (packInfo && l.unit_code !== packInfo.baseUnit ? packWord(l.unit_code).toLowerCase() : null);
             const lineLeft = left.find((x) => x.line_no === l.line_no);
             return (
               <li key={l.line_no} className="grid gap-2 rounded-lg border bg-background p-3">
@@ -379,6 +397,11 @@ export function AdvanceBillForm({
                       </p>
                     ) : null}
                     {l.note ? <p className="text-xs text-muted-foreground">{l.note}</p> : null}
+                    {split && packInfo ? (
+                      <p className="tabular text-xs text-muted-foreground" data-testid="pack-split">
+                        Billed as {describeSplit(split, packInfo.baseUnit, (p) => formatINR(p))}
+                      </p>
+                    ) : null}
                   </div>
                   <span className="tabular shrink-0 font-semibold">{amount > 0 ? formatINR(amount) : SKIP(l.quantity) ? "Not now" : "–"}</span>
                 </div>
@@ -529,7 +552,13 @@ export function AdvanceBillForm({
             ) : null}
             {/* Khata before/after and the limit, with "Ask manager" (PIN here or on their phone) when a cashier's bill goes over it. */}
             {mode === "credit" && creditCustomerId ? (
-              <KhataCreditNote customerId={creditCustomerId} creditPaise={plan.balancePaise} outletId={outletId || null} />
+              <KhataCreditNote
+                customerId={creditCustomerId}
+                creditPaise={plan.balancePaise}
+                outletId={outletId || null}
+                orderRef={creditCustomerId === order.customer_id ? { id: order.id, label: `${order.kind === "booking" ? "Booking" : "Order"} #${order.order_no}` } : null}
+                allowance={creditCap && creditCustomerId === order.customer_id ? { upToPaise: creditCap.capPaise, byName: creditCap.approvedByName } : null}
+              />
             ) : null}
           </>
         ) : null}

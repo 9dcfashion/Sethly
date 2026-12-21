@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { useAppRouter as useRouter } from "@/lib/use-app-router";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -101,6 +102,13 @@ export function CreditNoteForm({
   );
   const estimate = roundOff ? roundOffToRupee(lineSum).roundedPaise : lineSum;
   const selected = checks.filter((c) => c.quantity).length;
+  // D12: a tinted / made-to-order item cannot go back on the shelf (putting it back would add the base and colourants back).
+  const picked = lines.filter((_, i) => checks[i].quantity);
+  const noReturnOnly = picked.length > 0 && picked.every((l) => l.noReturn);
+  const noReturnMixed = !noReturnOnly && picked.some((l) => l.noReturn);
+  useEffect(() => {
+    if (noReturnOnly && !form.getFieldState("restock").isDirty) form.setValue("restock", false);
+  }, [noReturnOnly, form]);
   const adjusted = Math.min(amountDuePaise, estimate);
   const refund = estimate - adjusted;
 
@@ -244,7 +252,13 @@ export function CreditNoteForm({
             <input type="checkbox" className="mt-0.5 size-4 accent-[var(--primary)]" {...form.register("restock")} />
             <span>
               Put the items back into stock
-              <span className="block text-xs text-muted-foreground">Untick this for damaged goods that cannot be sold again.</span>
+              <span className="block text-xs text-muted-foreground">
+                {noReturnOnly
+                  ? "Off: made-to-order / tinted items cannot be sold again, so nothing goes back into stock."
+                  : noReturnMixed
+                    ? "A made-to-order / tinted item would go back into stock too: return it on its own credit note with this unticked."
+                    : "Untick this for damaged goods that cannot be sold again."}
+              </span>
             </span>
           </label>
           <Field label="Refund paid by" htmlFor="cn-refund-mode" hint="Used only for the part that is paid back to the customer." error={errors.refund_mode?.message}>

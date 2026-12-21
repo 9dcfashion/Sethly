@@ -16,8 +16,11 @@ import { billLines, buildBillSale, checkBalance, planBill, type BillLine } from 
 import { cancellationChargeLine, nothingLeftAfter, shipToKey } from "./sales-order";
 import { describeChanges, type ChangeSnapshot } from "./format";
 import { orderEstimate } from "./money";
+import { loadOrderPacks } from "./order-extras";
+import { expandOrderPacks, splitBillPacks } from "./packs";
 import { loadAdvanceOrder, loadOrderProgress, loadShipToOptions, sameGstinOutlets, type AdvanceDetail } from "./queries";
 import {
+  ADVANCE_MAX_ITEMS,
   billAdvanceOrderSchema,
   cancelAdvanceSchema,
   closeRestSchema,
@@ -137,8 +140,11 @@ export async function saveAdvanceOrderAction(input: unknown): Promise<ActionResu
       throw new ActionError("That photo does not belong to this shop");
     }
 
+    // Coils / boxes first, like the POS: 125 m of wire = 1 coil of 90 m + 35 m (D12). A changed order keeps its line numbers.
+    const items = expandOrderPacks(data.items, await loadOrderPacks(ctx, data.items.map((i) => i.product_id)), { append: !!data.id });
+    if (items.length > ADVANCE_MAX_ITEMS) throw new ActionError(`An order can have at most ${ADVANCE_MAX_ITEMS} items`);
     const estimate = orderEstimate(
-      data.items.map((i) => ({ quantity: i.quantity, unit_price_paise: i.unit_price_paise, price_includes_tax: i.price_includes_tax, gst_rate: i.gst_rate })),
+      items.map((i) => ({ quantity: i.quantity, unit_price_paise: i.unit_price_paise, price_includes_tax: i.price_includes_tax, gst_rate: i.gst_rate })),
       { chargeTax: chargesTax(ctx.business.gst_scheme), roundOff: ctx.business.round_off_enabled },
     );
 
@@ -158,7 +164,7 @@ export async function saveAdvanceOrderAction(input: unknown): Promise<ActionResu
         note: data.note,
         photo_path: data.photo_path,
         estimate_paise: estimate,
-        items: data.items.map((i) => ({ description: i.description, quantity: i.quantity, unit_code: i.unit_code, unit_price_paise: i.unit_price_paise, note: i.note })),
+        items: items.map((i) => ({ description: i.description, quantity: i.quantity, unit_code: i.unit_code, unit_price_paise: i.unit_price_paise, note: i.note })),
         tables: data.table_ids.map((id) => tableNames.get(id) ?? "new table"),
       };
       changeSummary = describeChanges(snapshotOf(before), after);
@@ -183,7 +189,7 @@ export async function saveAdvanceOrderAction(input: unknown): Promise<ActionResu
         photo_path: data.photo_path,
         service_gst_rate: data.supply_kind === "service" ? data.service_gst_rate : 0,
         estimate_paise: estimate,
-        items: data.items,
+        items,
         table_ids: data.kind === "booking" ? data.table_ids : [],
         change_summary: changeSummary,
         advance: data.id ? null : data.advance,
@@ -376,10 +382,15 @@ export async function billAdvanceOrderAction(input: unknown): Promise<ActionResu
       gst_rate: e.gst_rate,
       meta: { sales_order_id: order.id },
     }));
-    const lines = billLines(items, data.lines, extra).map((l, index) => {
+    const priced = billLines(items, data.lines, extra).map((l, index) => {
       const withRate = l.product_id && rates.has(l.product_id) ? { ...l, gst_rate: rates.get(l.product_id) as number } : l;
       return index < items.length ? { ...withRate, meta: { sales_order_id: order.id, sales_order_line_id: items[index].id } } : withRate;
     });
+    // What goes now per order line (in the line's unit), before coils are split off.
+    const billedNow = new Map(items.map((i, index) => [i.line_no, Number(priced[index].quantity)]));
+    // A line in metres is billed with full coils first, like the POS (each part counts against the same order line).
+    const packs = await loadOrderPacks(ctx, items.map((i) => i.product_id));
+    const lines = [...splitBillPacks(priced.slice(0, items.length), packs), ...priced.slice(items.length)];
     if (data.charge) {
       if (data.charge.amount_paise > detail.money.availablePaise) {
         throw new ActionError(`The charge is more than the advance left (${formatINR(detail.money.availablePaise)}).`);
@@ -429,6 +440,7 @@ export async function billAdvanceOrderAction(input: unknown): Promise<ActionResu
     const sale = buildBillSale({
       plan,
       order: party,
+      billMeta: { sales_order_id: order.id },
       lines,
       clientUuid: data.client_uuid,
       advanceReference: detail.firstReceipt?.voucher_number ?? null,
@@ -446,8 +458,7 @@ export async function billAdvanceOrderAction(input: unknown): Promise<ActionResu
 
     const warnings = posted.warnings.map((w) => w.message);
     // Is anything left to deliver after this bill?
-    const billed = new Map(items.map((i, index) => [i.line_no, Number(lines[index].quantity)]));
-    const finished = !progress || nothingLeftAfter(progress.lines, billed);
+    const finished = !progress || nothingLeftAfter(progress.lines, billedNow);
     if (data.close_rest && !finished && !posted.duplicate) {
       const { error } = await ctx.supabase.rpc("close_advance_order_rest", { p_order_id: order.id, p_reason: "Nothing more will be delivered" });
       if (error) warnings.push(`The bill is saved, but the rest of the order is still open: ${describeDbError(error)}`);
@@ -619,11 +630,15 @@ export async function searchAdvanceProductsAction(input: unknown): Promise<Actio
     if (term) query = query.or(`name.ilike.%${term}%,sku.ilike.%${term}%,barcode.ilike.%${term}%`);
     const { data, error } = await query;
     if (error) throw new ActionError("Could not search products. Check your connection.");
-    return ((data ?? []) as Array<AdvanceProductOption & { gst_rate: number | string }>).map((p) => ({
+    const rows = (data ?? []) as Array<AdvanceProductOption & { gst_rate: number | string }>;
+    // Coil / box sizes, so the form prices 125 m as 1 coil + 35 m like the POS (D12).
+    const packs = await loadOrderPacks(ctx, rows.filter((p) => !p.is_menu_item).map((p) => p.id));
+    return rows.map((p) => ({
       ...p,
       gst_rate: Number(p.gst_rate),
       sale_price_paise: Number(p.sale_price_paise),
       is_menu_item: !!p.is_menu_item,
+      ...(packs[p.id] ? { packs: packs[p.id]?.packs } : {}),
     }));
   });
 }
