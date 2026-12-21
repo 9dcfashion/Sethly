@@ -329,6 +329,12 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
                           ].filter(Boolean);
                           return extras.length > 0 ? <span className="block text-xs text-[#b85f00]">{extras.join(" · ")}</span> : null;
                         })()}
+                        {/* D27: send one line back from the bill itself; the return form opens with all of it and a reason picked. */}
+                        {isPosted && canPost && i.product_id ? (
+                          <Link href={`/app/purchases/${bill.id}/return?item=${i.id}`} className="mt-0.5 block w-fit text-xs font-medium text-primary hover:underline">
+                            Send back
+                          </Link>
+                        ) : null}
                       </td>
                       <td className="tabular px-3 py-2">{i.hsn_code ?? ""}</td>
                       <td className="tabular px-3 py-2 text-right whitespace-nowrap">
