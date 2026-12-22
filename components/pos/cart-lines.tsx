@@ -160,8 +160,9 @@ function Line({
             {line.serials?.length ? <span className="font-mono text-foreground">S/N {line.serials.join(", ")}</span> : null}
             {/* Weighed or measured items: the quantity and price are per kg, litre… */}
             {line.allowDecimal ? <span>per {unitShort(line.unitCode)}</span> : null}
-            {line.mrpPaise && line.mrpPaise !== line.unitPricePaise ? (
-              line.unitPricePaise > line.mrpPaise ? (
+            {/* An exact price (₹2.0627 a tablet) against an MRP kept to the paisa (₹2.06) is at the MRP, not above it. */}
+            {line.mrpPaise && line.mrpPaise !== Math.round(line.unitPricePaise) ? (
+              Math.round(line.unitPricePaise) > line.mrpPaise ? (
                 <StatusBadge tone="red" label={`Above MRP ${formatINR(line.mrpPaise)}`} />
               ) : (
                 <span>MRP {formatINR(line.mrpPaise)}</span>
