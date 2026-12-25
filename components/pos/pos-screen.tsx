@@ -81,7 +81,8 @@ import { scanSerialAtPosAction } from "@/lib/trade/actions";
 import { addSerialPiece, removeSerialPiece } from "@/lib/trade/pos";
 import { hasTool } from "@/lib/trade/tools";
 import { CustomerDialog } from "./customer-dialog";
-import { DiscountDialog } from "./discount-dialog";
+import { DiscountDialog, type DiscountMode } from "./discount-dialog";
+import { discountForTotal, formatRoundFigure } from "@/lib/pos/round-figure";
 import { ManualItemDialog } from "./manual-item-dialog";
 import { ParkedDialog } from "./parked-dialog";
 import { PaymentDialog, type CustomerChoice, type PayError, type PaymentConfirmation } from "./payment-dialog";
@@ -154,6 +155,8 @@ export function PosScreen({
   const [sold, setSold] = useState<{ version: string; qty: Record<string, number> }>({ version: catalogVersion, qty: {} });
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogName>(null);
+  // The discount dialog's mode: a discount (F8), or a round figure (F7) with the total tapped on the bill.
+  const [discountMode, setDiscountMode] = useState<{ mode: DiscountMode; presetTotalPaise: number | null }>({ mode: "discount", presetTotalPaise: null });
   // Phone flow. Kept apart from `dialog` so the customer or discount dialog can open on top of these sheets.
   const [billOpen, setBillOpen] = useState(false);
   const [quickPayOpen, setQuickPayOpen] = useState(false);
@@ -462,7 +465,24 @@ export function PosScreen({
   function openDiscount() {
     // Without the discount permission the dialog asks for a manager's PIN.
     if (cart.lines.length === 0) return void toast.error("Add an item before giving a discount");
+    setDiscountMode({ mode: "discount", presetTotalPaise: null });
     setDialog("discount");
+  }
+
+  // Round figure: the discount dialog in "total" mode, opened on a total above the cashier's limit when one was tapped.
+  function openRoundFigure(presetTotalPaise: number | null = null) {
+    if (cart.lines.length === 0) return void toast.error("Add an item before making it a round figure");
+    setDiscountMode({ mode: "total", presetTotalPaise });
+    setDialog("discount");
+  }
+
+  /** "Make it ₹1,240": the difference goes on as the bill discount, so GST is worked out again. */
+  function applyRoundFigure(targetPaise: number) {
+    const solved = discountForTotal(cart, ctx, targetPaise);
+    if (!solved.ok) return void toast.error(solved.error);
+    // Above the cashier's limit: the dialog shows why and asks a manager.
+    if (applyBillDiscount(solved.discount)) return openRoundFigure(targetPaise);
+    toast.success(`Total is now ${formatRoundFigure(solved.totalPaise)} (${formatINR(solved.discountPaise)} off)`);
   }
 
   function openPay() {
@@ -628,7 +648,7 @@ export function PosScreen({
 
   // ── Keyboard shortcuts ────────────────────────────────────────────────────
   const onShortcut = useEffectEvent((e: KeyboardEvent) => {
-    const fKey = e.key === "F2" || e.key === "F4" || e.key === "F6" || e.key === "F8" || e.key === "F9";
+    const fKey = e.key === "F2" || e.key === "F4" || e.key === "F6" || e.key === "F7" || e.key === "F8" || e.key === "F9";
     if (fKey) {
       // Always stop the browser's own F-key actions on this screen.
       e.preventDefault();
@@ -639,6 +659,7 @@ export function PosScreen({
         input?.select();
       } else if (e.key === "F4") setDialog("customer");
       else if (e.key === "F6") openManual();
+      else if (e.key === "F7") openRoundFigure();
       else if (e.key === "F8") openDiscount();
       else openPay();
       return;
@@ -768,6 +789,8 @@ export function PosScreen({
       onOpenCustomer={() => setDialog("customer")}
       onSupplyType={(value) => setRawCart(setSupplyType(cart, value))}
       onOpenDiscount={openDiscount}
+      onRoundFigure={applyRoundFigure}
+      onOpenRoundFigure={() => openRoundFigure()}
     />
   );
 
@@ -910,6 +933,8 @@ export function PosScreen({
         posting={posting}
         onOpenCustomer={() => setDialog("customer")}
         onOpenDiscount={openDiscount}
+        onRoundFigure={applyRoundFigure}
+        onOpenRoundFigure={() => openRoundFigure()}
         onHold={() => void holdBill()}
         onOpenParked={() => setDialog("parked")}
         onClear={requestClear}
@@ -1002,6 +1027,8 @@ export function PosScreen({
       <DiscountDialog
         open={dialog === "discount"}
         onOpenChange={closeDialog("discount")}
+        mode={discountMode.mode}
+        presetTotalPaise={discountMode.presetTotalPaise}
         cart={cart}
         summary={summary}
         ctx={ctx}

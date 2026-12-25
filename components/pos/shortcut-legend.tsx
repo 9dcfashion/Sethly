@@ -12,6 +12,7 @@ export const POS_SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ["Delete"], label: "Remove the selected line" },
   { keys: ["F4"], label: "Customer" },
   { keys: ["F6"], label: "Add an item not in your product list" },
+  { keys: ["F7"], label: "Round figure (make the total ₹1,240)" },
   { keys: ["F8"], label: "Bill discount" },
   { keys: ["F9"], label: "Take payment" },
   { keys: ["Esc"], label: "Close, or clear the bill" },

@@ -9,6 +9,7 @@ import { discountNote, isDiscountSet, type CartSummary } from "@/lib/pos/cart";
 import type { CartIssue, CartState, PosContext } from "@/lib/pos/types";
 import { cn } from "@/lib/utils";
 import { KhataPosBadge } from "@/components/khata/khata-pos-badge";
+import { RoundFigureChips } from "./round-figure-chips";
 import { Kbd } from "./shortcut-legend";
 
 function Row({ label, value, muted, hidden }: { label: React.ReactNode; value: string; muted?: boolean; hidden?: boolean }) {
@@ -57,6 +58,8 @@ export function BillSummary({
   onOpenCustomer,
   onSupplyType,
   onOpenDiscount,
+  onRoundFigure,
+  onOpenRoundFigure,
   couponSlot,
 }: {
   cart: CartState;
@@ -66,6 +69,10 @@ export function BillSummary({
   onOpenCustomer: () => void;
   onSupplyType: (value: "b2c" | "b2b") => void;
   onOpenDiscount: () => void;
+  /** Round figure: bring the total down to this many paise (the difference is the bill discount). */
+  onRoundFigure?: (targetPaise: number) => void;
+  /** Round figure dialog: type any total (F7). */
+  onOpenRoundFigure?: () => void;
   /** Wave 3: the coupon code box, or the coupon applied (components/coupons). */
   couponSlot?: React.ReactNode;
 }) {
@@ -204,6 +211,9 @@ export function BillSummary({
         <p className={cn("tabular h-5 text-right text-sm font-medium text-emerald-700", savedPaise === 0 && "invisible")} aria-hidden={savedPaise === 0}>
           Customer saves {formatINR(savedPaise)} on MRP
         </p>
+        {ctx.canDiscount && cart.lines.length > 0 && onRoundFigure && onOpenRoundFigure ? (
+          <RoundFigureChips className="mt-1 shrink-0" totalPaise={totals.totalPaise} onPick={onRoundFigure} onOther={onOpenRoundFigure} showKey />
+        ) : null}
 
         {summary.chargeTax && summary.rateSummary.length > 0 ? (
           <table className="mt-3 w-full text-xs text-muted-foreground">

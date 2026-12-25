@@ -9,15 +9,35 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field } from "@/components/shared/field";
 import { Input } from "@/components/ui/input";
 import { approvalLinesOf } from "@/lib/controls/line-approval";
-import { formatINR } from "@/lib/money";
-import { discountLimitFor, discountNote, isDiscountSet, proposedDiscountPaise, proposedDiscountPercent, type CartSummary } from "@/lib/pos/cart";
+import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
+import {
+  discountLimitFor,
+  discountNote,
+  isDiscountSet,
+  proposedDiscountPaise,
+  proposedDiscountPercent,
+  setBillDiscount,
+  type CartSummary,
+} from "@/lib/pos/cart";
+import { discountForTotal, formatRoundFigure } from "@/lib/pos/round-figure";
 import type { CartDiscountApproval, CartState, Discount, PosContext } from "@/lib/pos/types";
 import { DiscountKindToggle, discountInputValue, parseDiscountInput } from "./cart-lines";
+import { RoundFigureChips } from "./round-figure-chips";
+
+/** "discount": a % or ₹ off the bill (F8). "total": the customer pays a round figure (F7). */
+export type DiscountMode = "discount" | "total";
+
+/** A round figure for the input box: 124000 → "1240", 123950 → "1239.50". */
+function totalInputValue(paise: number): string {
+  return paise % 100 === 0 ? String(paise / 100) : paiseToRupees(paise);
+}
 
 function DiscountForm({
   cart,
   summary,
   ctx,
+  mode,
+  presetTotalPaise,
   onApply,
   onApplyLines,
   onClose,
@@ -25,19 +45,48 @@ function DiscountForm({
   cart: CartState;
   summary: CartSummary;
   ctx: PosContext;
+  mode: DiscountMode;
+  /** Round figure tapped on the bill that is above the cashier's limit: shown here, ready for a manager. */
+  presetTotalPaise?: number | null;
   onApply: (discount: Discount, approval?: CartDiscountApproval) => string | null;
   /** The owner approved it for some lines only ("bakery items only"). */
   onApplyLines?: (lineKeys: string[], percent: number, approval: CartDiscountApproval) => string | null;
   onClose: () => void;
 }) {
+  const roundFigure = mode === "total";
+  const preset = roundFigure && typeof presetTotalPaise === "number" ? presetTotalPaise : null;
+  const limit = discountLimitFor(cart, ctx);
+  // A preset round figure opens with the same error and manager buttons Apply would give (no effect needed).
+  const [initial] = useState(() => {
+    if (preset === null) return null;
+    const solved = discountForTotal(cart, ctx, preset);
+    if (!solved.ok) return { error: solved.error, overLimit: null };
+    const check = setBillDiscount(cart, solved.discount, ctx);
+    if (check.ok) return null;
+    const percent = proposedDiscountPercent(cart, solved.discount, ctx);
+    return { error: check.error, overLimit: percent > limit.maxPercent ? { discount: solved.discount, percent } : null };
+  });
   const [kind, setKind] = useState<Discount["kind"]>(isDiscountSet(cart.billDiscount) ? cart.billDiscount.kind : "percent");
-  const [text, setText] = useState(discountInputValue(cart.billDiscount));
-  const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState(() => (roundFigure ? (preset !== null ? totalInputValue(preset) : "") : discountInputValue(cart.billDiscount)));
+  const [error, setError] = useState<string | null>(initial?.error ?? null);
   // Over the limit: the discount waiting for a manager's PIN, and how much of the bill it is.
-  const [overLimit, setOverLimit] = useState<{ discount: Discount; percent: number } | null>(null);
+  const [overLimit, setOverLimit] = useState<{ discount: Discount; percent: number } | null>(initial?.overLimit ?? null);
   const approval = useApproval();
   const lineDiscounts = summary.lineDiscountsPaise.reduce((a, b) => a + b, 0);
-  const limit = discountLimitFor(cart, ctx);
+
+  // Round figure: the bill discount that makes the total what was typed, worked out as it is typed.
+  const typedTotal = roundFigure ? rupeesToPaise(text) : null;
+  const solved = typedTotal !== null && typedTotal > 0 ? discountForTotal(cart, ctx, typedTotal) : null;
+
+  function applyTotal(targetPaise: number | null) {
+    if (targetPaise === null || targetPaise <= 0) return setError("Enter the new total");
+    const result = discountForTotal(cart, ctx, targetPaise);
+    if (!result.ok) {
+      setOverLimit(null);
+      return setError(result.error);
+    }
+    apply(result.discount);
+  }
 
   function apply(discount: Discount | null) {
     if (!discount) return setError("Enter a valid discount");
@@ -119,11 +168,12 @@ function DiscountForm({
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        apply(parseDiscountInput(text, kind));
+        if (roundFigure) applyTotal(typedTotal);
+        else apply(parseDiscountInput(text, kind));
       }}
     >
       <Field
-        label={kind === "percent" ? "Discount on the whole bill (%)" : "Discount on the whole bill (₹)"}
+        label={roundFigure ? "New total the customer pays (₹)" : kind === "percent" ? "Discount on the whole bill (%)" : "Discount on the whole bill (₹)"}
         htmlFor="pos-bill-discount"
         error={error}
         hint={
@@ -150,18 +200,44 @@ function DiscountForm({
             }}
             className="tabular h-10 text-right text-lg"
           />
-          <DiscountKindToggle
-            kind={kind}
-            label="Bill discount"
-            onChange={(next) => {
-              setKind(next);
-              setText("");
-              setError(null);
-            }}
-          />
+          {roundFigure ? null : (
+            <DiscountKindToggle
+              kind={kind}
+              label="Bill discount"
+              onChange={(next) => {
+                setKind(next);
+                setText("");
+                setError(null);
+              }}
+            />
+          )}
         </div>
       </Field>
+      {roundFigure ? (
+        <div className="grid gap-2">
+          <RoundFigureChips
+            totalPaise={summary.totals.totalPaise}
+            onPick={(target) => {
+              setText(totalInputValue(target));
+              applyTotal(target);
+            }}
+          />
+          <p className="tabular min-h-5 text-sm text-muted-foreground" aria-live="polite">
+            {solved?.ok
+              ? solved.discountPaise > 0
+                ? `${formatINR(solved.discountPaise)} off the bill, before GST is worked out again.`
+                : "No bill discount needed."
+              : null}
+          </p>
+        </div>
+      ) : null}
       <dl className="grid grid-cols-2 gap-y-1 text-sm text-muted-foreground">
+        {roundFigure ? (
+          <>
+            <dt>Total now</dt>
+            <dd className="tabular text-right">{formatINR(summary.totals.totalPaise)}</dd>
+          </>
+        ) : null}
         <dt>Subtotal</dt>
         <dd className="tabular text-right">{formatINR(summary.totals.subtotalPaise)}</dd>
         <dt>Discounts on items</dt>
@@ -200,23 +276,32 @@ function DiscountForm({
             Remove discount
           </Button>
         ) : null}
-        <Button type="submit">Apply discount</Button>
+        <Button type="submit">
+          {roundFigure ? (solved?.ok ? `Make it ${formatRoundFigure(solved.totalPaise)}` : "Apply") : "Apply discount"}
+        </Button>
       </DialogFooter>
     </form>
   );
 }
 
-/** Bill-level discount (F8), as an amount or a percentage, checked against the role's limit. */
+/**
+ * Bill-level discount (F8), as an amount or a percentage, checked against the role's limit.
+ * In "total" mode (F7, "Other" next to the round figures) the cashier types the total the
+ * customer pays and the bill discount is worked out from it.
+ */
 export function DiscountDialog({
   open,
   onOpenChange,
   onClosed,
+  mode = "discount",
   ...form
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** After closing. Return false to let focus go back to the button that opened it (phones). */
   onClosed: () => boolean | void;
+  mode?: DiscountMode;
+  presetTotalPaise?: number | null;
   cart: CartState;
   summary: CartSummary;
   ctx: PosContext;
@@ -231,10 +316,14 @@ export function DiscountDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>Bill discount</DialogTitle>
-          <DialogDescription>Spread across all items before tax is worked out.</DialogDescription>
+          <DialogTitle>{mode === "total" ? "Round figure" : "Bill discount"}</DialogTitle>
+          <DialogDescription>
+            {mode === "total"
+              ? "The difference comes off as a bill discount, spread across all items before tax is worked out."
+              : "Spread across all items before tax is worked out."}
+          </DialogDescription>
         </DialogHeader>
-        {open ? <DiscountForm {...form} onClose={() => onOpenChange(false)} /> : null}
+        {open ? <DiscountForm {...form} mode={mode} onClose={() => onOpenChange(false)} /> : null}
       </DialogContent>
     </Dialog>
   );

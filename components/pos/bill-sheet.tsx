@@ -15,6 +15,7 @@ import { OfferStrip, RetailLineInfo } from "@/components/retail/line-retail-info
 import { StockLineInfo, type StockLineExtras } from "@/components/batches/stock-line-info";
 import { DiscountKindToggle, discountInputValue, parseDiscountInput } from "./cart-lines";
 import { CommitInput } from "./commit-input";
+import { RoundFigureChips } from "./round-figure-chips";
 import { useKeyboardInset } from "./use-quick-bill";
 
 export interface BillSheetHandlers {
@@ -257,6 +258,8 @@ export function BillSheet({
   posting,
   onOpenCustomer,
   onOpenDiscount,
+  onRoundFigure,
+  onOpenRoundFigure,
   onHold,
   onOpenParked,
   onClear,
@@ -276,6 +279,10 @@ export function BillSheet({
   posting: boolean;
   onOpenCustomer: () => void;
   onOpenDiscount: () => void;
+  /** Round figure: bring the total down to this many paise (the difference is the bill discount). */
+  onRoundFigure?: (targetPaise: number) => void;
+  /** Round figure dialog: type any total. */
+  onOpenRoundFigure?: () => void;
   onHold: () => void;
   onOpenParked: () => void;
   onClear: () => void;
@@ -375,6 +382,11 @@ export function BillSheet({
               ) : null}
               {couponSlot ? <div className="rounded-xl border bg-background px-3 py-2">{couponSlot}</div> : null}
               <Totals summary={summary} ctx={ctx} lines={cart.lines} />
+              {ctx.canDiscount && onRoundFigure && onOpenRoundFigure ? (
+                <div className="rounded-xl border bg-background px-3 py-2">
+                  <RoundFigureChips size="lg" totalPaise={summary.totals.totalPaise} onPick={onRoundFigure} onOther={onOpenRoundFigure} />
+                </div>
+              ) : null}
             </div>
           ) : null}
 
