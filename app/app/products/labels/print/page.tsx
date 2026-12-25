@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const SHORT_NAMES: Record<string, string> = { "50x25": "50×25", "38x25": "38×25", "a4-65": "A4 · 65", "a4-24": "A4 · 24" };
+const SHORT_NAMES: Record<string, string> = { "100x12": "100×12", "50x25": "50×25", "38x25": "38×25", "a4-65": "A4 · 65", "a4-24": "A4 · 24" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);

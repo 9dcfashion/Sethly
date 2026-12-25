@@ -35,6 +35,11 @@ export interface LabelLine {
 
 // The printer sits next to this device, so its label size is remembered here (not per business).
 const SETTINGS_KEY = "sethly:label-settings";
+/**
+ * Bumped when the default size changes: settings saved under an older version keep their
+ * "on the label" choices but move to the new default size once (2: the 100 × 12 mm jewellery tag).
+ */
+const SETTINGS_VERSION = 2;
 
 interface LabelSettings {
   size: LabelSizeId;
@@ -50,12 +55,12 @@ let settingsMemory: LabelSettings | null = null;
 
 function parseSettings(raw: string | null): LabelSettings {
   try {
-    const parsed = JSON.parse(raw ?? "null") as { size?: unknown; options?: Record<string, unknown> } | null;
+    const parsed = JSON.parse(raw ?? "null") as { v?: unknown; size?: unknown; options?: Record<string, unknown> } | null;
     if (!parsed) return DEFAULT_SETTINGS;
     const o = parsed.options ?? {};
     const flag = (key: keyof LabelOptions) => (typeof o[key] === "boolean" ? (o[key] as boolean) : DEFAULT_LABEL_OPTIONS[key]);
     return {
-      size: isLabelSizeId(parsed.size) ? parsed.size : DEFAULT_LABEL_SIZE,
+      size: parsed.v === SETTINGS_VERSION && isLabelSizeId(parsed.size) ? parsed.size : DEFAULT_LABEL_SIZE,
       options: { shop: flag("shop"), price: flag("price"), mrp: flag("mrp") },
     };
   } catch {
@@ -81,7 +86,7 @@ function serverSettings(): LabelSettings {
 
 function writeSettings(next: LabelSettings) {
   try {
-    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ v: SETTINGS_VERSION, ...next }));
   } catch {
     settingsMemory = next;
   }
@@ -173,7 +178,10 @@ export function LabelBuilder({
     skip: sizeInfo.sheet ? start - 1 : 0,
   });
   const preview = printable[0]?.product ?? lines[0]?.product ?? SAMPLE;
-  const previewScale = Math.min(2.4, 300 / (sizeInfo.width * PX_PER_MM));
+  // A long jewellery tag is previewed up to a few mm into its blank tail, so the printed part stays readable.
+  const strip = sizeInfo.strip;
+  const previewWidth = strip ? Math.min(sizeInfo.width, strip.margin + strip.textWidth + strip.gap + strip.barcodeWidth + 6) : sizeInfo.width;
+  const previewScale = Math.min(2.4, 300 / (previewWidth * PX_PER_MM));
 
   function add(product: LabelProduct) {
     setLines((current) => {
@@ -450,12 +458,20 @@ export function LabelBuilder({
         <div>
           <p className="mb-2 text-sm font-semibold">Preview</p>
           <div className="flex justify-center overflow-hidden rounded-xl border bg-muted/60 p-4">
-            <div style={{ width: sizeInfo.width * PX_PER_MM * previewScale, height: sizeInfo.height * PX_PER_MM * previewScale }}>
+            <div
+              className={previewWidth < sizeInfo.width ? "overflow-hidden" : undefined}
+              style={{ width: previewWidth * PX_PER_MM * previewScale, height: sizeInfo.height * PX_PER_MM * previewScale }}
+            >
               <div className="rounded-sm shadow-sm ring-1 ring-black/10" style={{ transform: `scale(${previewScale})`, transformOrigin: "0 0", width: "max-content" }}>
                 <BarcodeLabel product={preview} size={sizeInfo} options={options} shopName={shopName} chargesGst={chargesGst} />
               </div>
             </div>
           </div>
+          {strip && previewWidth < sizeInfo.width ? (
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Cut short on the right: the rest of the {sizeInfo.width} mm tag is the blank tail that wraps round the piece.
+            </p>
+          ) : null}
         </div>
 
         <div className="grid gap-2">

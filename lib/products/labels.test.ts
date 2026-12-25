@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_LABEL_OPTIONS,
+  DEFAULT_LABEL_SIZE,
+  LABEL_SIZES,
   MAX_LABEL_PRODUCTS,
   MAX_LABEL_QTY,
   labelMoney,
@@ -22,9 +24,21 @@ const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 
 describe("label sizes and sheets", () => {
-  it("falls back to the 50 × 25 mm roll", () => {
-    expect(labelSize("nope").id).toBe("50x25");
-    expect(labelSize(undefined).id).toBe("50x25");
+  it("falls back to the 100 × 12 mm jewellery tag, the first and default size", () => {
+    expect(LABEL_SIZES[0].id).toBe(DEFAULT_LABEL_SIZE);
+    expect(labelSize("nope").id).toBe("100x12");
+    expect(labelSize(undefined).id).toBe("100x12");
+  });
+
+  it("lays the jewellery tag out to the shop's spec: 2.5 + 25 + 3 + 33.5 mm, then a 36 mm blank tail", () => {
+    const tag = labelSize("100x12");
+    expect([tag.width, tag.height, tag.sheet]).toEqual([100, 12, null]);
+    const s = tag.strip!;
+    expect(tag.width - (s.margin + s.textWidth + s.gap + s.barcodeWidth)).toBeCloseTo(36);
+    // An EAN-13 (95 modules) fills the 33.5 mm exactly: the widest module is not the limit.
+    expect(tag.module * 95).toBeGreaterThanOrEqual(s.barcodeWidth);
+    expect(paginateLabels(["a", "b"], tag).map((p) => p.length)).toEqual([1, 1]);
+    expect(LABEL_SIZES.filter((x) => x.strip).map((x) => x.id)).toEqual(["100x12"]);
   });
 
   it("centres the 65-sticker sheet like standard 38.1 × 21.2 mm sheets", () => {

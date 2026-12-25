@@ -4,7 +4,7 @@
  * Pure functions, shared by the server and the browser.
  */
 
-export type LabelSizeId = "50x25" | "38x25" | "a4-65" | "a4-24";
+export type LabelSizeId = "100x12" | "50x25" | "38x25" | "a4-65" | "a4-24";
 
 export interface LabelSize {
   id: LabelSizeId;
@@ -23,11 +23,31 @@ export interface LabelSize {
   nameLines: 1 | 2;
   /** Text size factor (1 = 50 × 25 mm label). */
   text: number;
+  /**
+   * A long, thin tag laid out side by side, in mm from the left edge: text block, gap, barcode
+   * bars, then a blank tail (whatever width is left) that wraps round the piece and is never
+   * printed on. Null: text above and below the barcode.
+   */
+  strip: { margin: number; textWidth: number; gap: number; barcodeWidth: number } | null;
 }
 
 export const LABEL_SIZES: readonly LabelSize[] = [
-  { id: "50x25", name: "50 × 25 mm", hint: "Label printer roll", width: 50, height: 25, sheet: null, module: 0.33, barHeight: 8.5, nameLines: 2, text: 1 },
-  { id: "38x25", name: "38 × 25 mm", hint: "Label printer roll", width: 38, height: 25, sheet: null, module: 0.25, barHeight: 9.5, nameLines: 2, text: 0.88 },
+  {
+    // Rat-tail jewellery tag: the EAN-13 bars fill exactly 33.5 mm (95 modules of 0.3526 mm).
+    id: "100x12",
+    name: "100 × 12 mm",
+    hint: "Jewellery tag roll, blank tail",
+    width: 100,
+    height: 12,
+    sheet: null,
+    module: 0.353,
+    barHeight: 7.5,
+    nameLines: 1,
+    text: 1,
+    strip: { margin: 2.5, textWidth: 25, gap: 3, barcodeWidth: 33.5 },
+  },
+  { id: "50x25", name: "50 × 25 mm", hint: "Label printer roll", width: 50, height: 25, sheet: null, module: 0.33, barHeight: 8.5, nameLines: 2, text: 1, strip: null },
+  { id: "38x25", name: "38 × 25 mm", hint: "Label printer roll", width: 38, height: 25, sheet: null, module: 0.25, barHeight: 9.5, nameLines: 2, text: 0.88, strip: null },
   {
     id: "a4-65",
     name: "A4 sheet, 65 labels",
@@ -39,6 +59,7 @@ export const LABEL_SIZES: readonly LabelSize[] = [
     barHeight: 8.5,
     nameLines: 1,
     text: 0.84,
+    strip: null,
   },
   {
     id: "a4-24",
@@ -51,10 +72,11 @@ export const LABEL_SIZES: readonly LabelSize[] = [
     barHeight: 13.5,
     nameLines: 2,
     text: 1.18,
+    strip: null,
   },
 ];
 
-export const DEFAULT_LABEL_SIZE: LabelSizeId = "50x25";
+export const DEFAULT_LABEL_SIZE: LabelSizeId = "100x12";
 
 export function labelSize(id: string | null | undefined): LabelSize {
   return LABEL_SIZES.find((s) => s.id === id) ?? LABEL_SIZES[0];

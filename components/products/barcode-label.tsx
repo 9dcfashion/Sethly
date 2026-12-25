@@ -19,22 +19,28 @@ export function BarcodeSvg({
   module,
   barHeight,
   maxWidth,
+  digits,
+  guardDrop,
 }: {
   symbol: BarcodeSymbol;
   /** Widest module, in mm. */
   module: number;
   barHeight: number;
   maxWidth: number;
+  /** Digit size and baseline (measured from the top of the bars), in mm. Default: follows the module width. */
+  digits?: { size: number; baseline: number };
+  /** How far EAN guard bars reach below the others, in mm. */
+  guardDrop?: number;
 }) {
   const q = quietZone(symbol.kind);
   const total = q.left + symbol.modules.length + q.right;
   const m = Math.min(module, maxWidth / total);
   const isEan = symbol.kind !== "code128";
-  const font = Math.max(1.5, Math.min(m * 8, 3.2));
-  const textArea = font * 1.05;
-  const guardExtra = isEan ? font * 0.55 : 0;
+  const font = digits?.size ?? Math.max(1.5, Math.min(m * 8, 3.2));
+  const textY = digits?.baseline ?? barHeight + font * 0.92;
+  const guardExtra = isEan ? (guardDrop ?? font * 0.55) : 0;
   const width = total * m;
-  const height = barHeight + textArea;
+  const height = textY + font * 0.13;
   const guardRanges = guards(symbol);
   const inGuard = (i: number) => guardRanges.some(([a, b]) => i >= a && i < b);
 
@@ -54,7 +60,6 @@ export function BarcodeSvg({
     i = j;
   }
 
-  const textY = barHeight + font * 0.92;
   const digit = (ch: string, centre: number, key: string | number) => (
     <text key={key} x={centre} y={textY} textAnchor="middle" fontSize={font} fontFamily={MONO}>
       {ch}
@@ -119,6 +124,9 @@ export function BarcodeLabel({
   symbol?: BarcodeSymbol | null;
 }) {
   const code = symbol === undefined ? encodeBarcode(product.barcode) : symbol;
+  if (size.strip) {
+    return <StripLabel product={product} size={size} strip={size.strip} options={options} shopName={shopName} chargesGst={chargesGst} code={code} />;
+  }
   const k = size.text;
   const padX = 1.4;
   const prices = labelPrices(product, options, chargesGst);
@@ -193,6 +201,162 @@ export function BarcodeLabel({
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Rough width of a line of text, in em (Arial), so a long name can shrink to fit before it is cut. */
+function textEm(text: string, bold: boolean): number {
+  let em = 0;
+  for (const ch of text) {
+    if (ch === " ") em += 0.28;
+    else if (/[A-Z0-9₹]/.test(ch)) em += bold ? 0.7 : 0.66;
+    else if (/[ilIjt.,'|:;!]/.test(ch)) em += 0.26;
+    else if (/[mwMW]/.test(ch)) em += 0.86;
+    else em += bold ? 0.58 : 0.53;
+  }
+  return em;
+}
+
+/** Font size that fits a line `em` wide in `width` mm: `size`, or smaller down to `min` (past that it is cut with "…"). */
+function fitFont(em: number, width: number, size: number, min: number): number {
+  return em <= 0 ? size : Math.max(min, Math.min(size, width / em));
+}
+
+// Arial with line-height 1.25: the baseline sits 0.97 em below the top of the line box,
+// capitals stand 0.716 em tall. Lines are placed by baseline, so a shrunk name keeps its line.
+const LINE_HEIGHT = 1.25;
+const BASELINE = 0.97;
+const CAP = 0.716;
+
+/**
+ * A long, thin jewellery tag (100 × 12 mm): shop name, product name and price on the left,
+ * the barcode next to them and a blank tail that wraps round the piece. Sizes follow the
+ * shop's tag spec: 1.8 / 2.3 / 3.3 mm text, 7.5 mm bars from 1 mm down, digits on a 10 mm baseline.
+ */
+function StripLabel({
+  product,
+  size,
+  strip,
+  options,
+  shopName,
+  chargesGst,
+  code,
+}: {
+  product: LabelProduct;
+  size: LabelSize;
+  strip: NonNullable<LabelSize["strip"]>;
+  options: LabelOptions;
+  shopName: string;
+  chargesGst: boolean;
+  code: BarcodeSymbol | null;
+}) {
+  const { margin, textWidth, gap, barcodeWidth } = strip;
+  const prices = labelPrices(product, options, chargesGst);
+  // With a selling price too, MRP is printed smaller beside it (sizes in em of the price line).
+  const both = prices.mrp !== null && prices.price !== null;
+  const mrpScale = both ? 2 / 3 : 1;
+  const priceEm =
+    (prices.mrp !== null ? textEm(`MRP ${prices.mrp}`, !both) * mrpScale : 0) +
+    (both ? 0.28 : 0) +
+    (prices.price !== null ? textEm(prices.price, true) : 0) +
+    (prices.plusGst ? textEm(" + GST", true) * 0.5 : 0);
+
+  // Each line: nominal size (for spacing), the space above its capitals, what it shows, and how
+  // wide it is in em (to shrink it to fit) with the smallest size allowed.
+  const rows: Array<{ key: string; size: number; above: number; node: React.ReactNode; em: number; min: number }> = [];
+  if (options.shop && shopName) {
+    rows.push({ key: "shop", size: 1.8, above: 0, node: shopName, em: textEm(shopName.toUpperCase(), true), min: 1.3 });
+  }
+  rows.push({ key: "name", size: 2.3, above: 1.15, node: product.name, em: textEm(product.name, false), min: 1.7 });
+  if (priceEm > 0) {
+    rows.push({
+      key: "price",
+      size: 3.3,
+      above: 2,
+      // A price is never cut short: it shrinks as far as it must.
+      em: priceEm,
+      min: 1,
+      node: (
+        <>
+          {prices.mrp !== null ? <span style={both ? { fontSize: `${mrpScale}em`, fontWeight: 500 } : undefined}>MRP {prices.mrp}</span> : null}
+          {both ? " " : null}
+          {prices.price !== null ? <span>{prices.price}</span> : null}
+          {prices.plusGst ? <span style={{ fontSize: "0.5em", fontWeight: 600 }}> + GST</span> : null}
+        </>
+      ),
+    });
+  }
+
+  // Stack the lines by baseline, then centre the block a little above the middle (room for descenders).
+  let y = 0;
+  const placed = rows.map((row, i) => {
+    y += i === 0 ? 0 : row.above;
+    y += row.size * CAP;
+    return { row, baseline: y };
+  });
+  const shift = size.height * 0.4625 - y / 2;
+
+  const barsLeft = margin + textWidth + gap;
+  const m = code ? Math.min(size.module, barcodeWidth / code.modules.length) : size.module;
+  return (
+    <div
+      style={{
+        boxSizing: "border-box",
+        position: "relative",
+        width: `${size.width}mm`,
+        height: `${size.height}mm`,
+        overflow: "hidden",
+        background: "#fff",
+        color: "#000",
+        fontFamily: SANS,
+      }}
+    >
+      {placed.map(({ row, baseline }) => {
+        const font = fitFont(row.em, textWidth, row.size, row.min);
+        return (
+          <div
+            key={row.key}
+            style={{
+              position: "absolute",
+              left: `${margin}mm`,
+              width: `${textWidth}mm`,
+              top: `${(shift + baseline - font * BASELINE).toFixed(3)}mm`,
+              fontSize: `${font.toFixed(3)}mm`,
+              lineHeight: LINE_HEIGHT,
+              fontWeight: row.key === "name" ? 400 : 700,
+              textTransform: row.key === "shop" ? "uppercase" : undefined,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {row.node}
+          </div>
+        );
+      })}
+      {code ? (
+        <div style={{ position: "absolute", top: "1mm", left: `${(barsLeft - quietZone(code.kind).left * m).toFixed(3)}mm` }}>
+          <BarcodeSvg symbol={code} module={m} barHeight={size.barHeight} maxWidth={Infinity} digits={{ size: 2.2, baseline: 10 }} guardDrop={1} />
+        </div>
+      ) : (
+        <div
+          style={{
+            position: "absolute",
+            top: "2.5mm",
+            left: `${barsLeft}mm`,
+            width: `${barcodeWidth}mm`,
+            height: "7mm",
+            border: "0.2mm dashed #000",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: "2mm",
+          }}
+        >
+          No barcode
+        </div>
+      )}
     </div>
   );
 }
