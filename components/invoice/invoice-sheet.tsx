@@ -269,6 +269,15 @@ export function InvoiceSheet({
             ))}
           </div>
         ))}
+        {sheet.quantityRow ? (
+          <div role="row" style={rowStyle}>
+            {sheet.columns.map((column, i) => (
+              <Cell key={column.key} role="cell" width={pct(column.width)} align={column.key === "description" ? "right" : column.align} style={bold}>
+                {sheet.quantityRow?.[i] ?? ""}
+              </Cell>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <div style={rowStyle}>

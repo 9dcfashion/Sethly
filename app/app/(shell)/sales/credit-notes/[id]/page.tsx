@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { requirePage } from "@/lib/auth/context";
 import { formatDate } from "@/lib/dates";
 import { amountInWords, displayHsn, formatMobile, formatRate, stateLabel, stateTaxName } from "@/lib/gst";
+import { invoiceLineKind, quantityLabels, quantitySummary } from "@/lib/invoices/view";
 import { formatINR, formatQty } from "@/lib/money";
 import type { CreditNote, CreditNoteItem, SalesInvoice } from "@/lib/types/db";
 import { CreditNoteSettlement } from "@/components/exchange/credit-note-settlement";
@@ -79,6 +80,9 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
   const business = ctx.business;
   const outlet = ctx.outlets.find((o) => o.id === note.outlet_id);
   const sellerAddress = [outlet?.address_line1, outlet?.address_line2, outlet?.city, outlet?.pincode].filter(Boolean).join(", ");
+  // "Total Items: 3 / Total Qty: 7" under the items returned (value-only lines have no quantity).
+  const quantitySum = quantitySummary(items.map((item) => ({ quantity: item.quantity, unit: item.unit_code, kind: invoiceLineKind(item) })));
+  const quantities = quantitySum ? quantityLabels(quantitySum) : null;
   const taxed = note.cgst_paise + note.sgst_paise + note.igst_paise + note.cess_paise > 0 || invoice?.document_type === "tax_invoice";
 
   return (
@@ -198,6 +202,17 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
                 </tr>
               ))}
             </tbody>
+            {quantities && quantitySum ? (
+              <tfoot>
+                <tr className="border-b font-semibold">
+                  <td className="py-1.5 pr-2 text-right" colSpan={3}>
+                    {quantities.items}
+                  </td>
+                  <td className="tabular py-1.5 pr-2 text-right whitespace-nowrap">{quantitySum.quantity}</td>
+                  <td colSpan={taxed ? 5 : 3} />
+                </tr>
+              </tfoot>
+            ) : null}
           </table>
         </div>
 

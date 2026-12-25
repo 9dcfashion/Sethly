@@ -301,6 +301,57 @@ export function isCountUnit(unit: string | null | undefined): boolean {
   return u === "" || COUNT_UNITS.has(u);
 }
 
+/** "Total Items: 3 · Total Qty: 7" at the end of every bill. */
+export interface QuantitySummary {
+  /** Lines sold: items and free items. An add-on belongs to its dish, and a charge is not an item. */
+  items: number;
+  /** "7"; "2.5 KGS"; "7 PCS + 2.5 KGS" when the units differ (a kilo and a piece do not add up). */
+  quantity: string;
+  /** The total for each unit, in the order they first appear: [{ unit: "PCS", quantity: "7" }, …]. */
+  byUnit: Array<{ unit: string; quantity: string }>;
+}
+
+/**
+ * The bill's item count and total quantity. Takes printed lines (quantities like "1,234.5") or
+ * stored ones (numbers). Pieces and numbers (PCS, NOS, none) are one count; every other unit
+ * keeps its own total. Null when nothing on the bill is an item (a charges-only bill).
+ */
+export function quantitySummary(
+  lines: ReadonlyArray<{ quantity: string | number; unit?: string | null; kind?: InvoiceLineKind }>,
+): QuantitySummary | null {
+  const groups = new Map<string, { unit: string; total: Decimal }>();
+  let items = 0;
+  for (const line of lines) {
+    const kind = line.kind ?? "item";
+    if (kind === "addon" || kind === "charge") continue;
+    let qty: Decimal;
+    try {
+      qty = new Decimal(String(line.quantity).replace(/,/g, "").trim() || "0");
+    } catch {
+      continue;
+    }
+    if (!qty.isFinite()) continue;
+    items++;
+    const unit = (line.unit ?? "").trim().toUpperCase();
+    const key = isCountUnit(unit) ? "" : unit;
+    const group = groups.get(key) ?? { unit: key || unit, total: new Decimal(0) };
+    // A count group is named after its first real unit ("PCS"), for when it prints beside kilos.
+    if (!group.unit && unit) group.unit = unit;
+    group.total = group.total.plus(qty);
+    groups.set(key, group);
+  }
+  if (items === 0) return null;
+  const byUnit = [...groups.values()].map((g) => ({ unit: g.unit || "PCS", quantity: formatQty(g.total.toString()), count: isCountUnit(g.unit) }));
+  const quantity =
+    byUnit.length === 1 && byUnit[0].count ? byUnit[0].quantity : byUnit.map((g) => `${g.quantity} ${g.unit}`).join(" + ");
+  return { items, quantity, byUnit: byUnit.map(({ unit, quantity: q }) => ({ unit, quantity: q })) };
+}
+
+/** "Total Items: 3" / "Total Qty: 7": the two halves of the line every bill format prints. */
+export function quantityLabels(summary: QuantitySummary): { items: string; quantity: string } {
+  return { items: `Total Items: ${summary.items}`, quantity: `Total Qty: ${summary.quantity}` };
+}
+
 /**
  * The heading of the HSN column: "HSN/SAC" when the bill has services (a restaurant outlet, or any
  * code in chapter 99, the SAC codes), "HSN" otherwise. Renderers add "Code" where they have room.

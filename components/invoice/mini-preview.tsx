@@ -190,6 +190,15 @@ export function MiniInvoicePreview({
           <Box w={F} center>{amount}</Box>
         </Row>
       ))}
+      {/* The quantity total under the items (lib/invoices/sheet.ts quantityRow). */}
+      <Row>
+        <Box w={A} />
+        <Box w={desc} right style={bold}>Total Items: 2</Box>
+        {hsn ? <Box w={hsn} /> : null}
+        <Box w={10.2} center style={bold}>3</Box>
+        <Box w={12.6} />
+        <Box w={F} />
+      </Row>
       <Row>
         <Box w={LEFT} />
         <Box w={100 - LEFT - F} center style={{ ...bold, fontSize: 6, whiteSpace: "normal" }}>

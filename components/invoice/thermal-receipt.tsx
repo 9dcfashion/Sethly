@@ -1,5 +1,14 @@
 import { Fragment } from "react";
-import { FREE_LABEL, INVOICE_PART_LABELS, codeLabel, isCountUnit, type InvoiceView, type InvoiceViewLine } from "@/lib/invoices/view";
+import {
+  FREE_LABEL,
+  INVOICE_PART_LABELS,
+  codeLabel,
+  isCountUnit,
+  quantityLabels,
+  quantitySummary,
+  type InvoiceView,
+  type InvoiceViewLine,
+} from "@/lib/invoices/view";
 import { formatINR, formatUnitPrice } from "@/lib/money";
 
 const money = (paise: number) => (Number.isInteger(paise) ? formatINR(paise, { symbol: false }) : formatUnitPrice(paise, { symbol: false }));
@@ -123,6 +132,9 @@ export function ThermalReceipt({
   reprintNo?: number;
 }) {
   const t = view.totals;
+  // "Total Items: 3 / Total Qty: 7" under the items (add-ons and charges are not counted).
+  const summary = quantitySummary(view.lines);
+  const quantities = summary ? quantityLabels(summary) : null;
   const received = view.payments.filter((p) => p.mode !== "credit");
   const compact = !!view.restaurant;
   const codes = [...new Set(view.lines.map((l) => l.hsn).filter((code) => code.length > 0))];
@@ -193,6 +205,12 @@ export function ThermalReceipt({
       ))}
       {billCode ? <p className="thermal-small">{billCode}</p> : null}
       <Rule />
+      {quantities ? (
+        <>
+          <Row left={quantities.items} right={quantities.quantity} bold />
+          <Rule />
+        </>
+      ) : null}
 
       {view.showTax ? (
         <Row left="Taxable value" right={money(t.taxablePaise)} />

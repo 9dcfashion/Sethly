@@ -21,6 +21,8 @@ import {
   invoiceLineKind,
   isCountUnit,
   preTaxPricing,
+  quantityLabels,
+  quantitySummary,
   type InvoiceView,
 } from "./view";
 
@@ -699,5 +701,65 @@ describe("token and id shape checks", () => {
   it("recognises uuids", () => {
     expect(isUuid("44444444-4444-4444-8444-444444444444")).toBe(true);
     expect(isUuid("44444444")).toBe(false);
+  });
+});
+
+describe("total items and total quantity at the end of the bill", () => {
+  it("counts items and adds up pieces; add-ons and charges are not items, free items are", () => {
+    expect(
+      quantitySummary([
+        { quantity: "2", unit: "PCS", kind: "item" },
+        { quantity: "3", unit: "NOS", kind: "item" },
+        { quantity: "2", unit: "PCS", kind: "addon" },
+        { quantity: "1", unit: "PCS", kind: "free" },
+        { quantity: "1", unit: "NOS", kind: "charge" },
+      ]),
+    ).toEqual({ items: 3, quantity: "6", byUnit: [{ unit: "PCS", quantity: "6" }] });
+  });
+
+  it("keeps kilos apart from pieces, and reads printed quantities like 1,250.5", () => {
+    expect(quantitySummary([{ quantity: 1.5, unit: "KGS" }, { quantity: "0.75", unit: "kgs" }])?.quantity).toBe("2.25 KGS");
+    expect(
+      quantitySummary([
+        { quantity: "1,250.5", unit: "KGS" },
+        { quantity: 4, unit: "PCS" },
+        { quantity: 3, unit: "" },
+        { quantity: 2, unit: "BOX" },
+      ]),
+    ).toEqual({
+      items: 4,
+      quantity: "1,250.5 KGS + 7 PCS + 2 BOX",
+      byUnit: [
+        { unit: "KGS", quantity: "1,250.5" },
+        { unit: "PCS", quantity: "7" },
+        { unit: "BOX", quantity: "2" },
+      ],
+    });
+    expect(quantitySummary([{ quantity: 3 }, { quantity: 2, unit: "LTR" }])?.quantity).toBe("3 PCS + 2 LTR");
+  });
+
+  it("is null for a bill with no items, and prints as Total Items / Total Qty", () => {
+    expect(quantitySummary([])).toBeNull();
+    expect(quantitySummary([{ quantity: 1, kind: "charge" }])).toBeNull();
+    const summary = quantitySummary([{ quantity: 2 }, { quantity: 5 }]);
+    expect(summary && quantityLabels(summary)).toEqual({ items: "Total Items: 2", quantity: "Total Qty: 7" });
+  });
+
+  it("puts the totals under Description and Qty on the A4 bill", () => {
+    const sheet = sheetOf({ items: [fixtureItem(1, "intra"), fixtureItem(2, "intra", { quantity: 3 })] });
+    const qty = sheet.columns.findIndex((c) => c.key === "qty");
+    const description = sheet.columns.findIndex((c) => c.key === "description");
+    expect(sheet.quantityRow?.[description]).toBe("Total Items: 2");
+    expect(sheet.quantityRow?.[qty]).toBe("5");
+    expect(sheet.quantityRow?.filter(Boolean)).toHaveLength(2);
+    const mixed = sheetOf({ items: [fixtureItem(1, "intra"), fixtureItem(2, "intra", { unit_code: "KGS", quantity: 1.5 })] });
+    expect(mixed.quantityRow?.[qty]).toBe("2 PCS + 1.5 KGS");
+  });
+
+  it("prints the totals on the thermal slip", () => {
+    const view = buildInvoiceView(fixtureBundle({ items: [fixtureItem(1, "intra"), fixtureItem(2, "intra", { quantity: 3 })] }));
+    const html = renderToStaticMarkup(createElement(ThermalReceipt, { view, logoSrc: null, upiQr: null, cashier: null }));
+    expect(html).toContain("Total Items: 2");
+    expect(html).toContain("Total Qty: 5");
   });
 });

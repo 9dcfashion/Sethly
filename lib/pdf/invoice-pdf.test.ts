@@ -119,6 +119,8 @@ describe("the shopkeeper's boxed layout", () => {
       "Description of Goods",
       "HSN Code",
       "50,000.00",
+      "Total Items: 2",
+      "1,800",
       "Total Taxable Amount",
       "90,000.00",
       "Add SGST",

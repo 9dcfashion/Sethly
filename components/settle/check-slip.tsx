@@ -1,5 +1,6 @@
 import { VegMark } from "@/components/restaurant/veg-mark";
 import { formatRate } from "@/lib/gst";
+import { quantityLabels, quantitySummary } from "@/lib/invoices/view";
 import { formatINR, formatQty } from "@/lib/money";
 import type { OrderBill } from "@/lib/restaurant/bill";
 import type { OrderDiscount } from "@/lib/restaurant/types";
@@ -80,6 +81,9 @@ export function CheckSlip({
 }) {
   const lines = billDisplayLines(bill, items);
   const b = billBreakdown(bill);
+  // "Total Items: 3 / Total Qty: 5": dishes only (an add-on goes with its dish).
+  const summary = quantitySummary(lines.map((line) => ({ quantity: line.quantity })));
+  const quantities = summary ? quantityLabels(summary) : null;
 
   return (
     <article className={`thermal${breakAfter ? " check-break" : ""}`} aria-label={`Check for ${meta.title}${billCount > 1 ? `, bill ${billNo}` : ""}`}>
@@ -133,6 +137,12 @@ export function CheckSlip({
         );
       })}
       <Rule />
+      {quantities ? (
+        <>
+          <Row left={quantities.items} right={quantities.quantity} bold />
+          <Rule />
+        </>
+      ) : null}
 
       <Row left="Items" right={money(b.itemsPaise)} />
       {b.discountPaise > 0 ? <Row left={discountLabel(discount)} right={`-${money(b.discountPaise)}`} /> : null}

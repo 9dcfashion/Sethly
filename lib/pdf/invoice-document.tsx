@@ -152,6 +152,20 @@ function ItemRow({ sheet, index }: { sheet: InvoiceSheet; index: number }) {
   );
 }
 
+/** "Total Items: 3" under the description and the total quantity under Qty, in bold. */
+function QuantityRow({ sheet }: { sheet: InvoiceSheet }) {
+  if (!sheet.quantityRow) return null;
+  return (
+    <View style={s.row} wrap={false}>
+      {sheet.columns.map((column, i) => (
+        <Cell key={column.key} width={pct(column.width)} align={column.key === "description" ? "right" : column.align} textStyle={s.bold}>
+          {sheet.quantityRow?.[i] ?? ""}
+        </Cell>
+      ))}
+    </View>
+  );
+}
+
 /** "Add SGST" | "1.5%" in the D-E box, the amount in F. An empty row when `charge` is null. */
 function ChargeRow({ charge }: { charge: SheetCharge | null }) {
   const de = G.d + G.e;
@@ -441,6 +455,7 @@ export function InvoiceDocument({ view, logo, upiQr, irnQr }: InvoiceDocumentPro
         {/* The last line travels with the totals, so the totals never sit alone on a page. */}
         <View wrap={false}>
           {last >= 0 ? <ItemRow sheet={sheet} index={last} /> : null}
+          <QuantityRow sheet={sheet} />
 
           <View style={s.row}>
             <Cell width={pct(SHEET_LEFT)} textStyle={{ fontSize: 7.5 }}>

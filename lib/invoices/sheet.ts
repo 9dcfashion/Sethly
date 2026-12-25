@@ -1,6 +1,15 @@
 import { Decimal } from "@/lib/money";
 import { pdfMoney, pdfSigned } from "@/lib/pdf/format";
-import { FREE_LABEL, INVOICE_PART_LABELS, codeLabel, isCountUnit, type InvoicePart, type InvoiceView, type InvoiceViewLine } from "./view";
+import {
+  FREE_LABEL,
+  INVOICE_PART_LABELS,
+  codeLabel,
+  isCountUnit,
+  quantitySummary,
+  type InvoicePart,
+  type InvoiceView,
+  type InvoiceViewLine,
+} from "./view";
 
 /**
  * The A4 bill as the shopkeepers already know it: an Excel-style grid with a
@@ -58,6 +67,11 @@ export interface InvoiceSheet {
   parties: Array<{ left: SheetText | null; right: SheetText | null }>;
   columns: SheetColumn[];
   rows: Array<{ key: string; cells: string[] }>;
+  /**
+   * The bold row under the items, one cell per column: "Total Items: 3" under the description and
+   * the total quantity under Qty ("7", or "7 PCS + 2.5 KGS"). Null when the bill has no items.
+   */
+  quantityRow: string[] | null;
   /** "Total Taxable Amount" on a tax invoice, "Total" otherwise. */
   subtotalLabel: string;
   subtotal: string;
@@ -296,6 +310,11 @@ export function buildInvoiceSheet(view: InvoiceView): InvoiceSheet {
     rows.push({ key: `${line.lineNo}`, cells: columns.map((c) => cellValue(c.key, line, number, showUnits)) });
   });
 
+  const quantities = quantitySummary(view.lines);
+  const quantityRow = quantities
+    ? columns.map((c) => (c.key === "description" ? `Total Items: ${quantities.items}` : c.key === "qty" ? quantities.quantity : ""))
+    : null;
+
   const t = view.totals;
   const charges: Array<SheetCharge | null> = taxCharges(view);
   if (t.cessPaise > 0) charges.push({ label: "Add Cess", rate: "", amount: pdfMoney(t.cessPaise) });
@@ -338,6 +357,7 @@ export function buildInvoiceSheet(view: InvoiceView): InvoiceSheet {
     parties: partiesBlock(view),
     columns,
     rows,
+    quantityRow,
     subtotalLabel: view.showTax ? "Total Taxable Amount" : "Total",
     subtotal: pdfMoney(t.taxablePaise),
     note: noteParts.length > 0 ? `Note: ${noteParts.join(" · ")}` : null,
