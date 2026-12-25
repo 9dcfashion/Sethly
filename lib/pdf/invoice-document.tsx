@@ -346,6 +346,77 @@ function Closing({ sheet, brand }: { sheet: InvoiceSheet; brand: string }) {
   );
 }
 
+/**
+ * Page 2: the lines by category (lib/invoices/category-summary), boxed like page 1, so the
+ * shop and the buyer can tally how many of each (necklaces, finger rings …) the bill has.
+ */
+function CategoryPage({ view, sheet }: { view: InvoiceView; sheet: InvoiceSheet }) {
+  const page = sheet.categoryPage;
+  if (!page) return null;
+  const accent = { color: view.brandColor };
+  return (
+    <Page size="A4" style={s.page}>
+      {view.cancelled ? (
+        <Text style={s.watermark} fixed>
+          CANCELLED
+        </Text>
+      ) : null}
+      <Text
+        style={s.pageFooter}
+        render={({ pageNumber, totalPages }) => `${view.title} ${view.number}  |  Page ${pageNumber} of ${totalPages}`}
+        fixed
+      />
+      <View style={[s.row, s.top]}>
+        <Cell width={pct(100 - G.f)} height={30} textStyle={[s.name, accent]}>
+          {sheet.shopName}
+        </Cell>
+        <Cell width={pct(G.f)} style={{ paddingHorizontal: 2 }}>
+          <Text style={s.title}>{page.title}</Text>
+          <Text style={s.copy}>For tally</Text>
+        </Cell>
+      </View>
+      {/* The last row has no bottom line: the table header (repeated on every page) draws it. */}
+      {page.parties.map((row, i) => {
+        const end = i === page.parties.length - 1;
+        return (
+          <View key={i} style={s.row}>
+            <Cell width={pct(SHEET_LEFT)} noBottom={end}>
+              {row.left}
+            </Cell>
+            <Cell width={pct(SHEET_RIGHT)} noBottom={end}>
+              {row.right}
+            </Cell>
+          </View>
+        );
+      })}
+      <View style={[s.row, s.top]} fixed>
+        {page.columns.map((column) => (
+          <Cell key={column.key} width={pct(column.width)} textStyle={s.th}>
+            {column.label}
+          </Cell>
+        ))}
+      </View>
+      {page.rows.map((row) => (
+        <View key={row.key} style={s.row} wrap={false}>
+          {page.columns.map((column, i) => (
+            <Cell key={column.key} width={pct(column.width)} align={column.align}>
+              {row.cells[i]}
+            </Cell>
+          ))}
+        </View>
+      ))}
+      <View style={s.row} wrap={false}>
+        {page.columns.map((column, i) => (
+          <Cell key={column.key} width={pct(column.width)} align={column.key === "name" ? "right" : column.align} textStyle={s.bold}>
+            {page.total[i]}
+          </Cell>
+        ))}
+      </View>
+      {page.cancelNote ? <Text style={s.cancelNote}>{page.cancelNote}</Text> : null}
+    </Page>
+  );
+}
+
 /** The single A4 template: the shopkeeper's boxed bill, filled from the invoice view. */
 export function InvoiceDocument({ view, logo, upiQr, irnQr }: InvoiceDocumentProps) {
   const brand = view.brandColor;
@@ -477,6 +548,7 @@ export function InvoiceDocument({ view, logo, upiQr, irnQr }: InvoiceDocumentPro
           {sheet.footer ? <Text style={s.footerNote}>{sheet.footer}</Text> : null}
         </View>
       </Page>
+      <CategoryPage view={view} sheet={sheet} />
     </Document>
   );
 }

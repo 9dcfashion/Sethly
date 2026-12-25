@@ -74,7 +74,14 @@ export type InvoiceItemRow = Pick<
   | "total_paise"
   | "mrp_paise"
   | "unit_price_exact_paise"
->;
+> &
+  Partial<Pick<SalesInvoiceItem, "product_id">> & {
+    /**
+     * The product's category name, looked up when the bill is loaded (not stored on the line).
+     * Groups the line on the category page; a typed line without one groups by its own name.
+     */
+    category?: string | null;
+  };
 
 export type InvoicePaymentRow = Pick<
   SalesPayment,

@@ -105,7 +105,8 @@ describe("the shopkeeper's boxed layout", () => {
   it("draws the reference bill on one page, cell for cell", async () => {
     const pdf = await renderInvoicePdf(referenceBundle());
     keep("reference-dc-fashion.pdf", pdf);
-    expect(pageCount(pdf)).toBe(1);
+    // The bill on page 1, the category page (for tally) on page 2.
+    expect(pageCount(pdf)).toBe(2);
     const text = joinedText(pdf);
     for (const expected of [
       "D C FASHION JEWELLERY",
@@ -134,7 +135,10 @@ describe("the shopkeeper's boxed layout", () => {
       expect(text, expected).toContain(expected);
     }
     expect(text).toContain("A/C NO. 2512384715 / IFSC: KKBK0001347");
-    expect(text).not.toMatch(/Page \d/);
+    expect(text).toContain("Page 1 of 2");
+    for (const expected of ["CATEGORY SUMMARY", "For tally", "Category", "Taxable Amount", "Total Items: 2 · Total Qty: 1,800"]) {
+      expect(text, expected).toContain(expected);
+    }
     expect(text).not.toContain("GST %");
     expect(text).not.toContain("Disc.");
   });
@@ -146,7 +150,7 @@ describe("the shopkeeper's boxed layout", () => {
     const element = createElement(InvoiceDocument, { view: pdfSafeDeep(view), logo, upiQr });
     const pdf = await renderToBuffer(element as unknown as Parameters<typeof renderToBuffer>[0]);
     keep("reference-logo-upi.pdf", pdf);
-    expect(pageCount(pdf)).toBe(1);
+    expect(pageCount(pdf)).toBe(2);
     expect((pdf.toString("latin1").match(/\/Subtype\s*\/Image/g) ?? []).length).toBeGreaterThanOrEqual(2);
     // The UPI ID sits under the QR, split before the "@".
     expect(joinedText(pdf)).toMatch(/dcfashion @ ?okhdfcbank/);
@@ -193,7 +197,7 @@ describe("the shopkeeper's boxed layout", () => {
   it("prints a café bill: FSSAI licence, add-on, free dish, service charge and the order note", async () => {
     const pdf = await renderInvoicePdf(restaurantBundle());
     keep("restaurant-cafe.pdf", pdf);
-    expect(pageCount(pdf)).toBe(1);
+    expect(pageCount(pdf)).toBe(2);
     const text = joinedText(pdf);
     for (const expected of [
       "Brew & Bun",
@@ -206,6 +210,10 @@ describe("the shopkeeper's boxed layout", () => {
       "Free",
       "Service charge (10%)",
       "Note: Order #41 · Table 7",
+      // Page 2: the add-on joins its dish, the service charge is "Other charges".
+      "CATEGORY SUMMARY",
+      "Other charges",
+      "Total Items: 3 · Total Qty: 4",
     ]) {
       expect(text, expected).toContain(expected);
     }

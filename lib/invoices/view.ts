@@ -79,6 +79,8 @@ export interface InvoiceViewLine {
   mrpPaise?: number | null;
   /** D01: on a bill with both, "service" (restaurant service, SAC 9963) or "goods". Absent otherwise. */
   part?: InvoicePart;
+  /** The product's category, when the line has a product in one (the category page groups by it). */
+  category?: string | null;
 }
 
 /** D01: the two parts of a mixed café bill, in print order. */
@@ -489,6 +491,7 @@ export function buildInvoiceView(bundle: InvoiceBundle): InvoiceView {
       cessPaise: showTax ? item.cess_paise : 0,
       totalPaise: item.total_paise,
       mrpPaise: lineSavingPaise({ mrpPaise: item.mrp_paise, quantity: item.quantity, totalPaise: item.total_paise }) > 0 ? item.mrp_paise : null,
+      category: item.category?.trim() || null,
     };
   });
 

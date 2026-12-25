@@ -166,6 +166,7 @@ export function InvoiceSheet({
   const termRows = Math.max(3, sheet.terms.length);
 
   return (
+    <>
     <div
       style={{
         position: "relative",
@@ -370,5 +371,72 @@ export function InvoiceSheet({
       ) : null}
       {sheet.footer ? <p style={{ margin: "8px 0 0", textAlign: "center", fontSize: 12 }}>{sheet.footer}</p> : null}
     </div>
+    <CategorySheetPage sheet={sheet} brand={brand} />
+    </>
+  );
+}
+
+/** Page 2 of the bill: the lines by category, for tallying (the PDF prints the same page). */
+function CategorySheetPage({ sheet, brand }: { sheet: Sheet; brand: string }) {
+  const page = sheet.categoryPage;
+  if (!page) return null;
+  return (
+    <section
+      aria-label="Category summary"
+      style={{
+        breakBefore: "page",
+        background: "#fff",
+        color: NAVY,
+        fontFamily: SANS,
+        fontSize: 13.5,
+        lineHeight: 1.25,
+        fontVariantNumeric: "tabular-nums",
+        minWidth: 720,
+        padding: 16,
+        borderTop: "2px dashed #cbd5e1",
+      }}
+    >
+      <div style={{ ...rowStyle, borderTop: LINE }}>
+        <Cell width={pct(100 - G.f)} height={40} align="center" style={{ color: brand, fontFamily: SERIF, fontWeight: 700, fontSize: 22 }}>
+          {sheet.shopName}
+        </Cell>
+        <Cell width={pct(G.f)} align="center" style={{ padding: 3 }}>
+          <span style={{ ...bold, fontSize: 13, letterSpacing: "0.03em" }}>{page.title}</span>
+          <span style={{ fontSize: 9, color: "#44546A" }}>For tally</span>
+        </Cell>
+      </div>
+      {page.parties.map((row, i) => (
+        <div key={i} style={rowStyle}>
+          <Cell width={pct(SHEET_LEFT)}>{row.left}</Cell>
+          <Cell width={pct(SHEET_RIGHT)}>{row.right}</Cell>
+        </div>
+      ))}
+      <div role="table" aria-label="Items by category">
+        <div role="row" style={rowStyle}>
+          {page.columns.map((column) => (
+            <Cell key={column.key} role="columnheader" width={pct(column.width)} align="center" style={bold}>
+              {column.label}
+            </Cell>
+          ))}
+        </div>
+        {page.rows.map((row) => (
+          <div key={row.key} role="row" style={rowStyle}>
+            {page.columns.map((column, i) => (
+              <Cell key={column.key} role="cell" width={pct(column.width)} align={column.align}>
+                {row.cells[i]}
+              </Cell>
+            ))}
+          </div>
+        ))}
+        <div role="row" style={rowStyle}>
+          {page.columns.map((column, i) => (
+            <Cell key={column.key} role="cell" width={pct(column.width)} align={column.key === "name" ? "right" : column.align} style={bold}>
+              {page.total[i]}
+            </Cell>
+          ))}
+        </div>
+      </div>
+      {page.cancelNote ? <p style={{ margin: "8px 0 0", textAlign: "center", color: "#dc2626", fontSize: 12 }}>{page.cancelNote}</p> : null}
+    </section>
   );
 }

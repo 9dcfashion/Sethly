@@ -22,7 +22,8 @@ const OUTLET_COLUMNS = "id, name, address_line1, address_line2, city, pincode, s
 
 const ITEM_COLUMNS =
   "id, line_no, description, hsn_code, quantity, unit_code, unit_price_paise, price_includes_tax, discount_paise, " +
-  "taxable_paise, gst_rate, cess_rate, cgst_paise, sgst_paise, igst_paise, cess_paise, total_paise, mrp_paise, unit_price_exact_paise";
+  "taxable_paise, gst_rate, cess_rate, cgst_paise, sgst_paise, igst_paise, cess_paise, total_paise, mrp_paise, unit_price_exact_paise, " +
+  "product_id";
 
 const PAYMENT_COLUMNS = "id, mode, amount_paise, reference, is_collection, received_on";
 
@@ -58,6 +59,24 @@ export async function withAdvanceVouchers<P extends InvoicePaymentRow>(client: A
     const list = numbers.get(p.id);
     return list && list.length > 1 ? { ...p, reference: list.join(", ") } : p;
   });
+}
+
+/**
+ * The category of each line's product, for the category page of the A4 bill. Never fails the
+ * bill: on any error, or for a typed line with no product, the line groups by its own name.
+ */
+export async function withItemCategories<I extends InvoiceItemRow>(client: AnyClient, items: I[]): Promise<I[]> {
+  const ids = [...new Set(items.map((i) => i.product_id).filter((id): id is string => !!id))];
+  if (ids.length === 0) return items;
+  const { data, error } = await client.from("products").select("id, category:product_categories(name)").in("id", ids);
+  if (error || !data) return items;
+  const names = new Map<string, string>();
+  for (const row of data as unknown as Array<{ id: string; category: { name: string } | { name: string }[] | null }>) {
+    const category = Array.isArray(row.category) ? row.category[0] : row.category;
+    const name = category?.name?.trim();
+    if (name) names.set(row.id, name);
+  }
+  return items.map((i) => (i.product_id && names.has(i.product_id) ? { ...i, category: names.get(i.product_id) } : i));
 }
 
 /**
@@ -132,7 +151,7 @@ export async function loadInvoiceBundle(client: AnyClient, by: InvoiceLookup): P
 
   return {
     invoice,
-    items: items.data ?? [],
+    items: await withItemCategories(client, items.data ?? []),
     payments: await withAdvanceVouchers(client, payments.data ?? []),
     business: business.data,
     outlet: outlet.data ?? null,

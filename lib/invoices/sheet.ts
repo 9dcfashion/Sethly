@@ -1,4 +1,5 @@
 import { Decimal } from "@/lib/money";
+import { categorySummary } from "./category-summary";
 import { pdfMoney, pdfSigned } from "@/lib/pdf/format";
 import {
   FREE_LABEL,
@@ -96,6 +97,20 @@ export interface InvoiceSheet {
   signatoryFor: string;
   signatoryLabel: string;
   footer: string | null;
+  cancelNote: string | null;
+  /** Page 2: the lines by category, for tallying. Null when the bill has no items. */
+  categoryPage: CategorySheet | null;
+}
+
+/** Page 2 of the A4 bill: "NECKLACE | 3 | 1,500 | 75,000.00", one row per category. */
+export interface CategorySheet {
+  title: string;
+  /** Buyer on the left, bill number and date on the right, like page 1. */
+  parties: Array<{ left: string; right: string }>;
+  columns: Array<{ key: "sr" | "name" | "items" | "qty" | "amount"; label: string; width: number; align: SheetAlign }>;
+  rows: Array<{ key: string; cells: string[] }>;
+  /** The bold total row: "Total", items, quantity, amount (= the bill's taxable total). */
+  total: string[];
   cancelNote: string | null;
 }
 
@@ -292,6 +307,38 @@ function partiesBlock(view: InvoiceView): InvoiceSheet["parties"] {
   return Array.from({ length: count }, (_, i) => ({ left: left[i] ?? null, right: right[i] ?? null }));
 }
 
+/** Page 2 of the A4 bill (see lib/invoices/category-summary). */
+export function buildCategorySheet(view: InvoiceView): CategorySheet | null {
+  const summary = categorySummary(view.lines);
+  if (!summary) return null;
+  const cashMemo = !view.showGstFields;
+  const columns: CategorySheet["columns"] = [
+    { key: "sr", label: "Sr.No", width: SHEET_GRID.a, align: "center" },
+    { key: "name", label: "Category", width: 44.5, align: "left" },
+    { key: "items", label: "Items", width: 13.5, align: "center" },
+    { key: "qty", label: "Qty", width: 15.3, align: "center" },
+    { key: "amount", label: view.showTax ? "Taxable Amount" : "Amount", width: SHEET_GRID.f, align: "center" },
+  ];
+  const rows = summary.rows.map((r, i) => ({
+    key: `cat-${i}`,
+    cells: [String(i + 1), r.name, String(r.items), r.quantity, r.free && r.amountPaise === 0 ? FREE_LABEL : pdfMoney(r.amountPaise)],
+  }));
+  if (summary.chargesPaise !== null) {
+    rows.push({ key: "cat-charges", cells: ["", "Other charges", "", "", pdfMoney(summary.chargesPaise)] });
+  }
+  return {
+    title: "CATEGORY SUMMARY",
+    parties: [
+      { left: `Details of Buyer : ${view.recipient?.name ?? "Cash Sale"}`, right: `${cashMemo ? "Bill" : "Invoice"} No: ${view.number}` },
+      { left: `Total Items: ${summary.total.items} · Total Qty: ${summary.total.quantity}`, right: `${cashMemo ? "Bill" : "Invoice"} Date: ${view.date}` },
+    ],
+    columns,
+    rows,
+    total: ["", "Total", String(summary.total.items), summary.total.quantity, pdfMoney(summary.total.amountPaise)],
+    cancelNote: view.cancelled ? "This bill was cancelled." : null,
+  };
+}
+
 /** Everything the boxed A4 layout prints, cell by cell. */
 export function buildInvoiceSheet(view: InvoiceView): InvoiceSheet {
   const columns = sheetColumns(view);
@@ -376,5 +423,6 @@ export function buildInvoiceSheet(view: InvoiceView): InvoiceSheet {
     cancelNote: view.cancelled
       ? `This bill was cancelled.${view.cancelReason ? ` Reason: ${view.cancelReason}` : ""}`
       : null,
+    categoryPage: buildCategorySheet(view),
   };
 }
