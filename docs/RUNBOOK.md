@@ -230,6 +230,16 @@ every active restaurant outlet that made a bill that day but was not closed. Clo
 sends the full report with the cash count, so the owner can get both. The same every-minute outbox job
 delivers it.
 
+**Daily sales report for shops** (`20261226010000_shop_daily_report.sql`, then
+`20261226010100_shop_daily_report_scheduler.sql`): every night at **23:00 IST** (`30 17 * * *` UTC) every
+business with a WhatsApp number for reports (Settings → Notifications, `businesses.report_whatsapp`) gets the
+day's sales of its active shop outlets: total, B2B (bills with the buyer's GSTIN) and B2C, money received by
+mode, sales on credit, returns, discounts, top items and the month so far. A day without bills is skipped.
+The night report after Day close goes to that number too (else the business phone). Changing the number is
+audited and the old number gets a WhatsApp saying so. To send a past day by hand (service role):
+`select public.queue_shop_daily_report('<business id>', '2026-12-25', null, true);` then call the manual
+trigger below. Meta provider only: it needs a template named in `META_WA_DAILY_SALES_TEMPLATE_NAME`.
+
 The scheduler matters more for restaurants: a big offer goes out 20 messages at once and the rest through
 the every-minute job, a low-rating alert without a note is sent by the first run after its two-minute wait,
 and failed messages are retried. Without pg_cron these wait until the next bill starts the sender.

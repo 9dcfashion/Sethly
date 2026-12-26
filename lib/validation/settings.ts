@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normaliseMobile } from "@/lib/gst/validators";
 import { optionalText, requiredText, uuid, uuidOptional } from "./common";
 import { outletSchema, seriesPrefix, signatoryLabel } from "./onboarding";
 
@@ -91,6 +92,33 @@ export const courierSchema = z.object({
 export const notificationPrefsSchema = z.object({
   notify_email_enabled: z.boolean(),
   notify_whatsapp_enabled: z.boolean(),
+});
+
+/** The owner's WhatsApp for the daily sales report and the night report. Empty switches the daily report off. */
+export const reportWhatsappSchema = z.object({
+  report_whatsapp: z
+    .string()
+    .trim()
+    .max(20, "Enter a 10-digit mobile number")
+    .nullish()
+    .transform((v, ctx) => {
+      if (!v) return null;
+      const mobile = normaliseMobile(v);
+      if (!mobile) {
+        ctx.addIssue({ code: "custom", message: "Enter a 10-digit Indian mobile number" });
+        return z.NEVER;
+      }
+      return mobile;
+    }),
+});
+
+/** "Send now": the day whose report to send (default yesterday). */
+export const sendDailyReportSchema = z.object({
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a day")
+    .nullish()
+    .transform((v) => v ?? null),
 });
 
 export type InvoicePrefsInput = z.input<typeof invoicePrefsFormSchema>;

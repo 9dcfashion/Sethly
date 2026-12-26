@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CircleAlert, CircleCheck } from "lucide-react";
+import { DailyReportForm } from "@/components/settings/daily-report-form";
 import { NotificationsForm, type ChannelInfo } from "@/components/settings/notifications-form";
 import { InfoBox, SettingsSection } from "@/components/settings/section";
 import { requirePage } from "@/lib/auth/context";
@@ -61,8 +62,9 @@ export default async function NotificationsPage() {
     >
       <p className="mb-4 rounded-xl border bg-muted/50 px-3.5 py-3 text-sm text-muted-foreground">
         These two switches cover every message, not only receipts. Switch email or WhatsApp off and nothing more is sent on
-        it: no receipts, no night report after you close the day, no alerts and no offers. The night report goes to the
-        business email and mobile number in Business settings. Offers only ever go to guests who said yes to them.
+        it: no receipts, no reports, no alerts and no offers. Reports go to the business email and to the WhatsApp number
+        for reports below (or, without one, the mobile number in Business settings). Offers only ever go to guests who
+        said yes to them.
       </p>
       <NotificationsForm
         key={`${b.notify_email_enabled}:${b.notify_whatsapp_enabled}`}
@@ -70,6 +72,15 @@ export default async function NotificationsPage() {
         email={email}
         whatsapp={whatsapp}
       />
+
+      <div className="mt-6">
+        <DailyReportForm
+          key={b.report_whatsapp ?? ""}
+          initial={b.report_whatsapp ?? null}
+          hasShop={ctx.outlets.some((o) => o.kind === "shop")}
+          whatsappOn={b.notify_whatsapp_enabled}
+        />
+      </div>
 
       <div className="mt-6 grid gap-3 md:grid-cols-2">
         <InfoBox title="Background sending">

@@ -65,6 +65,8 @@ export interface Business {
   stuck_shipment_days: number;
   notify_email_enabled: boolean;
   notify_whatsapp_enabled: boolean;
+  /** Owner WhatsApp (+91…) for the daily sales report and the night report (20261226010000). Optional until that migration has run. */
+  report_whatsapp?: string | null;
   onboarding_step: number;
   onboarding_completed_at: string | null;
   business_type: BusinessType;

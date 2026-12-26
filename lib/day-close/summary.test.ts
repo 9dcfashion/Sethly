@@ -179,6 +179,14 @@ describe("reportRecipients", () => {
     ).toEqual({ email: null, whatsapp: null });
   });
 
+  it("sends the WhatsApp report to the number for reports when one is saved", () => {
+    const on = { notify_email_enabled: true, notify_whatsapp_enabled: true, email: null };
+    expect(reportRecipients({ ...on, phone: "98765 43210", report_whatsapp: "+919876500001" }).whatsapp).toBe("+919876500001");
+    expect(reportRecipients({ ...on, phone: "022 2345 6789", report_whatsapp: "+919876500001" }).whatsapp).toBe("+919876500001");
+    expect(reportRecipients({ ...on, phone: "98765 43210", report_whatsapp: null }).whatsapp).toBe("+919876543210");
+    expect(reportRecipients({ ...on, notify_whatsapp_enabled: false, phone: null, report_whatsapp: "+919876500001" }).whatsapp).toBeNull();
+  });
+
   it("names payment modes in plain English", () => {
     expect(paymentModeName("upi")).toBe("UPI");
     expect(paymentModeName("bank_transfer")).toBe("Bank transfer");

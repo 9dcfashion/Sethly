@@ -221,6 +221,8 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "payment.late_success": "Payment came in late",
   "payment.attempt_updated": "UPI / card try updated",
   "settings.day_end_set": "Business day end time changed",
+  // Daily sales report (20261226010000)
+  "settings.report_whatsapp_changed": "WhatsApp number for reports changed",
   "offer.added": "Offer added",
   "offer.changed": "Offer changed",
   "offer.removed": "Offer deleted",

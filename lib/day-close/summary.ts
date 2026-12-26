@@ -348,17 +348,19 @@ export function formatTimeIST(at: string | null | undefined): string {
 
 /**
  * The same rules as `day_close_send_report()`: the business email (when email is switched on)
- * and the business phone on WhatsApp when it is an Indian mobile number (and WhatsApp is on).
+ * and, on WhatsApp (when it is on), the number for reports, else the business phone when it is
+ * an Indian mobile number.
  */
 export function reportRecipients(business: {
   email: string | null;
   phone: string | null;
+  report_whatsapp?: string | null;
   notify_email_enabled: boolean;
   notify_whatsapp_enabled: boolean;
 }): { email: string | null; whatsapp: string | null } {
   const email = business.email?.trim().toLowerCase() || null;
   return {
     email: business.notify_email_enabled && email ? email : null,
-    whatsapp: business.notify_whatsapp_enabled ? normaliseMobile(business.phone) : null,
+    whatsapp: business.notify_whatsapp_enabled ? normaliseMobile(business.report_whatsapp) ?? normaliseMobile(business.phone) : null,
   };
 }

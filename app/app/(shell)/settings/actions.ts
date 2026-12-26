@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ActionError, describeDbError, runAction, unwrap } from "@/lib/actions";
 import type { AppContext } from "@/lib/auth/context";
 import { financialYear } from "@/lib/dates";
+import { sendSoon } from "@/lib/notifications/send-soon";
 import { ensureKitchenStation } from "@/lib/restaurant/kitchen-station";
 import { COMMON_COURIERS } from "@/lib/settings/nav";
 import { creditNotePrefixFor, sampleNumber } from "@/lib/settings/series";
@@ -19,6 +20,8 @@ import {
   notificationPrefsSchema,
   outletCreateSchema,
   outletUpdateSchema,
+  reportWhatsappSchema,
+  sendDailyReportSchema,
   seriesCreateSchema,
   seriesNumberSchema,
   seriesPrefixSchema,
@@ -110,6 +113,24 @@ export async function saveNotificationPrefsAction(input: unknown) {
   return runAction(notificationPrefsSchema, input, SETTINGS, async (data, ctx) => {
     unwrap(await ctx.supabase.from("businesses").update(data).eq("id", ctx.business.id));
     refreshAll();
+  });
+}
+
+/** The WhatsApp number for reports. A change is audited and the old number is told (database trigger). */
+export async function saveReportWhatsappAction(input: unknown) {
+  return runAction(reportWhatsappSchema, input, SETTINGS, async (data, ctx) => {
+    unwrap(await ctx.supabase.from("businesses").update(data).eq("id", ctx.business.id));
+    sendSoon();
+    refreshAll();
+    return { report_whatsapp: data.report_whatsapp };
+  });
+}
+
+/** "Send yesterday's report now": queues the daily sales report to the saved number and sends it. */
+export async function sendDailyReportNowAction(input: unknown) {
+  return runAction(sendDailyReportSchema, input, SETTINGS, async ({ date }, ctx) => {
+    unwrap(await ctx.supabase.rpc("send_daily_sales_report", { p_business_id: ctx.business.id, p_date: date }));
+    sendSoon();
   });
 }
 
